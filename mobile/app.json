@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "CodeSight Visual Studio",
+    "slug": "codesight-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.codesight.visualstudio"
+    },
+    "android": {
+      "package": "com.codesight.visualstudio"
+    },
+    "plugins": ["expo-document-picker"]
+  }
+}
