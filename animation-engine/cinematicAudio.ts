@@ -1,10 +1,10 @@
 /**
  * Signature Mayura Peacock & Studio Audio Manager for Gamer's Coding.
  * - Plays the trimmed 2.000s real peacock recording (/audio/mayura-peacock-signature.wav)
- *   for Mayura's signature intro call, and at gentle calibrated volume for Code Studio / Project open.
- * - Never replaces natural bird sound with synthetic bird noises.
- * - Strictly prevents overlapping audio, respects mute preferences and autoplay policies,
- *   and fades audio smoothly on exit/skip.
+ *   strictly ONCE during the initial opening intro animation.
+ * - Kept completely decoupled from all button click / navigation / lesson events.
+ * - Strictly prevents overlapping or restarting audio, respects mute preferences and
+ *   autoplay policies, and fades audio smoothly on exit/skip.
  */
 
 export type CinematicSoundProfile =
@@ -30,7 +30,7 @@ class CinematicAudioEngine {
   private activeElement: HTMLAudioElement | null = null;
   private fadeTimer: number | null = null;
   private trimTimer: number | null = null;
-  private lastUiCueMs = 0;
+  private introPeacockPlayed = false;
 
   public isMuted(): boolean {
     if (typeof window === 'undefined' || !window.localStorage) return false;
@@ -125,14 +125,20 @@ class CinematicAudioEngine {
   }
 
   /**
-   * Plays Mayura's real 2.0s natural peacock recording safely without overlap.
-   * Respects mute, browser autoplay policies, and fades gently at `softTailMs` if specified.
+   * Plays Mayura's real 2.0s natural peacock recording strictly once for the initial intro.
+   * Never replays, overlaps, or restarts on subsequent UI or navigation interactions.
    */
-  private playRealPeacockCall(volume: number, playbackRate = 1.0, softTailMs?: number): void {
-    if (this.isMuted() || typeof window === 'undefined' || typeof Audio === 'undefined') {
+  private playRealPeacockCallOnce(volume: number, playbackRate = 1.0): void {
+    if (
+      this.introPeacockPlayed ||
+      this.activeElement ||
+      this.isMuted() ||
+      typeof window === 'undefined' ||
+      typeof Audio === 'undefined'
+    ) {
       return;
     }
-    this.stopActiveElementImmediately();
+    this.introPeacockPlayed = true;
     try {
       const audio = new Audio(SIGNATURE_CLIP_URL);
       audio.volume = Math.min(0.45, Math.max(0, volume));
@@ -162,17 +168,19 @@ class CinematicAudioEngine {
           if (this.activeElement === audio) this.activeElement = null;
         });
       }
-
-      if (softTailMs && softTailMs > 300) {
-        this.trimTimer = window.setTimeout(() => {
-          if (this.activeElement === audio) {
-            this.fadeOutAll(350);
-          }
-        }, softTailMs);
-      }
     } catch {
       // safe no-op
     }
+  }
+
+  public hasPlayedIntroPeacock(): boolean {
+    return this.introPeacockPlayed;
+  }
+
+  /** Exposed strictly for deterministic unit tests to reset per-load state. */
+  public resetIntroPeacockGuardForTest(): void {
+    this.stopActiveElementImmediately();
+    this.introPeacockPlayed = false;
   }
 
   public prepareAutoplayUnlock(onUnlocked?: () => void): () => void {
@@ -239,37 +247,24 @@ class CinematicAudioEngine {
     }
   }
 
-  /**
-   * Gentle Mayura signature peacock cue when entering Code Studio or opening a Project.
-   * Cooldown prevents unnecessary repetition.
-   */
-  public playContextChime(kind: 'code_studio' | 'project_open'): void {
-    if (this.isMuted() || typeof window === 'undefined') return;
-    const now = Date.now();
-    if (now - this.lastUiCueMs < 3500) return;
-    this.lastUiCueMs = now;
-
-    if (kind === 'code_studio') {
-      // Gentle lower volume with natural 1.3s fade-out when entering Code Studio
-      this.playRealPeacockCall(0.16, 1.0, 1250);
-    } else {
-      // Subtle lower-rate variation at gentle volume when opening a project
-      this.playRealPeacockCall(0.18, 0.96, 1350);
-    }
-  }
-
-  public triggerStageCue(profile: CinematicSoundProfile, cue: CinematicStageCue): void {
+  public triggerStageCue(
+    profile: CinematicSoundProfile,
+    cue: CinematicStageCue,
+    mode: 'opening' | 'closing' = 'opening'
+  ): void {
     if (this.isMuted()) return;
     const ctx = this.getContext();
 
     if (cue === 'mayura_display') {
-      // Play the authentic 2.0s real peacock call alongside subtle ambient studio shimmer
-      const vol = profile === 'grand_plume_fanfare' ? 0.36 : 0.28;
-      this.playRealPeacockCall(vol, 1.0);
-      if (ctx && ctx.state === 'running' && profile === 'grand_plume_fanfare') {
-        [440.0, 554.37, 659.25].forEach((freq, i) => {
-          this.playTone(ctx, freq, 0.9, 0.15 + i * 0.09, 'sine', 0.016, 0.05);
-        });
+      // Play the authentic 2.0s real peacock call strictly once during the initial opening intro
+      if (mode === 'opening' && !this.introPeacockPlayed) {
+        const vol = profile === 'grand_plume_fanfare' ? 0.36 : 0.28;
+        this.playRealPeacockCallOnce(vol, 1.0);
+        if (ctx && ctx.state === 'running' && profile === 'grand_plume_fanfare') {
+          [440.0, 554.37, 659.25].forEach((freq, i) => {
+            this.playTone(ctx, freq, 0.9, 0.15 + i * 0.09, 'sine', 0.016, 0.05);
+          });
+        }
       }
       return;
     }

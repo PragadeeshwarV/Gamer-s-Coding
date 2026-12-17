@@ -27,7 +27,6 @@ import {
   detectLanguageFromFilename,
 } from '@shared/languages';
 import { apiClient } from '../services/api';
-import { cinematicAudio } from '@engine/cinematicAudio';
 import { SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
 import { CodeEditorPane } from './CodeEditorPane';
@@ -247,7 +246,6 @@ export const CodeExplorerView: React.FC<Props> = ({
         setCode(uploaded[0].content);
       }
       setSubMode('project');
-      if (!reducedMotion) cinematicAudio.playContextChime('project_open');
       setStatusNotice(
         `Uploaded & analyzed ${res.totalFiles} files (${res.totalLines} lines)` +
           (res.skippedFiles && res.skippedFiles.length > 0 ? ` • skipped ${res.skippedFiles.length} unsupported file(s)` : '.')
@@ -267,7 +265,6 @@ export const CodeExplorerView: React.FC<Props> = ({
     setCodebase(res);
     setSelectedFilePath(res.files[0]?.path || '');
     setSubMode('project');
-    if (!reducedMotion) cinematicAudio.playContextChime('project_open');
     setStatusNotice(`Loaded multi-file sample project (${res.totalLines} lines across ${res.totalFiles} files).`);
   };
 

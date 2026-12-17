@@ -63,7 +63,6 @@ export default function App() {
         const text = await (await fetch(asset.uri)).text();
         setCode(text);
         setStatus(`Loaded ${asset.name}`);
-        void playMayuraSignatureMobile(0.16);
       } catch {
         setStatus(`Selected ${asset.name}`);
       }
@@ -107,9 +106,6 @@ export default function App() {
             <TouchableOpacity
               key={t}
               onPress={() => {
-                if (t === 'code' && tab !== 'code') {
-                  void playMayuraSignatureMobile(0.15);
-                }
                 setTab(t);
               }}
               style={[styles.tabBtn, tab === t && styles.tabBtnActive]}

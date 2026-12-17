@@ -60,10 +60,52 @@ describe('Dynamic Cinematic Welcome & Exit Rotation System', () => {
     const c3 = selectClosingCinematic();
     expect(new Set([c1.id, c2.id, c3.id]).size).toBe(3);
 
-    // Safe SSR audio no-op and gentle studio cues
-    expect(() => cinematicAudio.triggerStageCue('grand_plume_fanfare', 'mayura_display')).not.toThrow();
-    expect(() => cinematicAudio.playContextChime('code_studio')).not.toThrow();
-    expect(() => cinematicAudio.playContextChime('project_open')).not.toThrow();
+    // Safe SSR audio no-op & strictly one-time initial intro peacock guard
+    cinematicAudio.resetIntroPeacockGuardForTest();
+    expect(() => cinematicAudio.triggerStageCue('grand_plume_fanfare', 'mayura_display', 'opening')).not.toThrow();
+    expect(() => cinematicAudio.triggerStageCue('serene_farewell', 'mayura_display', 'closing')).not.toThrow();
     expect(() => cinematicAudio.fadeOutAll(200)).not.toThrow();
+  });
+
+  it('plays the peacock intro cue at most once per load and ignores closing or duplicate cues', () => {
+    cinematicAudio.resetIntroPeacockGuardForTest();
+    let createdCount = 0;
+    const origWindow = globalThis.window;
+    const origAudio = (globalThis as { Audio?: unknown }).Audio;
+    (globalThis as { window?: unknown }).window = {};
+    (globalThis as { Audio?: unknown }).Audio = class FakeAudio {
+      public volume = 1;
+      public playbackRate = 1;
+      public preload = 'auto';
+      public currentTime = 0;
+      constructor() {
+        createdCount += 1;
+      }
+      addEventListener() {}
+      pause() {}
+      play() {
+        return Promise.resolve();
+      }
+    };
+
+    try {
+      // Closing mode never triggers the peacock recording
+      cinematicAudio.triggerStageCue('serene_farewell', 'mayura_display', 'closing');
+      expect(createdCount).toBe(0);
+      expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(false);
+
+      // Opening intro plays it exactly once
+      cinematicAudio.triggerStageCue('warm_horizon', 'mayura_display', 'opening');
+      expect(createdCount).toBe(1);
+      expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(true);
+
+      // Any subsequent call during the session cannot restart or overlap it
+      cinematicAudio.triggerStageCue('grand_plume_fanfare', 'mayura_display', 'opening');
+      expect(createdCount).toBe(1);
+    } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+      (globalThis as { Audio?: unknown }).Audio = origAudio;
+      cinematicAudio.resetIntroPeacockGuardForTest();
+    }
   });
 });

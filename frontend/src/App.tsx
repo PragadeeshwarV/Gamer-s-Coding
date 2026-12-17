@@ -9,7 +9,6 @@ import {
 } from 'lucide-react';
 import type { ExecutionTraceResponse, LearningLevel, ProgrammingLanguage } from '@shared/types';
 import { prefersReducedMotion } from '@engine/themeTokens';
-import { cinematicAudio } from '@engine/cinematicAudio';
 import { apiClient } from './services/api';
 import {
   selectClosingCinematic,
@@ -119,9 +118,6 @@ export function App() {
   };
 
   const navigateWithTopic = (nextView: NavView, topicId?: string) => {
-    if (nextView === 'code' && view !== 'code' && !reducedMotion) {
-      cinematicAudio.playContextChime('code_studio');
-    }
     setLearnTopicId(topicId);
     setView(nextView);
     setMobileMenuOpen(false);

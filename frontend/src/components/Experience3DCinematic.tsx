@@ -488,7 +488,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
     const fireOnce = (cue: 'scene_start' | 'logo_lock' | 'mayura_display' | 'farewell_bow') => {
       if (firedCues.has(cue)) return;
       firedCues.add(cue);
-      cinematicAudio.triggerStageCue(sequence.soundProfile, cue);
+      cinematicAudio.triggerStageCue(sequence.soundProfile, cue, sequence.mode);
     };
 
     const cleanupUnlock = cinematicAudio.prepareAutoplayUnlock(() => {
