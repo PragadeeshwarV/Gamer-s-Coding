@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -1004,8 +1004,8 @@ def list_verified_downloads():
     return {"downloads": items}
 
 
-@app.get("/api/downloads/{platform_id}")
-def download_verified_artifact(platform_id: str):
+@app.api_route("/api/downloads/{platform_id}", methods=["GET", "HEAD"])
+def download_verified_artifact(platform_id: str, request: Request):
     spec = RELEASE_ARTIFACTS.get(platform_id)
     if not spec:
         raise HTTPException(status_code=404, detail="Unknown download platform.")
@@ -1015,10 +1015,24 @@ def download_verified_artifact(platform_id: str):
             status_code=404,
             detail=f"Verified build for '{platform_id}' is not currently available.",
         )
+    stat = path.stat()
+    headers = {
+        "Content-Disposition": f'attachment; filename="{spec["filename"]}"',
+        "Content-Length": str(stat.st_size),
+        "Accept-Ranges": "bytes",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+    }
+    if request.method == "HEAD":
+        return Response(status_code=200, media_type=spec["mime"], headers=headers)
     return FileResponse(
         path=path,
         media_type=spec["mime"],
         filename=spec["filename"],
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
     )
 
 

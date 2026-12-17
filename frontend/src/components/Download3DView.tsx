@@ -31,6 +31,14 @@ function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
+function resolveWebDownloadUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+    return path;
+  }
+  return `${getApiBase()}${path}`;
+}
+
 const WindowsIcon: React.FC<{ className?: string }> = ({ className = 'h-6 w-6' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
     <path d="M2 3.7 10.9 2.5v8.8H2V3.7Zm9.9-1.3L22 1v10.3h-10.1V2.4ZM2 12.6h8.9v8.8L2 20.1v-7.5Zm9.9 0H22V23l-10.1-1.4v-9Z" />
@@ -58,8 +66,16 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
 
   useEffect(() => {
     setLoadingBuilds(true);
-    void apiClient
-      .getDownloads()
+    const isHttpOrigin =
+      typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol);
+    const fetchDownloads = isHttpOrigin
+      ? fetch('/api/downloads').then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return (await res.json()) as { downloads?: Record<string, DownloadArtifactInfo> };
+        })
+      : apiClient.getDownloads();
+
+    void fetchDownloads
       .then((res) => setDownloads(res.downloads || {}))
       .catch(() => {
         setDownloads({});
@@ -370,86 +386,96 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
                 </p>
               </div>
 
-              {/* Backend Server URL Configuration Inside Android Card */}
-              <form
-                onSubmit={handleSaveServerUrl}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 space-y-2"
-              >
+              <div>
+                {androidBuild && androidBuild.downloadUrl ? (
+                  <a
+                    href={resolveWebDownloadUrl(androidBuild.downloadUrl)}
+                    download={androidBuild.filename}
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setStatusMessage(
+                        `Downloading ${androidBuild.filename} (${formatBytes(androidBuild.sizeBytes)})... Open it after download to install.`
+                      );
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#059669] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#047857] transition-colors no-underline"
+                  >
+                    <Download className="h-4 w-4 shrink-0" />
+                    Download APK
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2.5 text-xs font-bold text-[var(--ink-secondary)] opacity-75"
+                  >
+                    Coming Soon
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Optional Backend Server URL Configuration Inside Android Card */}
+            <form
+              onSubmit={handleSaveServerUrl}
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 space-y-2 border-t"
+            >
+              <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="android-backend-url"
                   className="block text-[11px] font-bold text-[var(--ink-primary)]"
                 >
                   Backend Server URL
                 </label>
-                <input
-                  id="android-backend-url"
-                  value={serverUrlInput}
-                  onChange={(e) => setServerUrlInput(e.target.value)}
-                  placeholder="https://api.yourdomain.com or http://192.168.1.50:8000"
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-base sm:text-xs text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="submit"
-                    className="flex-1 rounded-lg bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#115E59]"
-                  >
-                    Save URL
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleTestConnection()}
-                    disabled={testingConnection}
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-primary)] hover:border-[#0F766E] disabled:opacity-50"
-                  >
-                    {testingConnection ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Wifi className="h-3 w-3 text-[#059669]" />
-                    )}
-                    {testingConnection ? 'Testing...' : 'Test Connection'}
-                  </button>
+                <span className="text-[10px] font-medium text-[var(--ink-secondary)]">
+                  Optional · After Install
+                </span>
+              </div>
+              <input
+                id="android-backend-url"
+                value={serverUrlInput}
+                onChange={(e) => setServerUrlInput(e.target.value)}
+                placeholder="https://api.yourdomain.com or http://192.168.1.50:8000"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-base sm:text-xs text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  className="flex-1 rounded-lg bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#115E59]"
+                >
+                  Save URL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleTestConnection()}
+                  disabled={testingConnection}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-primary)] hover:border-[#0F766E] disabled:opacity-50"
+                >
+                  {testingConnection ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Wifi className="h-3 w-3 text-[#059669]" />
+                  )}
+                  {testingConnection ? 'Testing...' : 'Test Connection'}
+                </button>
+              </div>
+
+              {connectionResult && (
+                <div
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+                    connectionResult.ok
+                      ? 'bg-[#ECFDF5] text-[#065F46]'
+                      : 'bg-[#FEF2F2] text-[#7F1D1D]'
+                  }`}
+                >
+                  {connectionResult.ok ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">{connectionResult.text}</span>
                 </div>
-
-                {connectionResult && (
-                  <div
-                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
-                      connectionResult.ok
-                        ? 'bg-[#ECFDF5] text-[#065F46]'
-                        : 'bg-[#FEF2F2] text-[#7F1D1D]'
-                    }`}
-                  >
-                    {connectionResult.ok ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    ) : (
-                      <WifiOff className="h-3.5 w-3.5 shrink-0" />
-                    )}
-                    <span className="truncate">{connectionResult.text}</span>
-                  </div>
-                )}
-              </form>
-            </div>
-
-            <div className="pt-2 border-t border-[var(--border-hairline)]">
-              {androidBuild ? (
-                <button
-                  type="button"
-                  onClick={() => void downloadVerifiedArtifact(androidBuild)}
-                  disabled={activeDownload !== null}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#059669] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#047857] transition-colors disabled:opacity-50"
-                >
-                  <Download className="h-4 w-4 shrink-0" />
-                  Download APK
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2.5 text-xs font-bold text-[var(--ink-secondary)] opacity-75"
-                >
-                  Coming Soon
-                </button>
               )}
-            </div>
+            </form>
           </article>
         </div>
       </div>
