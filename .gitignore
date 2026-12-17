@@ -1,0 +1,40 @@
+# Environment & secrets (never commit real API keys!)
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+frontend/.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Node / Frontend / Mobile
+node_modules/
+frontend/dist/
+frontend/.vite/
+mobile/.expo/
+mobile/dist/
+
+# Local databases & generated archives
+database/*.db
+database/*.sqlite*
+*.zip
+
+# Desktop / Android Build Intermediates
+desktop/dist-electron/
+desktop/backend-bin/
+desktop/pyi-build/
+android-app/android/.gradle/
+android-app/android/app/build/
+release-builds/
+
+# IDE & OS
+.DS_Store
+Thumbs.db

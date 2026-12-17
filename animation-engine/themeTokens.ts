@@ -79,6 +79,22 @@ export const CONCEPT_COLORS = {
     pill: '#E7E5E4',
     label: 'Output',
   },
+  sql: {
+    bg: '#ECFEFF',
+    border: '#67E8F9',
+    accent: '#0891B2',
+    text: '#164E63',
+    pill: '#CFFAFE',
+    label: 'SQL Query',
+  },
+  web: {
+    bg: '#FDF2F8',
+    border: '#F9A8D4',
+    accent: '#DB2777',
+    text: '#831843',
+    pill: '#FCE7F3',
+    label: 'DOM & Style',
+  },
 } as const;
 
 export type ConceptColorKey = keyof typeof CONCEPT_COLORS;

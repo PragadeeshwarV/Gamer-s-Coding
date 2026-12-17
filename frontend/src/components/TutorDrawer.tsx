@@ -1,16 +1,37 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Bot,
-  KeyRound,
+  AlertCircle,
+  Check,
+  Copy,
+  Eraser,
+  History,
+  MessageSquarePlus,
   Mic,
   MicOff,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
   Send,
   Settings2,
+  Sparkles,
+  Square,
+  StopCircle,
   Volume2,
   X,
 } from 'lucide-react';
-import type { ExecutionEvent, LearningLevel, ProgrammingLanguage, TutorMessage } from '@shared/types';
-import { apiClient } from '../services/api';
+import type { ExecutionEvent, LearningLevel, ProgrammingLanguage } from '@shared/types';
+import { voiceEngine, type VoicePlaybackState } from '@engine/index';
+import {
+  apiClient,
+  type ConversationSummary,
+  type ExecutionSummaryContext,
+  type StoredChatMessage,
+  type TutorStatusResponse,
+} from '../services/api';
+import { ChatMessageContent } from './ChatMessageContent';
+import { MayuraEmblem, SectionLogo } from './BrandSystem';
+import { MayuraMascot } from './MayuraMascot';
 
 interface Props {
   isOpen: boolean;
@@ -19,17 +40,20 @@ interface Props {
   code: string;
   language: ProgrammingLanguage;
   currentStep: ExecutionEvent | null;
+  executionSummary?: ExecutionSummaryContext | null;
   problemTitle?: string;
+  lessonTitle?: string;
   initialPrompt?: string;
+  activeConversationId: string | null;
+  onSelectConversation: (id: string | null) => void;
 }
 
 const QUICK_QUESTIONS = [
-  'What does this line mean?',
+  'Explain this code',
   'Why did this variable change?',
-  'Why did this condition execute?',
+  'Explain it more simply',
+  'Give another example',
   'What happens next?',
-  'Can you explain this more simply?',
-  'Give me another example.',
 ];
 
 export const TutorDrawer: React.FC<Props> = ({
@@ -39,70 +63,225 @@ export const TutorDrawer: React.FC<Props> = ({
   code,
   language,
   currentStep,
+  executionSummary = null,
   problemTitle,
+  lessonTitle,
   initialPrompt,
+  activeConversationId,
+  onSelectConversation,
 }) => {
-  const [messages, setMessages] = useState<TutorMessage[]>([
-    {
-      role: 'assistant',
-      content:
-        'Hi! I watch the exact execution step on your screen. Ask me what any line does, why a variable changed, or request a simpler analogy.',
-      timestamp: new Date().toLocaleTimeString(),
-    },
-  ]);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [showHistoryList, setShowHistoryList] = useState(false);
+  const [messages, setMessages] = useState<StoredChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [pendingUserText, setPendingUserText] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<{ text: string; retryLast: boolean } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const [showSettings, setShowSettings] = useState(false);
-  const [provider, setProvider] = useState<'offline' | 'openai' | 'gemini'>('offline');
-  const [apiKey, setApiKey] = useState('');
-  const [model, setModel] = useState('');
+  const [tutorStatus, setTutorStatus] = useState<TutorStatusResponse | null>(null);
+  const [provider, setProvider] = useState<'gemini' | 'offline'>('gemini');
   const [listening, setListening] = useState(false);
 
-  const sendMessage = async (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    const userMsg: TutorMessage = {
-      role: 'user',
-      content: trimmed,
-      timestamp: new Date().toLocaleTimeString(),
+  // Voice controls
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [voiceRate, setVoiceRate] = useState(1.0);
+  const [voiceURI, setVoiceURI] = useState('');
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voiceState, setVoiceState] = useState<VoicePlaybackState>(() => voiceEngine.getState());
+
+  const abortRef = useRef<AbortController | null>(null);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const unsub = voiceEngine.subscribe(setVoiceState);
+    const loadVoices = () => setVoices(voiceEngine.getEnglishVoices());
+    loadVoices();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+    }
+    void apiClient
+      .getTutorStatus()
+      .then((s) => {
+        setTutorStatus(s);
+        if (s.defaultProvider === 'offline') setProvider('offline');
+      })
+      .catch(() => {});
+
+    return () => {
+      unsub();
+      abortRef.current?.abort();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
+      }
     };
-    setMessages((m) => [...m, userMsg]);
-    setInput('');
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void apiClient
+      .listConversations()
+      .then((res) => setConversations(res.conversations))
+      .catch(() => {});
+  }, [isOpen]);
+
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, streamingText, loading]);
+
+  useEffect(() => {
+    setErrorMsg(null);
+    setLastFailedPrompt(null);
+    setStreamingText('');
+    setPendingUserText(null);
+    if (!activeConversationId) {
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    setMessages([]);
+    void apiClient
+      .getConversation(activeConversationId)
+      .then((detail) => {
+        if (!cancelled) setMessages(detail.messages);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConversationId]);
+
+  const speakMessage = (text: string) => {
+    voiceEngine.speak(text, {
+      rate: voiceRate,
+      voiceURI: voiceURI || undefined,
+    });
+  };
+
+  const stopGenerating = () => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setLoading(false);
+    setStreamingText('');
+    setPendingUserText(null);
+  };
+
+  const handleNewChat = async () => {
+    stopGenerating();
+    setMessages([]);
+    setErrorMsg(null);
+    setLastFailedPrompt(null);
+    setShowHistoryList(false);
+    voiceEngine.stop();
+    const created = await apiClient.createConversation({
+      title: 'New Chat',
+      contextType: lessonTitle ? 'lesson' : problemTitle ? 'question' : code ? 'code' : 'general',
+      context: { language, lessonTitle, problemTitle },
+    });
+    onSelectConversation(created.id);
+    const res = await apiClient.listConversations();
+    setConversations(res.conversations);
+  };
+
+  const handleClearChat = async () => {
+    stopGenerating();
+    if (activeConversationId) {
+      try {
+        await apiClient.clearConversationMessages(activeConversationId);
+      } catch {
+        // ignore clear error
+      }
+    }
+    setMessages([]);
+    setErrorMsg(null);
+    setLastFailedPrompt(null);
+  };
+
+  const sendMessage = async (text: string, retryLast = false) => {
+    const trimmed = text.trim();
+    if ((!trimmed && !retryLast) || loading) return;
+    if (!retryLast) setInput('');
+    setErrorMsg(null);
+    setLastFailedPrompt(null);
     setLoading(true);
+    setStreamingText('');
+    setPendingUserText(retryLast ? null : trimmed);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const res = await apiClient.askTutor({
-        question: trimmed,
-        level,
-        code,
-        language,
-        currentStep,
-        problemTitle,
-        provider,
-        apiKey: apiKey || undefined,
-        model: model || undefined,
-      });
-      setMessages((m) => [
-        ...m,
+      let targetId = activeConversationId;
+      if (!targetId) {
+        const created = await apiClient.createConversation({
+          title: 'New Chat',
+          contextType: lessonTitle ? 'lesson' : problemTitle ? 'question' : code ? 'code' : 'general',
+          context: { language, lessonTitle, problemTitle },
+        });
+        targetId = created.id;
+        onSelectConversation(created.id);
+      }
+
+      if (retryLast) {
+        setMessages((prev) =>
+          prev.length > 0 && prev[prev.length - 1].role === 'assistant' ? prev.slice(0, -1) : prev
+        );
+      }
+
+      await apiClient.streamConversationMessage(
+        targetId,
         {
-          role: 'assistant',
-          content: res.notice ? `${res.answer}\n\n_(${res.notice})_` : res.answer,
-          timestamp: new Date().toLocaleTimeString(),
+          content: trimmed,
+          level,
+          code,
+          language,
+          currentStep,
+          executionSummary,
+          problemTitle,
+          lessonTitle,
+          provider,
+          retryLast,
+          attachCodeContext: true,
         },
-      ]);
-    } catch {
-      setMessages((m) => [
-        ...m,
         {
-          role: 'assistant',
-          content:
-            'Offline Tutor: Right now ' +
-            (currentStep
-              ? `we are on line ${currentStep.line} (${currentStep.codeLine}): ${currentStep.explanation[level]}`
-              : 'run your code first so I can explain each live step!'),
-          timestamp: new Date().toLocaleTimeString(),
-        },
-      ]);
+          signal: controller.signal,
+          onDelta: (delta) => setStreamingText((prev) => prev + delta),
+          onDone: (res) => {
+            setStreamingText('');
+            setPendingUserText(null);
+            setMessages((prev) => {
+              if (retryLast) {
+                const filtered = prev.filter((m) => m.id !== res.userMessage.id);
+                return [...filtered, res.userMessage, res.assistantMessage];
+              }
+              return [...prev, res.userMessage, res.assistantMessage];
+            });
+            void apiClient.listConversations().then((listRes) => setConversations(listRes.conversations));
+            if (autoSpeak) speakMessage(res.assistantMessage.content);
+          },
+          onError: (err) => {
+            setStreamingText('');
+            setPendingUserText(null);
+            setErrorMsg(err.message);
+            if (err.retryable !== false) {
+              setLastFailedPrompt({ text: trimmed, retryLast });
+            }
+          },
+        }
+      );
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+      setStreamingText('');
+      setPendingUserText(null);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reach Mayura AI.');
+      setLastFailedPrompt({ text: trimmed, retryLast });
     } finally {
+      abortRef.current = null;
       setLoading(false);
     }
   };
@@ -114,12 +293,14 @@ export const TutorDrawer: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPrompt, isOpen]);
 
-  const speakText = (text: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.replace(/[*_`#]/g, ''));
-    utter.rate = 0.98;
-    window.speechSynthesis.speak(utter);
+  const handleCopy = async (id: string, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((p) => (p === id ? null : p)), 1500);
+    } catch {
+      // clipboard unavailable
+    }
   };
 
   const toggleVoiceInput = () => {
@@ -127,17 +308,7 @@ export const TutorDrawer: React.FC<Props> = ({
       (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
         .SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setMessages((m) => [
-        ...m,
-        {
-          role: 'assistant',
-          content: 'Voice recognition is not supported in this browser; please type your question below.',
-          timestamp: new Date().toLocaleTimeString(),
-        },
-      ]);
-      return;
-    }
+    if (!SpeechRec) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const rec: any = new SpeechRec();
     rec.lang = 'en-US';
@@ -156,140 +327,347 @@ export const TutorDrawer: React.FC<Props> = ({
 
   if (!isOpen) return null;
 
+  const lastAssistantIdx = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'assistant') return i;
+    }
+    return -1;
+  })();
+
   return (
-    <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-[#E5DFD5] bg-[#FAF8F5] shadow-2xl">
-      <div className="flex items-center justify-between border-b border-[#E5DFD5] bg-white px-4 py-3">
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#2563EB]">
-            <Bot className="h-4 w-4" />
-          </span>
+    <aside className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full max-w-md flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-canvas)] shadow-2xl">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <MayuraMascot
+            state={
+              errorMsg
+                ? 'confused'
+                : voiceState === 'speaking'
+                  ? 'speaking'
+                  : loading
+                    ? 'thinking'
+                    : 'teaching'
+            }
+            size="xs"
+            interactive={false}
+          />
           <div>
-            <h3 className="text-sm font-bold text-[#1C1917]">Visual Learning Tutor</h3>
-            <p className="text-[11px] text-[#57534E]">
-              Mode: {provider === 'offline' ? 'Offline Trace-Grounded' : provider.toUpperCase()} • Level: {level}
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-sm font-bold text-[var(--ink-primary)]">Mayura AI Tutor</h3>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#CCFBF1] dark:bg-[#042F2E] px-1.5 py-0.5 text-[9px] font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+                <MayuraEmblem size={12} />
+                {provider === 'gemini'
+                  ? tutorStatus?.geminiConfigured
+                    ? 'Gemini'
+                    : 'No Key'
+                  : 'Offline'}
+              </span>
+            </div>
+            <p className="text-[11px] text-[var(--ink-secondary)]">
+              {language.toUpperCase()} • {lessonTitle || problemTitle || 'Guided Studio'} • {level}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onClick={() => void handleNewChat()}
+            title="New Chat"
+            className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#115E59]"
+          >
+            <SectionLogo section="chat" variant="glyph" size={14} /> New
+          </button>
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleClearChat()}
+              title="Clear Chat"
+              className="rounded-lg p-2 text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[#DC2626]"
+            >
+              <Eraser className="h-4 w-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowHistoryList((h) => !h)}
+            title="Chat History"
+            className="rounded-lg p-2 text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)]"
+          >
+            <History className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
             onClick={() => setShowSettings((s) => !s)}
-            title="AI Provider Settings"
-            className="rounded-lg p-2 text-[#57534E] hover:bg-[#F3EFE9]"
+            title="Voice & AI Settings"
+            className="rounded-lg p-2 text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)]"
           >
             <Settings2 className="h-4 w-4" />
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              stopGenerating();
+              voiceEngine.stop();
+              onClose();
+            }}
             aria-label="Close Tutor"
-            className="rounded-lg p-2 text-[#57534E] hover:bg-[#F3EFE9]"
+            className="rounded-lg p-2 text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {showSettings && (
-        <div className="border-b border-[#E5DFD5] bg-[#FFFBEB] p-3.5 text-xs space-y-2.5">
-          <div className="flex items-center gap-1.5 font-bold text-[#78350F]">
-            <KeyRound className="h-3.5 w-3.5" />
-            AI Provider Configuration (Optional)
+      {/* Saved Chats Quick Switcher */}
+      {showHistoryList && (
+        <div className="max-h-52 overflow-y-auto border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 space-y-1.5">
+          <div className="text-[11px] font-bold uppercase text-[var(--ink-secondary)]">
+            Saved Chats ({conversations.length})
           </div>
-          <p className="text-[#92400E]">
-            Works 100% offline with zero API key. To use an external LLM, supply your own key (sent only to your local backend proxy, never saved in frontend source).
-          </p>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(['offline', 'openai', 'gemini'] as const).map((p) => (
+          {conversations.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => {
+                onSelectConversation(c.id);
+                setShowHistoryList(false);
+              }}
+              className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-xs ${
+                c.id === activeConversationId
+                  ? 'border-[#0D9488] bg-[#F0FDFA] font-bold text-[#0F766E]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
+              }`}
+            >
+              <span className="truncate">{c.title}</span>
+              <span className="ml-2 text-[10px] opacity-70">{c.messageCount}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Voice Controls Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-[11px]">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setAutoSpeak((a) => !a)}
+            className={`rounded-lg border px-2 py-1 font-semibold ${
+              autoSpeak
+                ? 'border-[#0D9488] bg-[#0D9488] text-white'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
+            }`}
+          >
+            {autoSpeak ? 'Auto-Speak: ON' : 'Auto-Speak: OFF'}
+          </button>
+
+          {voiceState !== 'idle' && (
+            <>
+              <button
+                type="button"
+                onClick={() => (voiceState === 'speaking' ? voiceEngine.pause() : voiceEngine.resume())}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#F59E0B] bg-[#FFFBEB] px-2 py-1 font-semibold text-[#92400E]"
+              >
+                {voiceState === 'speaking' ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                {voiceState === 'speaking' ? 'Pause' : 'Resume'}
+              </button>
+              <button
+                type="button"
+                onClick={() => voiceEngine.stop()}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2 py-1 font-semibold text-[var(--ink-primary)]"
+              >
+                <Square className="h-3 w-3" /> Stop
+              </button>
+            </>
+          )}
+        </div>
+
+        <select
+          value={voiceRate}
+          onChange={(e) => setVoiceRate(Number(e.target.value))}
+          aria-label="Tutor speaking speed"
+          className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-1.5 py-1 font-mono text-[11px] text-[var(--ink-primary)]"
+        >
+          <option value={0.8}>0.8x</option>
+          <option value={0.95}>0.95x</option>
+          <option value={1.0}>1.0x</option>
+          <option value={1.2}>1.2x</option>
+          <option value={1.4}>1.4x</option>
+        </select>
+      </div>
+
+      {/* Voice & AI Settings Panel */}
+      {showSettings && (
+        <div className="border-b border-[var(--border-hairline)] bg-[#FFFBEB] p-3.5 text-xs space-y-2.5 text-[#78350F]">
+          {voices.length > 0 && (
+            <div className="space-y-1">
+              <div className="font-bold">Voice Selection:</div>
+              <select
+                value={voiceURI}
+                onChange={(e) => setVoiceURI(e.target.value)}
+                className="w-full rounded-lg border border-[#FCD34D] bg-white px-2.5 py-1.5 text-xs text-[#1C1917]"
+              >
+                <option value="">Auto (Best Natural English Voice)</option>
+                {voices.slice(0, 15).map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name} ({v.lang})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="font-bold pt-1">AI Provider:</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(['gemini', 'offline'] as const).map((p) => (
               <button
                 key={p}
                 type="button"
                 onClick={() => setProvider(p)}
-                className={`rounded-lg border px-2 py-1 font-semibold capitalize ${
+                className={`rounded-lg border px-2 py-1 font-semibold ${
                   provider === p ? 'border-[#D97706] bg-white text-[#78350F]' : 'border-[#FDE68A] text-[#92400E]'
                 }`}
               >
-                {p}
+                {p === 'gemini' ? 'Google Gemini AI' : 'Offline Trace'}
               </button>
             ))}
           </div>
-          {provider !== 'offline' && (
-            <div className="space-y-1.5">
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={`Paste ${provider.toUpperCase()} API Key (or set in backend .env)`}
-                className="w-full rounded-lg border border-[#FCD34D] bg-white px-2.5 py-1.5 text-xs"
-              />
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder={provider === 'openai' ? 'Model (default: gpt-4o-mini)' : 'Model (default: gemini-2.5-flash)'}
-                className="w-full rounded-lg border border-[#FCD34D] bg-white px-2.5 py-1.5 text-xs"
-              />
-            </div>
-          )}
+          <p className="text-[11px] opacity-85">
+            {tutorStatus?.geminiConfigured
+              ? `Using backend Gemini (${tutorStatus.geminiModel}). API keys stay securely on the server.`
+              : 'Configure GEMINI_API_KEY in your backend .env file to enable live Gemini tutoring.'}
+          </p>
         </div>
       )}
 
       {/* Active Step Context Pill */}
-      {currentStep && (
-        <div className="border-b border-[#E5DFD5] bg-[#EFF6FF] px-4 py-2 text-xs text-[#1E3A8A]">
-          Focused on <strong>Line {currentStep.line}</strong>: <code className="font-mono">{currentStep.codeLine || currentStep.eventType}</code>
+      {currentStep ? (
+        <div className="border-b border-[var(--border-hairline)] bg-[#EFF6FF] px-4 py-2 text-xs text-[#1E3A8A] dark:bg-[#1E3A8A]/30 dark:text-[#DBEAFE]">
+          Watching <strong>Step {currentStep.stepIndex + 1} • Line {currentStep.line}</strong>:{' '}
+          <code className="font-mono">{currentStep.codeLine || currentStep.eventType}</code>
+        </div>
+      ) : code.trim() ? (
+        <div className="border-b border-[var(--border-hairline)] bg-[#EFF6FF] px-4 py-1.5 text-[11px] text-[#1E3A8A] dark:bg-[#1E3A8A]/30 dark:text-[#DBEAFE]">
+          Code Studio connected ({language.toUpperCase()} • {code.split('\n').length} lines)
+        </div>
+      ) : null}
+
+      {errorMsg && (
+        <div className="mx-3 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs text-[#7F1D1D]">
+          <div className="flex items-center gap-1.5">
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#DC2626]" />
+            <span>{errorMsg}</span>
+          </div>
+          {lastFailedPrompt && (
+            <button
+              type="button"
+              onClick={() => void sendMessage(lastFailedPrompt.text, lastFailedPrompt.retryLast)}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#DC2626] px-2 py-0.5 text-[10px] font-bold text-white"
+            >
+              <RotateCcw className="h-3 w-3" /> Retry
+            </button>
+          )}
         </div>
       )}
 
       {/* Messages */}
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
-        {messages.map((m, i) => (
+        {messages.length === 0 && !pendingUserText && (
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs leading-relaxed text-[var(--ink-secondary)]">
+            <strong className="text-[#0F766E]">Mayura:</strong> Hey! Ask me about any line, variable, bug, or concept. Your code context is shared automatically.
+          </div>
+        )}
+        {messages.map((m, idx) => (
           <div
-            key={i}
+            key={m.id}
             className={`rounded-2xl p-3 text-sm leading-relaxed ${
               m.role === 'user'
-                ? 'ml-8 bg-[#1C1917] text-white'
-                : 'mr-4 border border-[#E5DFD5] bg-white text-[#1C1917] shadow-2xs'
+                ? 'ml-8 bg-[#2563EB] text-white'
+                : 'mr-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs'
             }`}
           >
-            <div className="whitespace-pre-wrap">{m.content}</div>
-            <div className="mt-1.5 flex items-center justify-between text-[10px] opacity-65">
-              <span>{m.timestamp}</span>
+            <ChatMessageContent content={m.content} isUserBubble={m.role === 'user'} />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-75">
+              <span>{m.createdAt ? new Date(m.createdAt).toLocaleTimeString() : ''}</span>
               {m.role === 'assistant' && (
-                <button
-                  type="button"
-                  onClick={() => speakText(m.content)}
-                  className="inline-flex items-center gap-1 hover:underline"
-                >
-                  <Volume2 className="h-3 w-3" /> Read aloud
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy(m.id, m.content)}
+                    className="inline-flex items-center gap-1 font-semibold hover:underline"
+                  >
+                    {copiedId === m.id ? <Check className="h-3 w-3 text-[#059669]" /> : <Copy className="h-3 w-3" />}
+                    {copiedId === m.id ? 'Copied' : 'Copy'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => speakMessage(m.content)}
+                    className="inline-flex items-center gap-1 font-semibold hover:underline"
+                  >
+                    <Volume2 className="h-3 w-3" /> Read
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => voiceEngine.repeat()}
+                    className="inline-flex items-center gap-1 font-semibold hover:underline"
+                  >
+                    <RefreshCw className="h-3 w-3" /> Repeat
+                  </button>
+                  {idx === lastAssistantIdx && !loading && (
+                    <button
+                      type="button"
+                      onClick={() => void sendMessage('', true)}
+                      className="inline-flex items-center gap-1 font-semibold hover:underline"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Retry
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>
         ))}
-        {loading && (
-          <div className="mr-8 rounded-2xl border border-[#E5DFD5] bg-white p-3 text-xs text-[#57534E]">
-            Inspecting execution state...
+
+        {pendingUserText && (
+          <div className="ml-8 rounded-2xl bg-[#2563EB] p-3 text-sm leading-relaxed text-white">
+            <ChatMessageContent content={pendingUserText} isUserBubble />
           </div>
         )}
+
+        {loading && (
+          <div className="mr-4 rounded-2xl border border-[#99F6E4] dark:border-[#115E59] bg-[var(--bg-surface)] p-3 text-xs text-[var(--ink-secondary)]">
+            {streamingText ? (
+              <ChatMessageContent content={streamingText} />
+            ) : (
+              <span className="inline-flex items-center gap-2">
+                Mayura is thinking
+                <span className="inline-flex gap-1" aria-hidden="true">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488] [animation-delay:120ms]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488] [animation-delay:240ms]" />
+                </span>
+              </span>
+            )}
+          </div>
+        )}
+
+        <div ref={feedEndRef} />
       </div>
 
-      {/* Quick Prompts */}
-      <div className="border-t border-[#E5DFD5] bg-white px-3 pt-2.5">
+      {/* Quick Prompts & Input */}
+      <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 pt-2.5">
         <div className="flex gap-1.5 overflow-x-auto pb-2">
           {QUICK_QUESTIONS.map((q) => (
             <button
               key={q}
               type="button"
               onClick={() => void sendMessage(q)}
-              className="shrink-0 rounded-full border border-[#E5DFD5] bg-[#FAF8F5] px-2.5 py-1 text-[11px] font-medium text-[#44403C] hover:bg-[#EFF6FF] hover:border-[#93C5FD]"
+              className="shrink-0 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[#0D9488]"
             >
               {q}
             </button>
           ))}
         </div>
 
-        {/* Input Row */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -300,9 +678,11 @@ export const TutorDrawer: React.FC<Props> = ({
           <button
             type="button"
             onClick={toggleVoiceInput}
-            title="Voice question"
+            title="Ask with voice"
             className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
-              listening ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]' : 'border-[#E5DFD5] bg-[#FAF8F5] text-[#57534E]'
+              listening
+                ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-secondary)]'
             }`}
           >
             {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -311,16 +691,27 @@ export const TutorDrawer: React.FC<Props> = ({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about this line, variable, or concept..."
-            className="h-9 flex-1 rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+            placeholder="Ask Mayura about this line or concept..."
+            className="h-9 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 text-sm text-[var(--ink-primary)] focus:border-[#0D9488] focus:outline-none"
           />
-          <button
-            type="submit"
-            disabled={!input.trim() || loading}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#2563EB] text-white disabled:opacity-40 hover:bg-[#1D4ED8]"
-          >
-            <Send className="h-4 w-4" />
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              onClick={stopGenerating}
+              title="Stop generating"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#DC2626] text-white hover:bg-[#B91C1C]"
+            >
+              <StopCircle className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0D9488] text-white disabled:opacity-40 hover:bg-[#0F766E]"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          )}
         </form>
       </div>
     </aside>

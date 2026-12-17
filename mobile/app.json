@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "CodeSight Visual Studio",
-    "slug": "codesight-mobile",
+    "name": "Gamer's Coding Studio",
+    "slug": "gamers-coding-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",

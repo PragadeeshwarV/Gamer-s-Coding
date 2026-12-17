@@ -137,20 +137,44 @@ def _analyze_python_file(path: str, content: str) -> Dict[str, Any]:
     }
 
 
-def _analyze_js_ts_file(path: str, content: str, language: str) -> Dict[str, Any]:
+def _find_brace_end(lines: List[str], start_idx: int) -> int:
+    depth = 0
+    opened = False
+    for idx in range(start_idx, len(lines)):
+        for ch in lines[idx]:
+            if ch == "{":
+                depth += 1
+                opened = True
+            elif ch == "}":
+                depth -= 1
+                if opened and depth <= 0:
+                    return idx + 1
+    return min(len(lines), start_idx + 25)
+
+
+def _analyze_brace_language_file(path: str, content: str, language: str) -> Dict[str, Any]:
     lines = content.splitlines()
     imports: List[str] = []
     symbols: List[Dict[str, Any]] = []
 
-    imp_re = re.compile(r"""import\s+.*?\s+from\s+['"]([^'"]+)['"]""")
-    fn_re = re.compile(r"""(?:export\s+)?(?:async\s+)?function\s+([a-zA-Z_$][\w$]*)\s*\(([^)]*)\)""")
-    cls_re = re.compile(r"""(?:export\s+)?class\s+([a-zA-Z_$][\w$]*)""")
+    imp_re = re.compile(r"""(?:import\s+.*?\s+from\s+['"]([^'"]+)['"]|#include\s+[<"]([^>"]+)[>"]|import\s+["']([^"']+)["']|using\s+([\w.]+);)""")
+    cls_re = re.compile(r"""(?:export\s+|public\s+|private\s+)?(?:class|struct|interface)\s+([a-zA-Z_][\w]*)""")
+    fn_patterns = [
+        re.compile(r"""(?:export\s+)?(?:async\s+)?function\s+([a-zA-Z_$][\w$]*)\s*\(([^)]*)\)"""),
+        re.compile(r"""^func\s+(?:\([^)]+\)\s+)?([a-zA-Z_]\w*)\s*\(([^)]*)\)"""),
+        re.compile(r"""^(?:pub\s+)?fn\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)"""),
+        re.compile(r"""^(?:public\s+|private\s+|protected\s+)?(?:static\s+)?(?:async\s+)?(?:[\w<>\[\]*]+\s+)+([a-zA-Z_]\w*)\s*\(([^)]*)\)\s*(?:\{|$)"""),
+    ]
 
     for idx, line in enumerate(lines, start=1):
-        m_imp = imp_re.search(line)
+        stripped = line.strip()
+        m_imp = imp_re.search(stripped)
         if m_imp:
-            imports.append(m_imp.group(1))
-        m_cls = cls_re.search(line)
+            mod = next((g for g in m_imp.groups() if g), None)
+            if mod:
+                imports.append(mod)
+
+        m_cls = cls_re.search(stripped)
         if m_cls:
             cname = m_cls.group(1)
             symbols.append({
@@ -159,32 +183,42 @@ def _analyze_js_ts_file(path: str, content: str, language: str) -> Dict[str, Any
                 "kind": "class",
                 "filePath": path,
                 "startLine": idx,
-                "endLine": min(len(lines), idx + 30),
+                "endLine": _find_brace_end(lines, idx - 1),
                 "signature": f"class {cname}",
                 "calls": [],
                 "calledBy": [],
                 "complexityScore": 2,
-                "beginnerSummary": f"Class `{cname}` defining reusable object structure.",
+                "beginnerSummary": f"Type/blueprint `{cname}` organizing related data and behavior.",
             })
-        m_fn = fn_re.search(line)
-        if m_fn:
-            fname, params = m_fn.group(1), m_fn.group(2)
-            body_slice = "\n".join(lines[idx - 1 : min(len(lines), idx + 25)])
-            called = list(dict.fromkeys(re.findall(r"\b([a-zA-Z_$][\w$]*)\s*\(", body_slice)))
-            called = [c for c in called if c not in (fname, "if", "for", "while", "switch", "return")]
-            symbols.append({
-                "id": f"{path}::{fname}",
-                "name": fname,
-                "kind": "function",
-                "filePath": path,
-                "startLine": idx,
-                "endLine": min(len(lines), idx + 20),
-                "signature": f"{fname}({params})",
-                "calls": called[:8],
-                "calledBy": [],
-                "complexityScore": 1 + len(called),
-                "beginnerSummary": f"Function `{fname}` processes ({params or 'no arguments'}) and coordinates logic.",
-            })
+            continue
+
+        if any(stripped.startswith(k) for k in ("if", "for", "while", "switch", "catch", "else")):
+            continue
+
+        for fn_re in fn_patterns:
+            m_fn = fn_re.search(stripped)
+            if m_fn:
+                fname, params = m_fn.group(1), m_fn.group(2)
+                if fname in ("if", "for", "while", "switch", "return", "sizeof"):
+                    break
+                end_line = _find_brace_end(lines, idx - 1)
+                body_slice = "\n".join(lines[idx - 1 : end_line])
+                called = list(dict.fromkeys(re.findall(r"\b([a-zA-Z_$][\w$]*)\s*\(", body_slice)))
+                called = [c for c in called if c not in (fname, "if", "for", "while", "switch", "return", "printf", "println")]
+                symbols.append({
+                    "id": f"{path}::{fname}",
+                    "name": fname,
+                    "kind": "function",
+                    "filePath": path,
+                    "startLine": idx,
+                    "endLine": end_line,
+                    "signature": f"{fname}({params})",
+                    "calls": called[:8],
+                    "calledBy": [],
+                    "complexityScore": 1 + len(called),
+                    "beginnerSummary": f"Function `{fname}` takes ({params or 'no inputs'}) and runs its step-by-step logic.",
+                })
+                break
 
     return {
         "path": path,
@@ -197,6 +231,113 @@ def _analyze_js_ts_file(path: str, content: str, language: str) -> Dict[str, Any
     }
 
 
+def _analyze_sql_file(path: str, content: str) -> Dict[str, Any]:
+    lines = content.splitlines()
+    symbols: List[Dict[str, Any]] = []
+    for idx, line in enumerate(lines, start=1):
+        s = line.strip()
+        if re.match(r"^(CREATE|INSERT|SELECT|UPDATE|DELETE)\b", s, re.IGNORECASE):
+            op = s.split()[0].upper()
+            symbols.append({
+                "id": f"{path}::sql_{idx}",
+                "name": f"{op} (line {idx})",
+                "kind": "query",
+                "filePath": path,
+                "startLine": idx,
+                "endLine": idx,
+                "signature": s[:60],
+                "calls": [],
+                "calledBy": [],
+                "complexityScore": 1,
+                "beginnerSummary": f"SQL {op} statement on line {idx}.",
+            })
+    return {
+        "path": path,
+        "name": path.split("/")[-1],
+        "language": "sql",
+        "lineCount": len(lines),
+        "imports": [],
+        "symbols": symbols,
+        "previewSnippet": "\n".join(lines[:25]),
+    }
+
+
+def _analyze_web_file(path: str, content: str, language: str) -> Dict[str, Any]:
+    lines = content.splitlines()
+    symbols: List[Dict[str, Any]] = []
+    if language == "css":
+        for idx, line in enumerate(lines, start=1):
+            m = re.match(r"^\s*([.#a-zA-Z][^{]+)\{", line)
+            if m:
+                sel = m.group(1).strip()
+                symbols.append({
+                    "id": f"{path}::{sel}_{idx}",
+                    "name": sel,
+                    "kind": "selector",
+                    "filePath": path,
+                    "startLine": idx,
+                    "endLine": _find_brace_end(lines, idx - 1),
+                    "signature": f"{sel} {{ ... }}",
+                    "calls": [],
+                    "calledBy": [],
+                    "complexityScore": 1,
+                    "beginnerSummary": f"CSS rule styling `{sel}` elements.",
+                })
+    else:
+        for idx, line in enumerate(lines, start=1):
+            m = re.search(r"<([a-zA-Z][a-zA-Z0-9]*)\b", line)
+            if m:
+                tag = m.group(1).lower()
+                symbols.append({
+                    "id": f"{path}::{tag}_{idx}",
+                    "name": f"<{tag}>",
+                    "kind": "tag",
+                    "filePath": path,
+                    "startLine": idx,
+                    "endLine": idx,
+                    "signature": f"<{tag}>",
+                    "calls": [],
+                    "calledBy": [],
+                    "complexityScore": 1,
+                    "beginnerSummary": f"HTML `<{tag}>` element on line {idx}.",
+                })
+    return {
+        "path": path,
+        "name": path.split("/")[-1],
+        "language": language,
+        "lineCount": len(lines),
+        "imports": [],
+        "symbols": symbols[:40],
+        "previewSnippet": "\n".join(lines[:25]),
+    }
+
+
+EXT_LANG_MAP = {
+    "py": "python",
+    "js": "javascript",
+    "jsx": "javascript",
+    "mjs": "javascript",
+    "ts": "typescript",
+    "tsx": "typescript",
+    "c": "c",
+    "h": "c",
+    "cpp": "cpp",
+    "cc": "cpp",
+    "cxx": "cpp",
+    "hpp": "cpp",
+    "java": "java",
+    "cs": "csharp",
+    "go": "go",
+    "rs": "rust",
+    "php": "php",
+    "dart": "dart",
+    "sql": "sql",
+    "html": "html",
+    "htm": "html",
+    "css": "css",
+}
+
+
 def analyze_codebase(project_name: str, files: List[Dict[str, str]]) -> Dict[str, Any]:
     parsed_files: List[Dict[str, Any]] = []
     all_symbols_by_name: Dict[str, Dict[str, Any]] = {}
@@ -206,18 +347,22 @@ def analyze_codebase(project_name: str, files: List[Dict[str, str]]) -> Dict[str
         path = f.get("path", "untitled.py").replace("\\", "/")
         content = f.get("content", "")
         ext = path.split(".")[-1].lower() if "." in path else "py"
-        if ext == "py":
+        lang = EXT_LANG_MAP.get(ext, ext)
+
+        if lang == "python":
             parsed = _analyze_python_file(path, content)
-        elif ext in ("js", "jsx", "mjs"):
-            parsed = _analyze_js_ts_file(path, content, "javascript")
-        elif ext in ("ts", "tsx"):
-            parsed = _analyze_js_ts_file(path, content, "typescript")
+        elif lang == "sql":
+            parsed = _analyze_sql_file(path, content)
+        elif lang in ("html", "css"):
+            parsed = _analyze_web_file(path, content, lang)
+        elif lang in ("javascript", "typescript", "c", "cpp", "java", "csharp", "go", "rust", "php", "dart"):
+            parsed = _analyze_brace_language_file(path, content, lang)
         else:
             lines = content.splitlines()
             parsed = {
                 "path": path,
                 "name": path.split("/")[-1],
-                "language": ext,
+                "language": lang,
                 "lineCount": len(lines),
                 "imports": [],
                 "symbols": [],
@@ -249,7 +394,6 @@ def analyze_codebase(project_name: str, files: List[Dict[str, str]]) -> Dict[str
                             "toFile": target_sym["filePath"],
                         })
 
-    # Dependency edges between files
     file_names = {f["path"].rsplit(".", 1)[0].split("/")[-1]: f["path"] for f in parsed_files}
     dependency_edges: List[Dict[str, str]] = []
     for f in parsed_files:
@@ -262,7 +406,6 @@ def analyze_codebase(project_name: str, files: List[Dict[str, str]]) -> Dict[str
                     "label": f"imports {imp}",
                 })
 
-    # Entry points (functions not called by others or named main/run/app)
     entry_points: List[str] = []
     for f in parsed_files:
         for sym in f["symbols"]:
@@ -271,14 +414,13 @@ def analyze_codebase(project_name: str, files: List[Dict[str, str]]) -> Dict[str
             ):
                 entry_points.append(sym["id"])
 
-    # Ordered architecture flow
     architecture_flow: List[Dict[str, Any]] = []
     step_num = 1
     ordered_syms = sorted(
-        [s for f in parsed_files for s in f["symbols"] if s["kind"] in ("function", "method")],
+        [s for f in parsed_files for s in f["symbols"] if s["kind"] in ("function", "method", "query", "selector")],
         key=lambda s: (0 if not s["calledBy"] else 1, s["filePath"], s["startLine"]),
     )
-    for sym in ordered_syms[:12]:
+    for sym in ordered_syms[:14]:
         architecture_flow.append({
             "step": step_num,
             "label": sym["name"],
@@ -300,6 +442,6 @@ def analyze_codebase(project_name: str, files: List[Dict[str, str]]) -> Dict[str
         "overviewSummary": (
             f"Scanned {len(parsed_files)} file(s) totaling {total_lines} lines, discovering "
             f"{sum(len(f['symbols']) for f in parsed_files)} symbols and {len(call_graph_edges)} call connections. "
-            "Click any function in the map or file tree to inspect its lines and run it in isolation."
+            "Click any symbol in the map or file tree to inspect its lines and run it in isolation."
         ),
     }

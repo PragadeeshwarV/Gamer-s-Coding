@@ -540,7 +540,7 @@ class VisualPythonTracer:
             "arrayDetail": array_detail,
             "errorDetail": error_detail,
             "animationMetadata": {
-                "durationMs": 750 if emphasis in ("highlight", "branch", "return") else 550,
+                "durationMs": 1500 if emphasis in ("highlight", "branch", "return") else 1250,
                 "emphasis": emphasis,
                 "soundCue": sound_cue,
             },
@@ -1072,6 +1072,9 @@ class VisualPythonTracer:
         return {
             "success": success,
             "language": "python",
+            "executionMode": "native_vm",
+            "capabilityNote": "Live Python 3 AST + sys.settrace Sandbox",
+            "limitations": "File I/O, network access, and non-whitelisted modules are blocked for learner safety.",
             "totalSteps": len(self.events),
             "events": self.events,
             "callGraph": {

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -10,14 +11,48 @@
     --ink-secondary: #57534E;
   }
 
+  html.dark {
+    --bg-canvas: #0B0F17;
+    --bg-surface: #131A26;
+    --bg-muted: #1B2436;
+    --border-hairline: #283449;
+    --ink-primary: #F8FAFC;
+    --ink-secondary: #94A3B8;
+  }
+
+  html, body {
+    max-width: 100%;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
+    transition: background-color 0.2s ease, color 0.2s ease;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  pre {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  /* Prevent mobile WebView / iOS auto-zoom when focusing form fields without disabling pinch zoom */
+  @media (max-width: 767px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
   }
 
   h1, h2, h3, h4, .font-display {
-    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    font-family: 'Space Grotesk', 'Plus Jakarta Sans', 'Inter', sans-serif;
+    letter-spacing: -0.02em;
   }
 
   code, pre, .font-mono {

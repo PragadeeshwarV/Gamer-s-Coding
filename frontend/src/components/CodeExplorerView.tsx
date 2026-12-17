@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Bookmark,
   FileCode2,
   FolderOpen,
+  FolderUp,
   GitFork,
   Layers,
   Play,
@@ -18,13 +20,23 @@ import type {
   ProgrammingLanguage,
 } from '@shared/types';
 import { CODE_SAMPLES } from '@shared/samples';
+import {
+  ALL_CODE_EXTENSIONS,
+  LANGUAGE_MAP,
+  SUPPORTED_LANGUAGES,
+  detectLanguageFromFilename,
+} from '@shared/languages';
 import { apiClient } from '../services/api';
+import { cinematicAudio } from '@engine/cinematicAudio';
+import { SectionLogo } from './BrandSystem';
+import { MayuraMascot } from './MayuraMascot';
 import { CodeEditorPane } from './CodeEditorPane';
 import { ExecutionStageOrchestrator } from './visualizers/ExecutionStageOrchestrator';
 
 interface Props {
   level: LearningLevel;
   reducedMotion: boolean;
+  themeMode?: 'light' | 'dark';
   initialCode?: string;
   initialLanguage?: ProgrammingLanguage;
   onOpenTutor: (prompt?: string) => void;
@@ -35,6 +47,22 @@ interface Props {
     step: number
   ) => void;
 }
+
+const ACCEPTED_FILE_STRING = [
+  ...ALL_CODE_EXTENSIONS,
+  '.zip',
+  '.txt',
+  '.md',
+  '.json',
+  '.pdf',
+  '.docx',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+].join(',');
+
+const IGNORED_FOLDER_SEGMENTS = new Set(['node_modules', '.git', 'dist', 'build', '__pycache__', '.venv', '.next']);
 
 function buildSampleLargeProject(): Array<{ path: string; content: string }> {
   const helpers = Array.from({ length: 45 }, (_, i) =>
@@ -60,6 +88,7 @@ function buildSampleLargeProject(): Array<{ path: string; content: string }> {
 export const CodeExplorerView: React.FC<Props> = ({
   level,
   reducedMotion,
+  themeMode = 'light',
   initialCode,
   initialLanguage,
   onOpenTutor,
@@ -71,7 +100,18 @@ export const CodeExplorerView: React.FC<Props> = ({
   const [trace, setTrace] = useState<ExecutionTraceResponse | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
   const [running, setRunning] = useState(false);
+
+  // Upload & Feedback states
+  const [dragActive, setDragActive] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [uploadedFilePreview, setUploadedFilePreview] = useState<{
+    name: string;
+    lines: number;
+    sizeKb: string;
+    imageUrl?: string;
+  } | null>(null);
 
   // Large Project Explorer state
   const [projectFiles, setProjectFiles] = useState<Array<{ path: string; content: string }>>([]);
@@ -84,61 +124,150 @@ export const CodeExplorerView: React.FC<Props> = ({
     const src = overrideCode ?? code;
     const lang = overrideLang ?? language;
     setRunning(true);
-    setStatusNotice(null);
+    setErrorNotice(null);
     try {
       const res = await apiClient.executeTrace(src, lang);
       setTrace(res);
       setStepIdx(0);
       onStepContextChange?.(src, lang, res, 0);
     } catch (err) {
-      setStatusNotice(`Could not reach backend tracer: ${String(err)}`);
+      setErrorNotice(`Could not reach backend tracer: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setRunning(false);
     }
   };
 
-  const handleSingleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    const ext = file.name.split('.').pop()?.toLowerCase();
-    const detectedLang: ProgrammingLanguage = ext === 'js' || ext === 'mjs' ? 'javascript' : 'python';
-    setLanguage(detectedLang);
-    setCode(text);
-    setStatusNotice(`Loaded "${file.name}" (${text.split('\n').length} lines).`);
-    if (text.split('\n').length > 100) {
-      // Automatically index large files into Codebase Explorer too!
-      const res = await apiClient.analyzeCodebase(file.name, [{ path: file.name, content: text }]);
-      setProjectFiles([{ path: file.name, content: text }]);
-      setCodebase(res);
-      setSelectedFilePath(file.name);
-      setSubMode('project');
+  const handleLanguageChange = (nextLang: ProgrammingLanguage) => {
+    setLanguage(nextLang);
+    setTrace(null);
+    const sample = CODE_SAMPLES.find((s) => s.language === nextLang);
+    if (sample) {
+      setCode(sample.code);
+      setStatusNotice(`Switched to ${LANGUAGE_MAP[nextLang].label} (${LANGUAGE_MAP[nextLang].badgeText}). Loaded starter example.`);
     }
   };
 
-  const handleMultiFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const handleSingleOrSmartUpload = async (file: File) => {
+    setErrorNotice(null);
+    setStatusNotice(null);
+    setUploadProgress(5);
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (ext === 'zip') {
+      await handleMultiOrFolderUpload([file]);
+      return;
+    }
+    const isBinaryDoc = ['pdf', 'docx', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'].includes(ext);
+
     try {
-      const res = await apiClient.uploadCodebaseFiles(files);
+      if (isBinaryDoc) {
+        const res = await apiClient.uploadQuestionFile(file, (pct) => setUploadProgress(pct));
+        const text = res.extractedText || '';
+        setUploadedFilePreview({
+          name: file.name,
+          lines: text ? text.split('\n').length : 0,
+          sizeKb: (file.size / 1024).toFixed(1),
+          imageUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
+        });
+        if (text) {
+          setCode(text);
+          setStatusNotice(`Extracted text/code from "${file.name}" using ${res.engine}.`);
+        } else {
+          setErrorNotice(res.warning || `Could not extract text from "${file.name}".`);
+        }
+        return;
+      }
+
+      // Source code or text file
+      setUploadProgress(40);
+      const text = await file.text();
+      setUploadProgress(100);
+      const detectedLang = detectLanguageFromFilename(file.name) || language;
+      setLanguage(detectedLang);
+      setCode(text);
+      setTrace(null);
+      setUploadedFilePreview({
+        name: file.name,
+        lines: text.split(/\r?\n/).length,
+        sizeKb: (file.size / 1024).toFixed(1),
+      });
+      setStatusNotice(
+        `Loaded "${file.name}" (${text.split(/\r?\n/).length} lines • Detected ${LANGUAGE_MAP[detectedLang].label}).`
+      );
+
+      if (text.split(/\r?\n/).length > 100) {
+        const res = await apiClient.analyzeCodebase(file.name, [{ path: file.name, content: text }]);
+        setProjectFiles([{ path: file.name, content: text }]);
+        setCodebase(res);
+        setSelectedFilePath(file.name);
+        setSubMode('project');
+      }
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      window.setTimeout(() => setUploadProgress(null), 500);
+    }
+  };
+
+  const handleMultiOrFolderUpload = async (fileList: FileList | File[]) => {
+    setErrorNotice(null);
+    setStatusNotice(null);
+
+    const filtered = Array.from(fileList).filter((f) => {
+      const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+      const parts = rel.replace(/\\/g, '/').split('/');
+      if (parts.some((p) => IGNORED_FOLDER_SEGMENTS.has(p))) return false;
+      const ext = '.' + (f.name.split('.').pop()?.toLowerCase() || '');
+      return (
+        ALL_CODE_EXTENSIONS.includes(ext) ||
+        ['.zip', '.txt', '.md', '.json', '.pdf', '.docx', '.png', '.jpg', '.jpeg', '.webp'].includes(ext)
+      );
+    });
+
+    if (filtered.length === 0) {
+      setErrorNotice('No supported code, ZIP, or document files were found in that selection.');
+      return;
+    }
+
+    const hasZip = filtered.some((f) => f.name.toLowerCase().endsWith('.zip'));
+    if (filtered.length === 1 && !hasZip) {
+      await handleSingleOrSmartUpload(filtered[0]);
+      return;
+    }
+
+    setUploadProgress(5);
+    try {
+      const res = await apiClient.uploadCodebaseFiles(filtered.slice(0, 120), (pct) => setUploadProgress(pct));
       const uploaded = res.uploadedFiles || [];
       setProjectFiles(uploaded);
       setCodebase(res);
       setSelectedFilePath(res.files[0]?.path || '');
+      if (uploaded[0]) {
+        const firstLang = detectLanguageFromFilename(uploaded[0].path) || 'python';
+        setLanguage(firstLang);
+        setCode(uploaded[0].content);
+      }
       setSubMode('project');
-      setStatusNotice(`Analyzed ${res.totalFiles} files (${res.totalLines} lines).`);
+      if (!reducedMotion) cinematicAudio.playContextChime('project_open');
+      setStatusNotice(
+        `Uploaded & analyzed ${res.totalFiles} files (${res.totalLines} lines)` +
+          (res.skippedFiles && res.skippedFiles.length > 0 ? ` • skipped ${res.skippedFiles.length} unsupported file(s)` : '.')
+      );
     } catch (err) {
-      setStatusNotice(`Upload validation notice: ${String(err)}`);
+      setErrorNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      window.setTimeout(() => setUploadProgress(null), 500);
     }
   };
 
   const loadSampleLargeProject = async () => {
+    setErrorNotice(null);
     const files = buildSampleLargeProject();
     setProjectFiles(files);
     const res = await apiClient.analyzeCodebase('Telemetry Pipeline (Sample Project)', files);
     setCodebase(res);
     setSelectedFilePath(res.files[0]?.path || '');
     setSubMode('project');
+    if (!reducedMotion) cinematicAudio.playContextChime('project_open');
     setStatusNotice(`Loaded multi-file sample project (${res.totalLines} lines across ${res.totalFiles} files).`);
   };
 
@@ -148,11 +277,12 @@ export const CodeExplorerView: React.FC<Props> = ({
     if (!fileObj) return;
     const lines = fileObj.content.split(/\r?\n/);
     const snippet = lines.slice(Math.max(0, sym.startLine - 1), sym.endLine).join('\n');
-    const lang: ProgrammingLanguage = sym.filePath.endsWith('.js') ? 'javascript' : 'python';
+    const lang = detectLanguageFromFilename(sym.filePath) || 'python';
     setLanguage(lang);
     setCode(snippet);
+    setTrace(null);
     setStatusNotice(
-      `Isolated \`${sym.name}\` from ${sym.filePath} (lines ${sym.startLine}–${sym.endLine}). Edit or click Run & Animate!`
+      `Isolated \`${sym.name}\` from ${sym.filePath} (lines ${sym.startLine}–${sym.endLine}). Click Run & Animate!`
     );
   };
 
@@ -188,183 +318,328 @@ export const CodeExplorerView: React.FC<Props> = ({
     setStatusNotice('Added snippet to your bookmarks!');
   };
 
+  const currentLangDef = LANGUAGE_MAP[language];
+
   return (
     <div className="space-y-5">
-      {/* Top Mode & Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5DFD5] bg-white p-4 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] p-1">
+      {/* Calm Contextual Mayura Guide */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2563EB]/25 bg-[var(--bg-surface)] px-4 py-3 shadow-2xs">
+        <MayuraMascot
+          state={trace?.error ? 'incorrect_encouragement' : trace ? 'explaining' : 'teaching'}
+          message={
+            trace?.error
+              ? "Let's inspect why execution paused and fix it together."
+              : trace
+              ? 'Step through each line below—pause anytime!'
+              : "Upload or paste your code and I'll explain it."
+          }
+          size="xs"
+          reducedMotion={reducedMotion}
+        />
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] dark:bg-[#1E3A8A]/40 px-3 py-1 text-[11px] font-bold text-[#1E3A8A] dark:text-[#BFDBFE]">
+          <SectionLogo section="code_studio" size={18} />
+          Code Studio
+        </span>
+      </div>
+
+      {/* Top Mode & Upload Bar */}
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-1">
+              <button
+                type="button"
+                onClick={() => setSubMode('single')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                  subMode === 'single' ? 'bg-[#2563EB] text-white' : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                <SectionLogo section="code_studio" variant="glyph" size={15} />
+                Live Code Studio
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubMode('project')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                  subMode === 'project' ? 'bg-[#2563EB] text-white' : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                <SectionLogo section="projects" variant="glyph" size={15} />
+                Project &amp; Folder Explorer
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => setSubMode('single')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                subMode === 'single' ? 'bg-[#1C1917] text-white' : 'text-[#57534E]'
-              }`}
+              onClick={() => void loadSampleLargeProject()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DBEAFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#DBEAFE]"
             >
-              <FileCode2 className="h-3.5 w-3.5" />
-              Live Execution Studio
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubMode('project')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                subMode === 'project' ? 'bg-[#1C1917] text-white' : 'text-[#57534E]'
-              }`}
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              Large Codebase Explorer
+              <Sparkles className="h-3.5 w-3.5" />
+              Try Sample Project
             </button>
           </div>
 
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] px-3 py-1.5 text-xs font-semibold text-[#1C1917] hover:bg-[#F3EFE9]">
-            <Upload className="h-3.5 w-3.5" />
-            Upload File
-            <input type="file" accept=".py,.js,.ts,.txt" onChange={handleSingleFileUpload} className="hidden" />
-          </label>
-
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] px-3 py-1.5 text-xs font-semibold text-[#1C1917] hover:bg-[#F3EFE9]">
-            <Layers className="h-3.5 w-3.5" />
-            Upload Project Files
-            <input type="file" multiple accept=".py,.js,.ts,.tsx,.jsx" onChange={handleMultiFileUpload} className="hidden" />
-          </label>
-
-          <button
-            type="button"
-            onClick={() => void loadSampleLargeProject()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DBEAFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#DBEAFE]"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Load 300+ Line Sample Project
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleBookmark()}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              <Bookmark className="h-3.5 w-3.5" />
+              Bookmark
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSaveSession()}
+              className="rounded-lg border border-[var(--border-hairline)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]"
+            >
+              Save Session
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleBookmark()}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E5DFD5] px-2.5 py-1.5 text-xs font-semibold text-[#44403C] hover:bg-[#FAF8F5]"
-          >
-            <Bookmark className="h-3.5 w-3.5" />
-            Bookmark
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSaveSession()}
-            className="rounded-lg border border-[#E5DFD5] px-2.5 py-1.5 text-xs font-semibold text-[#44403C] hover:bg-[#FAF8F5]"
-          >
-            Save Session
-          </button>
+        {/* Real Drag-and-Drop File / Multi-File / Folder Upload Dropzone */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragActive(false);
+            if (e.dataTransfer.files?.length) {
+              void handleMultiOrFolderUpload(e.dataTransfer.files);
+            }
+          }}
+          className={`rounded-2xl border-2 border-dashed p-3.5 transition-colors ${
+            dragActive
+              ? 'border-[#2563EB] bg-[#EFF6FF]/70 dark:bg-[#1E3A8A]/20'
+              : 'border-[var(--border-hairline)] bg-[var(--bg-muted)]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs">
+              <div className="font-bold text-[var(--ink-primary)]">
+                Drag &amp; Drop Code Files, ZIP Archives, Images, PDFs, or Project Folders
+              </div>
+              <div className="text-[11px] text-[var(--ink-secondary)]">
+                Supports 14 languages, .zip archives, folders, PDFs, DOCX &amp; code screenshots
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#2563EB]">
+                <Upload className="h-3.5 w-3.5 text-[#2563EB]" />
+                Single File / Image
+                <input
+                  type="file"
+                  accept={ACCEPTED_FILE_STRING}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleSingleOrSmartUpload(f);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#2563EB]">
+                <Layers className="h-3.5 w-3.5 text-[#D97706]" />
+                Multiple Files
+                <input
+                  type="file"
+                  multiple
+                  accept={ACCEPTED_FILE_STRING}
+                  onChange={(e) => {
+                    if (e.target.files?.length) void handleMultiOrFolderUpload(e.target.files);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#1C1917] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#2563EB]">
+                <FolderUp className="h-3.5 w-3.5" />
+                Upload Folder
+                <input
+                  type="file"
+                  multiple
+                  {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                  onChange={(e) => {
+                    if (e.target.files?.length) void handleMultiOrFolderUpload(e.target.files);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0D9488]/40 bg-[#F0FDFA] px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#CCFBF1]">
+                <FolderOpen className="h-3.5 w-3.5" />
+                Upload ZIP
+                <input
+                  type="file"
+                  accept=".zip"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleMultiOrFolderUpload([f]);
+                    e.target.value = '';
+                  }}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
+
+          {uploadProgress !== null && (
+            <div className="mt-2.5 space-y-1">
+              <div className="flex justify-between text-[11px] font-semibold text-[#2563EB]">
+                <span>Uploading &amp; analyzing files...</span>
+                <span>{uploadProgress}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10">
+                <div className="h-full bg-[#2563EB] transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
+              </div>
+            </div>
+          )}
+
+          {uploadedFilePreview && (
+            <div className="mt-2.5 flex items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
+              {uploadedFilePreview.imageUrl && (
+                <img
+                  src={uploadedFilePreview.imageUrl}
+                  alt={uploadedFilePreview.name}
+                  className="h-10 w-14 rounded border object-cover"
+                />
+              )}
+              <div>
+                <span className="font-bold text-[var(--ink-primary)]">{uploadedFilePreview.name}</span>
+                <span className="ml-2 text-[11px] text-[var(--ink-secondary)]">
+                  {uploadedFilePreview.lines} lines • {uploadedFilePreview.sizeKb} KB
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
+      {errorNotice && (
+        <div className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-2.5 text-xs font-medium text-[#7F1D1D]">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+          <span>{errorNotice}</span>
+        </div>
+      )}
+
       {statusNotice && (
-        <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2.5 text-xs font-medium text-[#1E3A8A]">
+        <div className="rounded-xl border border-[#93C5FD]/60 bg-[#EFF6FF] px-4 py-2.5 text-xs font-medium text-[#1E3A8A] dark:bg-[#1E3A8A]/30 dark:text-[#DBEAFE]">
           {statusNotice}
         </div>
       )}
 
       {/* Large Codebase Explorer Panel */}
       {subMode === 'project' && (
-        <div className="space-y-4 rounded-2xl border border-[#E5DFD5] bg-white p-5 shadow-xs">
+        <div className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs">
           {!codebase ? (
-            <div className="py-8 text-center">
+            <div className="py-6 text-center">
               <FolderOpen className="mx-auto h-10 w-10 text-[#2563EB]" />
-              <h3 className="mt-2 text-base font-bold text-[#1C1917]">Explore Multi-File or 1,000+ Line Projects</h3>
-              <p className="mx-auto mt-1 max-w-lg text-sm text-[#57534E]">
-                Upload multiple source files or click <strong>Load 300+ Line Sample Project</strong> above to generate an interactive function map, dependency graph, and symbol explorer.
+              <h3 className="mt-2 text-base font-bold text-[var(--ink-primary)]">
+                Explore Multi-File Projects &amp; Folders
+              </h3>
+              <p className="mx-auto mt-1 max-w-lg text-sm text-[var(--ink-secondary)]">
+                Upload multiple source files or an entire project folder above, or click <strong>Try Sample Project</strong>.
               </p>
             </div>
           ) : (
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DFD5] pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
                 <div>
-                  <h3 className="text-base font-bold text-[#1C1917]">{codebase.projectName}</h3>
-                  <p className="text-xs text-[#57534E]">{codebase.overviewSummary}</p>
+                  <h3 className="text-base font-bold text-[var(--ink-primary)]">{codebase.projectName}</h3>
+                  <p className="text-xs text-[var(--ink-secondary)]">{codebase.overviewSummary}</p>
                 </div>
                 <div className="flex gap-2 text-xs font-semibold">
-                  <span className="rounded-lg bg-[#FAF8F5] px-2.5 py-1 border border-[#E5DFD5]">
+                  <span className="rounded-lg bg-[var(--bg-muted)] px-2.5 py-1 border border-[var(--border-hairline)]">
                     {codebase.totalFiles} Files
                   </span>
-                  <span className="rounded-lg bg-[#FAF8F5] px-2.5 py-1 border border-[#E5DFD5]">
+                  <span className="rounded-lg bg-[var(--bg-muted)] px-2.5 py-1 border border-[var(--border-hairline)]">
                     {codebase.totalLines} Lines
                   </span>
                 </div>
               </div>
 
-              {/* Architecture Flow */}
-              <div className="rounded-xl border border-[#FDBA74] bg-[#FFF7ED] p-4">
-                <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#9A3412]">
-                  <GitFork className="h-3.5 w-3.5" />
-                  Visual Execution &amp; Architecture Map (Click a Function to Isolate)
+              {codebase.architectureFlow.length > 0 && (
+                <div className="rounded-xl border border-[#FDBA74] bg-[#FFF7ED] p-4 dark:border-[#9A3412] dark:bg-[#7C2D12]/25">
+                  <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#9A3412] dark:text-[#FDBA74]">
+                    <GitFork className="h-3.5 w-3.5" />
+                    Architecture Map (Click Any Function to Isolate &amp; Animate)
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {codebase.architectureFlow.map((node, i) => {
+                      const sym = codebase.files.flatMap((f) => f.symbols).find((s) => s.id === node.symbolId);
+                      return (
+                        <React.Fragment key={node.label + i}>
+                          <button
+                            type="button"
+                            onClick={() => sym && inspectSymbolInVisualizer(sym)}
+                            className={`rounded-xl border px-3 py-2 text-left text-xs transition-all ${
+                              selectedSymbol?.id === node.symbolId
+                                ? 'border-[#EA580C] bg-white text-[#1C1917] ring-2 ring-[#FED7AA]'
+                                : 'border-[#FDBA74] bg-white text-[#1C1917] hover:bg-[#FFEDD5]'
+                            }`}
+                          >
+                            <div className="font-mono font-bold text-[#9A3412]">{node.label}</div>
+                            <div className="text-[10px] text-[#78716C]">{node.filePath}</div>
+                          </button>
+                          {i < codebase.architectureFlow.length - 1 && (
+                            <span className="text-xs font-bold text-[#EA580C]">→</span>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {codebase.architectureFlow.map((node, i) => {
-                    const sym = codebase.files.flatMap((f) => f.symbols).find((s) => s.id === node.symbolId);
-                    return (
-                      <React.Fragment key={node.label + i}>
-                        <button
-                          type="button"
-                          onClick={() => sym && inspectSymbolInVisualizer(sym)}
-                          className={`rounded-xl border px-3 py-2 text-left text-xs transition-all ${
-                            selectedSymbol?.id === node.symbolId
-                              ? 'border-[#EA580C] bg-white ring-2 ring-[#FED7AA]'
-                              : 'border-[#FDBA74] bg-white hover:bg-[#FFEDD5]'
-                          }`}
-                        >
-                          <div className="font-mono font-bold text-[#9A3412]">{node.label}()</div>
-                          <div className="text-[10px] text-[#78716C]">{node.filePath}</div>
-                        </button>
-                        {i < codebase.architectureFlow.length - 1 && (
-                          <span className="text-xs font-bold text-[#EA580C]">→</span>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
 
-              {/* 3-Column Explorer: Files | Symbols | File Preview */}
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                <div className="rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] p-3 lg:col-span-3">
-                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-[#57534E]">Files</div>
-                  <div className="space-y-1">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-3 lg:col-span-3 min-w-0">
+                  <div className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+                    Files
+                  </div>
+                  <div className="max-h-[280px] space-y-1 overflow-y-auto">
                     {codebase.files.map((f) => (
                       <button
                         key={f.path}
                         type="button"
-                        onClick={() => setSelectedFilePath(f.path)}
+                        onClick={() => {
+                          setSelectedFilePath(f.path);
+                          const fileObj = projectFiles.find((pf) => pf.path === f.path);
+                          if (fileObj) {
+                            const lang = detectLanguageFromFilename(f.path);
+                            if (lang) setLanguage(lang);
+                            setCode(fileObj.content);
+                          }
+                        }}
                         className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs ${
                           selectedFilePath === f.path
-                            ? 'bg-[#1C1917] text-white font-semibold'
-                            : 'hover:bg-white text-[#1C1917]'
+                            ? 'bg-[#2563EB] text-white font-semibold'
+                            : 'hover:bg-[var(--bg-surface)] text-[var(--ink-primary)]'
                         }`}
                       >
                         <span className="truncate font-mono">{f.path}</span>
-                        <span className="ml-2 shrink-0 text-[10px] opacity-70">{f.lineCount}L</span>
+                        <span className="ml-2 shrink-0 text-[10px] opacity-75">{f.lineCount}L</span>
                       </button>
                     ))}
                   </div>
-                  {codebase.dependencyEdges.length > 0 && (
-                    <div className="mt-4 border-t border-[#E5DFD5] pt-3">
-                      <div className="mb-1 text-[11px] font-bold text-[#57534E]">Dependencies</div>
-                      {codebase.dependencyEdges.map((d, i) => (
-                        <div key={i} className="font-mono text-[11px] text-[#44403C]">
-                          {d.from} → {d.to}
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
-                <div className="rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] p-3 lg:col-span-4">
-                  <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-[#E5DFD5] bg-white px-2.5 py-1.5">
-                    <Search className="h-3.5 w-3.5 text-[#78716C]" />
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-3 lg:col-span-4 min-w-0">
+                  <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+                    <Search className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
                     <input
                       type="text"
                       value={symbolQuery}
                       onChange={(e) => setSymbolQuery(e.target.value)}
-                      placeholder="Search functions or classes..."
-                      className="w-full text-xs focus:outline-none"
+                      placeholder="Search functions, classes, queries..."
+                      className="w-full bg-transparent text-xs text-[var(--ink-primary)] focus:outline-none"
                     />
                   </div>
                   <div className="max-h-[280px] space-y-1.5 overflow-y-auto">
@@ -375,28 +650,31 @@ export const CodeExplorerView: React.FC<Props> = ({
                         onClick={() => inspectSymbolInVisualizer(sym)}
                         className={`w-full rounded-lg border p-2.5 text-left text-xs transition-colors ${
                           selectedSymbol?.id === sym.id
-                            ? 'border-[#2563EB] bg-[#EFF6FF]'
-                            : 'border-[#E5DFD5] bg-white hover:bg-[#FAF8F5]'
+                            ? 'border-[#2563EB] bg-[#EFF6FF] text-[#1C1917]'
+                            : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)]'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono font-bold text-[#1C1917]">{sym.signature}</span>
-                          <span className="rounded bg-[#F3EFE9] px-1.5 py-0.5 text-[10px] text-[#57534E]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-mono font-bold">{sym.signature}</span>
+                          <span className="shrink-0 rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px]">
                             L{sym.startLine}-{sym.endLine}
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] text-[#57534E]">{sym.beginnerSummary}</p>
+                        <p className="mt-1 text-[11px] opacity-75">{sym.beginnerSummary}</p>
                       </button>
                     ))}
+                    {filteredSymbols.length === 0 && (
+                      <p className="p-2 text-xs text-[var(--ink-secondary)]">No matching symbols found.</p>
+                    )}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] p-3 lg:col-span-5">
-                  <div className="mb-2 flex items-center justify-between text-xs font-bold text-[#57534E]">
-                    <span className="font-mono">{selectedFilePath}</span>
-                    <span>Original Line Numbers Preserved</span>
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-3 lg:col-span-5 min-w-0">
+                  <div className="mb-2 flex items-center justify-between text-xs font-bold text-[var(--ink-secondary)]">
+                    <span className="truncate font-mono">{selectedFilePath}</span>
+                    <span>Line Preview</span>
                   </div>
-                  <pre className="max-h-[300px] overflow-auto rounded-lg border border-[#E5DFD5] bg-white p-3 font-mono text-[11px] leading-relaxed text-[#1C1917]">
+                  <pre className="max-h-[280px] overflow-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 font-mono text-[11px] leading-relaxed text-[var(--ink-primary)]">
                     {activeFileContent
                       .split(/\r?\n/)
                       .slice(0, 120)
@@ -410,62 +688,81 @@ export const CodeExplorerView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Sample Snippets Strip + Live Editor & Visual Stage */}
-      <div className="rounded-2xl border border-[#E5DFD5] bg-white p-4 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-bold text-[#57534E] mr-1">Try Examples:</span>
-            {CODE_SAMPLES.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  setLanguage(s.language);
-                  setCode(s.code);
-                  void handleRunTrace(s.code, s.language);
-                }}
-                className="rounded-lg border border-[#E5DFD5] bg-[#FAF8F5] px-2.5 py-1 text-xs font-medium text-[#1C1917] hover:border-[#2563EB] hover:bg-[#EFF6FF]"
-              >
-                {s.title}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2">
+      {/* Language Picker + Sample Strip + Live Editor & Visual Stage */}
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* 14-Language Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs font-bold text-[var(--ink-secondary)]" htmlFor="lang-select">
+              Language:
+            </label>
             <select
+              id="lang-select"
               value={language}
-              onChange={(e) => setLanguage(e.target.value as ProgrammingLanguage)}
+              onChange={(e) => handleLanguageChange(e.target.value as ProgrammingLanguage)}
               aria-label="Programming language"
-              className="rounded-lg border border-[#E5DFD5] bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-semibold text-[#1C1917]"
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)]"
             >
-              <option value="python">Python 3</option>
-              <option value="javascript">JavaScript</option>
+              {SUPPORTED_LANGUAGES.map((lang) => (
+                <option key={lang.id} value={lang.id}>
+                  {lang.label} — {lang.badgeText}
+                </option>
+              ))}
             </select>
-
-            <button
-              type="button"
-              onClick={() => void handleRunTrace()}
-              disabled={running}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#1D4ED8] disabled:opacity-50"
-            >
-              <Play className="h-3.5 w-3.5" />
-              {running ? 'Tracing...' : 'Run & Animate'}
-            </button>
+            <span className="hidden md:inline-block rounded-full bg-[var(--bg-muted)] px-2.5 py-1 text-[11px] text-[var(--ink-secondary)]">
+              {currentLangDef.summary}
+            </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => void handleRunTrace()}
+            disabled={running}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1D4ED8] disabled:opacity-50"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {running ? 'Tracing Steps...' : 'Run & Animate'}
+          </button>
+        </div>
+
+        {/* Examples Strip across 14 languages */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <span className="shrink-0 text-xs font-bold text-[var(--ink-secondary)] mr-1">Examples:</span>
+          {CODE_SAMPLES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => {
+                setLanguage(s.language);
+                setCode(s.code);
+                void handleRunTrace(s.code, s.language);
+              }}
+              className={`shrink-0 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                language === s.language && code === s.code
+                  ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:border-[#2563EB]'
+              }`}
+            >
+              <span className="mr-1 opacity-70 uppercase text-[10px]">
+                {LANGUAGE_MAP[s.language].shortLabel}
+              </span>
+              {s.title}
+            </button>
+          ))}
         </div>
 
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          <div className="xl:col-span-5">
+          <div className="xl:col-span-5 min-w-0">
             <CodeEditorPane
               code={code}
               language={language}
               activeLine={trace?.events[stepIdx]?.line}
               errorLine={trace?.error?.line}
               onChange={setCode}
-              height="430px"
+              themeMode={themeMode}
             />
           </div>
-          <div className="xl:col-span-7">
+          <div className="xl:col-span-7 min-w-0">
             <ExecutionStageOrchestrator
               trace={trace}
               level={level}

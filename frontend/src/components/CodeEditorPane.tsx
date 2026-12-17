@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import type { editor } from 'monaco-editor';
 import type { ProgrammingLanguage } from '@shared/types';
+import { LANGUAGE_MAP } from '@shared/languages';
 
 interface Props {
   code: string;
@@ -10,6 +11,7 @@ interface Props {
   errorLine?: number;
   onChange: (value: string) => void;
   height?: string;
+  themeMode?: 'light' | 'dark';
 }
 
 export const CodeEditorPane: React.FC<Props> = ({
@@ -18,7 +20,7 @@ export const CodeEditorPane: React.FC<Props> = ({
   activeLine,
   errorLine,
   onChange,
-  height = '340px',
+  themeMode = 'light',
 }) => {
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const decorationsRef = useRef<string[]>([]);
@@ -42,7 +44,7 @@ export const CodeEditorPane: React.FC<Props> = ({
         },
         options: {
           isWholeLine: true,
-          className: 'bg-[#EFF6FF]',
+          className: themeMode === 'dark' ? 'bg-[#1E3A8A]/45' : 'bg-[#DBEAFE]/70',
           glyphMarginClassName: 'bg-[#2563EB] rounded-full',
           overviewRuler: { color: '#2563EB', position: 4 },
         },
@@ -60,34 +62,41 @@ export const CodeEditorPane: React.FC<Props> = ({
         },
         options: {
           isWholeLine: true,
-          className: 'bg-[#FEE2E2]',
+          className: themeMode === 'dark' ? 'bg-[#7F1D1D]/50' : 'bg-[#FEE2E2]',
           overviewRuler: { color: '#DC2626', position: 4 },
         },
       });
     }
 
     decorationsRef.current = ed.deltaDecorations(decorationsRef.current, decs);
-  }, [activeLine, errorLine]);
+  }, [activeLine, errorLine, themeMode]);
+
+  const monacoLang = LANGUAGE_MAP[language]?.monacoLanguage || 'plaintext';
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[#E5DFD5] bg-white shadow-2xs">
+    <div className="w-full min-w-0 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xs h-[250px] sm:h-[360px] lg:h-[410px]">
       <Editor
-        height={height}
-        language={language}
+        height="100%"
+        language={monacoLang}
         value={code}
         onChange={(v) => onChange(v ?? '')}
         onMount={handleMount}
-        theme="vs"
+        theme={themeMode === 'dark' ? 'vs-dark' : 'vs'}
         options={{
-          minimap: { enabled: true },
+          minimap: { enabled: false },
           fontSize: 13.5,
           fontFamily: "'JetBrains Mono', monospace",
           lineNumbers: 'on',
+          lineNumbersMinChars: 3,
+          folding: false,
+          wordWrap: 'on',
+          wrappingIndent: 'same',
           scrollBeyondLastLine: false,
           automaticLayout: true,
           tabSize: 4,
-          padding: { top: 12, bottom: 12 },
+          padding: { top: 10, bottom: 10 },
           renderLineHighlight: 'all',
+          scrollbar: { alwaysConsumeMouseWheel: false },
         }}
       />
     </div>

@@ -5,29 +5,56 @@ import time
 import uuid
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .core.config import settings
+from .core.config import PROJECT_ROOT, settings
 from .core.database import (
     BookmarkModel,
+    ChallengeSessionModel,
+    ConversationMessageModel,
+    ConversationModel,
     LearningSessionModel,
     NoteModel,
     UserProgressModel,
     get_db,
     init_db,
 )
-from .services.ai_tutor import ask_contextual_tutor
+from .services.ai_tutor import (
+    TutorServiceError,
+    ask_contextual_tutor,
+    get_tutor_status,
+    stream_contextual_tutor,
+)
+from .services.challenges_bank import (
+    CHALLENGES_BANK,
+    CHALLENGE_TOPICS,
+    select_challenges_batch,
+)
 from .services.codebase_analyzer import analyze_codebase
 from .services.executor import execute_visual_trace
+from .services.glossary_service import query_glossary
+from .services.ocr_service import DOCUMENT_EXTENSIONS, IMAGE_EXTENSIONS, extract_uploaded_document
 from .services.question_analyzer import analyze_question_text
+from .services.topic_guide import generate_topic_guide
+from .services.zip_service import extract_zip_source_files
 
-ALLOWED_UPLOAD_EXTENSIONS = {".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".txt", ".md"}
+ALLOWED_CODE_EXTENSIONS = {
+    ".py", ".js", ".jsx", ".mjs", ".ts", ".tsx",
+    ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp",
+    ".java", ".dart", ".go", ".rs", ".php", ".cs",
+    ".sql", ".html", ".htm", ".css", ".txt", ".md", ".json",
+}
+ALLOWED_UPLOAD_EXTENSIONS = ALLOWED_CODE_EXTENSIONS | IMAGE_EXTENSIONS | DOCUMENT_EXTENSIONS | {".zip"}
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -37,27 +64,41 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="1.0.0",
-    description="Visual Programming Learning Platform API — Deterministic Execution Tracer, Question Analyzer, Codebase Explorer, and Contextual AI Tutor.",
+    version="2.0.0",
+    description="Gamer's Coding Visual Programming Learning Platform API — Deterministic Execution Tracer, Question Studio, DSA Academy, Persistent AI Chat History, Notes, and Uploads.",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(TutorServiceError)
+async def tutor_service_exception_handler(_request: Request, exc: TutorServiceError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "detail": exc.message,
+            "errorType": exc.error_type,
+            "retryable": exc.retryable,
+        },
+    )
 
 origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins or ["*"],
+    allow_origin_regex=settings.cors_origin_regex or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Simple in-memory sliding-window rate limiter per client IP
 _rate_buckets: Dict[str, deque] = defaultdict(deque)
 
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
-    if request.url.path.startswith("/api/execute"):
+    if request.url.path.startswith("/api/execute") or request.url.path.startswith("/api/tutor") or (
+        request.url.path.startswith("/api/conversations/") and request.method == "POST" and request.url.path.endswith(("/messages", "/messages/stream"))
+    ):
         ip = request.client.host if request.client else "local"
         now = time.time()
         bucket = _rate_buckets[ip]
@@ -67,6 +108,21 @@ async def rate_limit_middleware(request: Request, call_next):
             raise HTTPException(status_code=429, detail="Rate limit exceeded. Please pause a moment.")
         bucket.append(now)
     return await call_next(request)
+
+
+def _resolve_session_id(x_session_id: Optional[str]) -> str:
+    if x_session_id and x_session_id.strip():
+        clean = "".join(ch for ch in x_session_id.strip() if ch.isalnum() or ch in "-_")
+        if clean:
+            return clean[:120]
+    return "default-session"
+
+
+def _auto_title_from_message(text: str) -> str:
+    cleaned = " ".join(text.strip().split())
+    if not cleaned:
+        return "New Chat"
+    return cleaned[:52] + ("..." if len(cleaned) > 52 else "")
 
 
 # ----------------- Pydantic Request Models -----------------
@@ -81,6 +137,19 @@ class QuestionAnalyzeRequest(BaseModel):
     prompt: str = Field(..., min_length=3, max_length=30000)
 
 
+class QuestionTestRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=200000)
+    language: str = Field(default="python")
+    testHarness: str = Field(default="")
+
+
+class TopicLearnRequest(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=120)
+    level: str = Field(default="beginner")
+    provider: str = Field(default="gemini")
+    apiKey: Optional[str] = None
+
+
 class CodebaseFileInput(BaseModel):
     path: str = Field(..., min_length=1, max_length=300)
     content: str = Field(..., max_length=500000)
@@ -88,19 +157,51 @@ class CodebaseFileInput(BaseModel):
 
 class CodebaseAnalyzeRequest(BaseModel):
     projectName: str = Field(default="Uploaded Project", max_length=120)
-    files: List[CodebaseFileInput] = Field(..., min_length=1, max_length=80)
+    files: List[CodebaseFileInput] = Field(..., min_length=1, max_length=120)
 
 
 class TutorAskRequest(BaseModel):
-    question: str = Field(..., min_length=1, max_length=4000)
+    question: str = Field(default="", max_length=12000)
     level: str = Field(default="beginner")
     code: str = Field(default="")
     language: str = Field(default="python")
     currentStep: Optional[Dict[str, Any]] = None
     problemTitle: Optional[str] = None
-    provider: str = Field(default="offline")
+    lessonTitle: Optional[str] = None
+    executionSummary: Optional[Dict[str, Any]] = None
+    recentMistakes: List[str] = Field(default_factory=list)
+    history: List[Dict[str, Any]] = Field(default_factory=list)
+    provider: str = Field(default="")
     apiKey: Optional[str] = None
     model: Optional[str] = None
+
+
+class ConversationCreateRequest(BaseModel):
+    title: str = Field(default="New Chat", max_length=200)
+    contextType: str = Field(default="general", max_length=40)
+    context: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ConversationRenameRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    context: Optional[Dict[str, Any]] = None
+
+
+class ConversationMessageRequest(BaseModel):
+    content: str = Field(default="", max_length=12000)
+    level: str = Field(default="beginner")
+    code: str = Field(default="")
+    language: str = Field(default="python")
+    currentStep: Optional[Dict[str, Any]] = None
+    problemTitle: Optional[str] = None
+    lessonTitle: Optional[str] = None
+    executionSummary: Optional[Dict[str, Any]] = None
+    recentMistakes: List[str] = Field(default_factory=list)
+    provider: str = Field(default="")
+    apiKey: Optional[str] = None
+    model: Optional[str] = None
+    retryLast: bool = Field(default=False)
+    attachCodeContext: bool = Field(default=True)
 
 
 class SessionCreateRequest(BaseModel):
@@ -121,7 +222,17 @@ class BookmarkCreateRequest(BaseModel):
 class NoteCreateRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     body: str = Field(..., min_length=1, max_length=20000)
-    conceptTag: str = Field(default="general")
+    conceptTag: str = Field(default="general", max_length=64)
+    lessonId: Optional[str] = Field(default=None, max_length=128)
+    codeLine: Optional[int] = None
+
+
+class NoteUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    body: Optional[str] = Field(default=None, min_length=1, max_length=20000)
+    conceptTag: Optional[str] = Field(default=None, max_length=64)
+    lessonId: Optional[str] = Field(default=None, max_length=128)
+    codeLine: Optional[int] = None
 
 
 class QuizVerifyRequest(BaseModel):
@@ -130,8 +241,15 @@ class QuizVerifyRequest(BaseModel):
 
 
 class ProgressEventRequest(BaseModel):
-    action: str = Field(..., pattern="^(trace_run|question_analyzed|quiz_passed|concept_completed)$")
+    action: str = Field(
+        ...,
+        pattern="^(trace_run|question_analyzed|quiz_passed|quiz_mistake|concept_completed|lesson_completed|topic_visited|last_position)$",
+    )
     conceptId: Optional[str] = None
+    lessonId: Optional[str] = None
+    topic: Optional[str] = None
+    detail: Optional[str] = None
+    position: Optional[Dict[str, Any]] = None
 
 
 # ----------------- Core API Endpoints -----------------
@@ -139,18 +257,19 @@ class ProgressEventRequest(BaseModel):
 
 @app.get("/api/health")
 def health_check():
+    status = get_tutor_status()
     return {
         "status": "ok",
         "service": settings.app_name,
         "environment": settings.environment,
         "offlineReady": True,
+        "tutor": status,
     }
 
 
 @app.post("/api/execute/trace")
 def run_trace(req: ExecuteTraceRequest, db: Session = Depends(get_db)):
     result = execute_visual_trace(req.code, req.language)
-    # Record trace progress safely
     prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
     if prog:
         prog.traces_run += 1
@@ -197,11 +316,61 @@ def analyze_question(req: QuestionAnalyzeRequest, db: Session = Depends(get_db))
     return analysis
 
 
+@app.post("/api/questions/test")
+def test_question_solution(req: QuestionTestRequest):
+    combined = req.code.rstrip()
+    if req.language == "python" and req.testHarness.strip():
+        combined = f"{combined}\n\n# Automated Test Harness\n{req.testHarness.strip()}\nprint('ALL_TESTS_PASSED')"
+    trace = execute_visual_trace(combined, req.language)
+    last_stdout = trace["events"][-1]["stdout"] if trace.get("events") else []
+    passed = bool(trace.get("success")) and (
+        not req.testHarness.strip() or any("ALL_TESTS_PASSED" in str(ln) for ln in last_stdout)
+    )
+    return {
+        "passed": passed,
+        "trace": trace,
+        "stdout": last_stdout,
+        "error": trace.get("error"),
+    }
+
+
+@app.post("/api/questions/upload")
+async def upload_question_document(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    safe_name = Path(file.filename or "question.txt").name
+    ext = Path(safe_name).suffix.lower()
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS or ext == ".zip":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type '{ext}'. Upload PNG/JPG/WEBP images, PDF, DOCX, TXT/MD, or code files.",
+        )
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(raw_bytes) > settings.max_upload_bytes * 3:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 6 MB limit.")
+    try:
+        extracted = extract_uploaded_document(raw_bytes, safe_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    analysis = None
+    if extracted.get("extractedText") and not extracted.get("isUnclear"):
+        analysis = analyze_question_text(extracted["extractedText"])
+        prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
+        if prog:
+            prog.questions_analyzed += 1
+            db.commit()
+
+    return {
+        **extracted,
+        "analysis": analysis,
+    }
+
+
 @app.post("/api/codebase/analyze")
 def analyze_project(req: CodebaseAnalyzeRequest):
     files_payload = []
     for f in req.files:
-        # Path traversal protection
         clean_path = f.path.replace("\\", "/").lstrip("/")
         if ".." in clean_path.split("/"):
             raise HTTPException(status_code=400, detail=f"Invalid file path: {f.path}")
@@ -211,35 +380,76 @@ def analyze_project(req: CodebaseAnalyzeRequest):
 
 @app.post("/api/codebase/upload")
 async def upload_project_files(files: List[UploadFile] = File(...)):
-    if not files or len(files) > 60:
-        raise HTTPException(status_code=400, detail="Upload between 1 and 60 source files.")
+    if not files or len(files) > 120:
+        raise HTTPException(status_code=400, detail="Upload between 1 and 120 source files.")
 
     parsed_inputs: List[Dict[str, str]] = []
+    skipped_files: List[str] = []
+    extracted_notices: List[str] = []
     total_bytes = 0
+    max_total = settings.max_upload_bytes * 3
+    project_name = "Uploaded Project"
+
     for uf in files:
         safe_name = Path(uf.filename or "file.py").name
         ext = Path(safe_name).suffix.lower()
         if ext not in ALLOWED_UPLOAD_EXTENSIONS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"File extension '{ext}' is not supported. Allowed: {', '.join(sorted(ALLOWED_UPLOAD_EXTENSIONS))}",
-            )
+            skipped_files.append(safe_name)
+            continue
         raw_bytes = await uf.read()
         total_bytes += len(raw_bytes)
-        if total_bytes > settings.max_upload_bytes:
-            raise HTTPException(status_code=413, detail="Uploaded project exceeds 2 MB limit.")
-        try:
-            text = raw_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            raise HTTPException(status_code=400, detail=f"File '{safe_name}' is not valid UTF-8 text.")
+        if total_bytes > max_total:
+            raise HTTPException(status_code=413, detail="Uploaded files exceed 6 MB total limit.")
+
+        if ext == ".zip":
+            try:
+                zip_files, zip_skipped = extract_zip_source_files(raw_bytes, ALLOWED_CODE_EXTENSIONS)
+                parsed_inputs.extend(zip_files)
+                skipped_files.extend(zip_skipped)
+                project_name = Path(safe_name).stem or "Uploaded ZIP Project"
+                if not zip_files:
+                    extracted_notices.append(f"{safe_name}: No supported source files found inside ZIP archive.")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            continue
+
+        if ext in IMAGE_EXTENSIONS or ext in (".pdf", ".docx"):
+            try:
+                doc_res = extract_uploaded_document(raw_bytes, safe_name)
+                text = doc_res.get("extractedText") or ""
+                if doc_res.get("warning"):
+                    extracted_notices.append(f"{safe_name}: {doc_res['warning']}")
+                if not text:
+                    text = f"// Uploaded {safe_name} (no text extracted automatically)"
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        else:
+            try:
+                text = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                text = raw_bytes.decode("latin-1", errors="replace")
+
         clean_rel = (uf.filename or safe_name).replace("\\", "/").lstrip("/")
         if ".." in clean_rel.split("/"):
             clean_rel = safe_name
         parsed_inputs.append({"path": clean_rel, "content": text})
 
-    analysis = analyze_codebase("Uploaded Project", parsed_inputs)
+    if not parsed_inputs:
+        raise HTTPException(
+            status_code=400,
+            detail="No supported code, ZIP, document, or image files found in the selection.",
+        )
+
+    analysis = analyze_codebase(project_name, parsed_inputs)
     analysis["uploadedFiles"] = parsed_inputs
+    analysis["skippedFiles"] = skipped_files
+    analysis["notices"] = extracted_notices
     return analysis
+
+
+@app.get("/api/tutor/status")
+def tutor_status():
+    return get_tutor_status()
 
 
 @app.post("/api/tutor/ask")
@@ -247,83 +457,569 @@ async def tutor_ask(req: TutorAskRequest):
     return await ask_contextual_tutor(req.model_dump())
 
 
-# ----------------- Quizzes & Challenges -----------------
+@app.post("/api/learn/topic")
+async def learn_any_topic(req: TopicLearnRequest):
+    return await generate_topic_guide(req.topic, req.level, req.provider, req.apiKey)
 
 
-CHALLENGES = [
-    {
-        "id": "predict-1",
-        "type": "predict_output",
-        "title": "Trace the Variable Update",
-        "code": "a = 4\nb = a + 3\na = 10\nprint(a, b)",
-        "question": "What will `print(a, b)` display at the end?",
-        "options": ["10 7", "10 13", "4 7", "7 10"],
-        "correctAnswer": "10 7",
-        "explanation": "`b` captured `4 + 3 = 7` BEFORE `a` changed to `10`. Changing `a` later does not retroactively change `b`!",
-    },
-    {
-        "id": "predict-2",
-        "type": "predict_output",
-        "title": "Loop Accumulator",
-        "code": "total = 0\nfor x in [2, 5, 1]:\n    if x > 2:\n        total = total + x\nprint(total)",
-        "question": "What final value does `total` hold?",
-        "options": ["8", "5", "7", "3"],
-        "correctAnswer": "5",
-        "explanation": "Only `5` is strictly greater than `2`, so only `5` gets added to `total`.",
-    },
-    {
-        "id": "find-error-1",
-        "type": "find_error",
-        "title": "Spot the Off-by-One List Bug",
-        "code": "nums = [10, 20, 30]\nprint(nums[3])",
-        "question": "Which line causes an IndexError, and why?",
-        "options": [
-            "Line 2: valid indexes for 3 items are 0, 1, and 2",
-            "Line 1: lists cannot hold 3 integers",
-            "Line 2: print requires quotes around nums",
+# ----------------- Persistent Conversations & Chat History -----------------
+
+
+@app.get("/api/conversations")
+def list_conversations(
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    rows = (
+        db.query(ConversationModel)
+        .filter(ConversationModel.session_id == sid)
+        .order_by(ConversationModel.updated_at.desc())
+        .limit(60)
+        .all()
+    )
+    items = []
+    for c in rows:
+        msg_count = len(c.messages)
+        last_msg = c.messages[-1].content[:90] if c.messages else ""
+        items.append({
+            "id": c.id,
+            "sessionId": c.session_id,
+            "title": c.title,
+            "contextType": c.context_type,
+            "context": json.loads(c.context_json or "{}"),
+            "messageCount": msg_count,
+            "lastMessagePreview": last_msg,
+            "createdAt": c.created_at.isoformat() if c.created_at else None,
+            "updatedAt": c.updated_at.isoformat() if c.updated_at else None,
+        })
+    return {"sessionId": sid, "conversations": items}
+
+
+@app.post("/api/conversations")
+def create_conversation(
+    req: ConversationCreateRequest,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    cid = f"conv_{uuid.uuid4().hex[:12]}"
+    now = datetime.now(timezone.utc)
+    conv = ConversationModel(
+        id=cid,
+        session_id=sid,
+        title=req.title.strip() or "New Chat",
+        context_type=req.contextType,
+        context_json=json.dumps(req.context),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(conv)
+    db.commit()
+    return {
+        "id": cid,
+        "sessionId": sid,
+        "title": conv.title,
+        "contextType": conv.context_type,
+        "context": req.context,
+        "messages": [],
+        "createdAt": now.isoformat(),
+        "updatedAt": now.isoformat(),
+    }
+
+
+@app.get("/api/conversations/{conversation_id}")
+def get_conversation(
+    conversation_id: str,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    conv = (
+        db.query(ConversationModel)
+        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found for this session.")
+    msgs = (
+        db.query(ConversationMessageModel)
+        .filter(ConversationMessageModel.conversation_id == conv.id)
+        .order_by(ConversationMessageModel.created_at.asc())
+        .all()
+    )
+    return {
+        "id": conv.id,
+        "sessionId": conv.session_id,
+        "title": conv.title,
+        "contextType": conv.context_type,
+        "context": json.loads(conv.context_json or "{}"),
+        "createdAt": conv.created_at.isoformat() if conv.created_at else None,
+        "updatedAt": conv.updated_at.isoformat() if conv.updated_at else None,
+        "messages": [
+            {
+                "id": m.id,
+                "conversationId": m.conversation_id,
+                "role": m.role,
+                "content": m.content,
+                "metadata": json.loads(m.metadata_json or "{}"),
+                "createdAt": m.created_at.isoformat() if m.created_at else None,
+            }
+            for m in msgs
         ],
-        "correctAnswer": "Line 2: valid indexes for 3 items are 0, 1, and 2",
-        "explanation": "Because indexes start at 0, the last item `30` is at `nums[2]`, not `nums[3]`.",
-    },
-    {
-        "id": "complete-1",
-        "type": "code_completion",
-        "title": "Complete the Base Case",
-        "code": "def countdown(n):\n    if ___:\n        return\n    print(n)\n    countdown(n - 1)",
-        "question": "Which condition stops recursion cleanly when `n` reaches 0?",
-        "options": ["n <= 0", "n > 0", "n == 10"],
-        "correctAnswer": "n <= 0",
-        "explanation": "Stopping at `n <= 0` guarantees the recursive calls unwind cleanly.",
-    },
-]
+    }
+
+
+@app.patch("/api/conversations/{conversation_id}")
+def update_conversation(
+    conversation_id: str,
+    req: ConversationRenameRequest,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    conv = (
+        db.query(ConversationModel)
+        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found for this session.")
+    if req.title is not None:
+        conv.title = req.title.strip()
+    if req.context is not None:
+        conv.context_json = json.dumps(req.context)
+    conv.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {
+        "id": conv.id,
+        "title": conv.title,
+        "context": json.loads(conv.context_json or "{}"),
+        "updatedAt": conv.updated_at.isoformat(),
+    }
+
+
+@app.delete("/api/conversations/{conversation_id}")
+def delete_conversation(
+    conversation_id: str,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    conv = (
+        db.query(ConversationModel)
+        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found for this session.")
+    db.delete(conv)
+    db.commit()
+    return {"deleted": True, "id": conversation_id}
+
+
+def _prepare_conversation_turn(conv: ConversationModel, req: ConversationMessageRequest, db: Session):
+    prior_rows = (
+        db.query(ConversationMessageModel)
+        .filter(ConversationMessageModel.conversation_id == conv.id)
+        .order_by(ConversationMessageModel.created_at.asc())
+        .all()
+    )
+    existing_user_msg: Optional[ConversationMessageModel] = None
+    prompt_text = req.content.strip()
+
+    if req.retryLast and prior_rows:
+        # If retrying the last turn, drop any trailing assistant answer and reuse the last user message
+        if prior_rows[-1].role == "assistant":
+            db.delete(prior_rows[-1])
+            db.commit()
+            prior_rows = prior_rows[:-1]
+        if prior_rows and prior_rows[-1].role == "user":
+            existing_user_msg = prior_rows[-1]
+            if not prompt_text:
+                prompt_text = existing_user_msg.content
+            prior_rows = prior_rows[:-1]
+
+    history_payload = [{"role": r.role, "content": r.content} for r in prior_rows]
+    stored_ctx = json.loads(conv.context_json or "{}")
+    stored_ctx.update({
+        "language": req.language,
+        "problemTitle": req.problemTitle or stored_ctx.get("problemTitle"),
+        "lessonTitle": req.lessonTitle or stored_ctx.get("lessonTitle"),
+        "code": req.code[:4000] if req.code else stored_ctx.get("code", ""),
+        "lastLine": req.currentStep.get("line") if req.currentStep else stored_ctx.get("lastLine"),
+    })
+    tutor_payload = {
+        "question": prompt_text,
+        "level": req.level,
+        "code": (req.code if req.code else stored_ctx.get("code", "")) if req.attachCodeContext else "",
+        "language": req.language,
+        "currentStep": req.currentStep if req.attachCodeContext else None,
+        "problemTitle": req.problemTitle or stored_ctx.get("problemTitle"),
+        "lessonTitle": req.lessonTitle or stored_ctx.get("lessonTitle"),
+        "executionSummary": req.executionSummary if req.attachCodeContext else None,
+        "recentMistakes": req.recentMistakes,
+        "history": history_payload,
+        "provider": req.provider,
+        "apiKey": req.apiKey,
+        "model": req.model,
+    }
+    return prior_rows, existing_user_msg, prompt_text, stored_ctx, tutor_payload
+
+
+def _persist_conversation_turn(
+    conv: ConversationModel,
+    req: ConversationMessageRequest,
+    prior_count: int,
+    existing_user_msg: Optional[ConversationMessageModel],
+    prompt_text: str,
+    stored_ctx: Dict[str, Any],
+    tutor_reply: Dict[str, Any],
+    db: Session,
+):
+    now_user = datetime.now(timezone.utc)
+    if existing_user_msg is not None:
+        user_msg = existing_user_msg
+    else:
+        user_msg = ConversationMessageModel(
+            id=f"msg_{uuid.uuid4().hex[:12]}",
+            conversation_id=conv.id,
+            role="user",
+            content=prompt_text,
+            metadata_json=json.dumps({"language": req.language, "level": req.level}),
+            created_at=now_user,
+        )
+        db.add(user_msg)
+
+    if conv.title in ("New Chat", "Untitled Chat") and prior_count == 0:
+        conv.title = _auto_title_from_message(prompt_text)
+
+    conv.context_json = json.dumps(stored_ctx)
+    now_assistant = datetime.now(timezone.utc)
+    assistant_meta = {
+        "mode": tutor_reply.get("mode", "gemini"),
+        "model": tutor_reply.get("model"),
+        "suggestedFollowUps": tutor_reply.get("suggestedFollowUps", []),
+        "notice": tutor_reply.get("notice"),
+    }
+    assistant_msg = ConversationMessageModel(
+        id=f"msg_{uuid.uuid4().hex[:12]}",
+        conversation_id=conv.id,
+        role="assistant",
+        content=tutor_reply["answer"],
+        metadata_json=json.dumps(assistant_meta),
+        created_at=now_assistant,
+    )
+    db.add(assistant_msg)
+    conv.updated_at = now_assistant
+    db.commit()
+
+    return {
+        "conversationId": conv.id,
+        "title": conv.title,
+        "userMessage": {
+            "id": user_msg.id,
+            "conversationId": conv.id,
+            "role": "user",
+            "content": user_msg.content,
+            "createdAt": (user_msg.created_at or now_user).isoformat(),
+        },
+        "assistantMessage": {
+            "id": assistant_msg.id,
+            "conversationId": conv.id,
+            "role": "assistant",
+            "content": assistant_msg.content,
+            "metadata": assistant_meta,
+            "createdAt": now_assistant.isoformat(),
+        },
+    }
+
+
+@app.delete("/api/conversations/{conversation_id}/messages")
+def clear_conversation_messages(
+    conversation_id: str,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    conv = (
+        db.query(ConversationModel)
+        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found for this session.")
+    db.query(ConversationMessageModel).filter(ConversationMessageModel.conversation_id == conv.id).delete()
+    conv.title = "New Chat"
+    conv.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"cleared": True, "id": conv.id}
+
+
+@app.post("/api/conversations/{conversation_id}/messages")
+async def send_conversation_message(
+    conversation_id: str,
+    req: ConversationMessageRequest,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    conv = (
+        db.query(ConversationModel)
+        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found for this session.")
+
+    prior_rows, existing_user_msg, prompt_text, stored_ctx, tutor_payload = _prepare_conversation_turn(conv, req, db)
+    tutor_reply = await ask_contextual_tutor(tutor_payload)
+    return _persist_conversation_turn(
+        conv, req, len(prior_rows), existing_user_msg, prompt_text, stored_ctx, tutor_reply, db
+    )
+
+
+@app.post("/api/conversations/{conversation_id}/messages/stream")
+async def stream_conversation_message(
+    conversation_id: str,
+    req: ConversationMessageRequest,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    conv = (
+        db.query(ConversationModel)
+        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .first()
+    )
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found for this session.")
+
+    prior_rows, existing_user_msg, prompt_text, stored_ctx, tutor_payload = _prepare_conversation_turn(conv, req, db)
+
+    async def event_stream():
+        try:
+            final_result: Optional[Dict[str, Any]] = None
+            async for item in stream_contextual_tutor(tutor_payload):
+                if item["type"] == "chunk":
+                    yield f"data: {json.dumps({'type': 'chunk', 'delta': item['delta']})}\n\n"
+                elif item["type"] == "complete":
+                    final_result = item["result"]
+            if final_result is not None:
+                saved = _persist_conversation_turn(
+                    conv, req, len(prior_rows), existing_user_msg, prompt_text, stored_ctx, final_result, db
+                )
+                yield f"data: {json.dumps({'type': 'done', **saved})}\n\n"
+        except TutorServiceError as exc:
+            err_payload = {
+                "type": "error",
+                "errorType": exc.error_type,
+                "message": exc.message,
+                "retryable": exc.retryable,
+            }
+            yield f"data: {json.dumps(err_payload)}\n\n"
+        except Exception:
+            err_payload = {
+                "type": "error",
+                "errorType": "stream_error",
+                "message": "Streaming interrupted while reaching Mayura AI. Please click Retry.",
+                "retryable": True,
+            }
+            yield f"data: {json.dumps(err_payload)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# ----------------- Dynamic Challenges & Glossary -----------------
+
+
+def _get_challenge_session(sid: str, db: Session) -> ChallengeSessionModel:
+    row = db.query(ChallengeSessionModel).filter(ChallengeSessionModel.session_id == sid).first()
+    if not row:
+        row = ChallengeSessionModel(
+            session_id=sid,
+            state_json=json.dumps({
+                "activeIds": [],
+                "completedIds": [],
+                "attemptedIds": [],
+                "topic": "all",
+                "difficulty": "all",
+            }),
+            updated_at=datetime.now(timezone.utc),
+        )
+        db.add(row)
+        db.commit()
+    return row
+
+
+def _public_challenge_view(ch: Dict[str, Any], completed_set: set, attempted_set: set) -> Dict[str, Any]:
+    return {
+        "id": ch["id"],
+        "type": ch["type"],
+        "topic": ch["topic"],
+        "difficulty": ch["difficulty"],
+        "language": ch["language"],
+        "relatedLessonId": ch.get("relatedLessonId"),
+        "title": ch["title"],
+        "code": ch["code"],
+        "question": ch["question"],
+        "options": ch["options"],
+        "completed": ch["id"] in completed_set,
+        "attempted": ch["id"] in attempted_set,
+    }
 
 
 @app.get("/api/challenges")
-def list_challenges():
-    return {"challenges": CHALLENGES}
+def list_challenges(
+    topic: str = "all",
+    difficulty: str = "all",
+    refresh: bool = False,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    sid = _resolve_session_id(x_session_id)
+    row = _get_challenge_session(sid, db)
+    state = json.loads(row.state_json or "{}")
+    selected, new_state = select_challenges_batch(
+        state=state,
+        topic=(topic or "all").strip().lower(),
+        difficulty=(difficulty or "all").strip().lower(),
+        refresh=refresh,
+        batch_size=6,
+    )
+    row.state_json = json.dumps(new_state)
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+
+    completed_set = set(new_state.get("completedIds", []))
+    attempted_set = set(new_state.get("attemptedIds", []))
+    return {
+        "challenges": [_public_challenge_view(c, completed_set, attempted_set) for c in selected],
+        "topics": CHALLENGE_TOPICS,
+        "completedIds": list(completed_set),
+        "attemptedIds": list(attempted_set),
+        "totalBankCount": len(CHALLENGES_BANK),
+    }
 
 
 @app.post("/api/challenges/verify")
-def verify_challenge(req: QuizVerifyRequest, db: Session = Depends(get_db)):
-    challenge = next((c for c in CHALLENGES if c["id"] == req.challengeId), None)
+def verify_challenge(
+    req: QuizVerifyRequest,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    challenge = next((c for c in CHALLENGES_BANK if c["id"] == req.challengeId), None)
     if not challenge:
         raise HTTPException(status_code=404, detail="Challenge not found.")
     correct = req.userAnswer.strip() == challenge["correctAnswer"]
-    if correct:
-        prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-        if prog:
+
+    sid = _resolve_session_id(x_session_id)
+    row = _get_challenge_session(sid, db)
+    state = json.loads(row.state_json or "{}")
+    attempted_ids = list(state.get("attemptedIds", []))
+    completed_ids = list(state.get("completedIds", []))
+    if req.challengeId not in attempted_ids:
+        attempted_ids.append(req.challengeId)
+    if correct and req.challengeId not in completed_ids:
+        completed_ids.append(req.challengeId)
+    state["attemptedIds"] = attempted_ids
+    state["completedIds"] = completed_ids
+    row.state_json = json.dumps(state)
+    row.updated_at = datetime.now(timezone.utc)
+
+    prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
+    if prog:
+        quiz_res = json.loads(prog.quiz_results_json or "{}")
+        quiz_res[req.challengeId] = correct
+        prog.quiz_results_json = json.dumps(quiz_res)
+        if correct:
             prog.quizzes_passed += 1
-            prog.xp += 25
-            achievements = json.loads(prog.achievements_json or "[]")
-            if "quiz_solver" not in achievements:
-                achievements.append("quiz_solver")
-            prog.achievements_json = json.dumps(achievements)
-            db.commit()
+        else:
+            mistakes = json.loads(prog.mistakes_json or "[]")
+            entry = f"{challenge['title']}: {challenge['explanation']}"
+            if entry not in mistakes:
+                mistakes.append(entry)
+            prog.mistakes_json = json.dumps(mistakes[-15:])
+    db.commit()
     return {
         "correct": correct,
         "correctAnswer": challenge["correctAnswer"],
         "explanation": challenge["explanation"],
+        "completedIds": completed_ids,
+        "attemptedIds": attempted_ids,
+        "totalBankCount": len(CHALLENGES_BANK),
     }
+
+
+@app.get("/api/glossary")
+def get_glossary(q: Optional[str] = None, topic: Optional[str] = None):
+    return query_glossary(q=q, topic=topic)
+
+
+# ----------------- Verified Multi-Platform Releases -----------------
+
+
+RELEASE_DIR = PROJECT_ROOT / "release-builds"
+RELEASE_ARTIFACTS = {
+    "windows": {
+        "filename": "Gamers-Coding-Setup.exe",
+        "label": "Windows Installer (.exe)",
+        "mime": "application/vnd.microsoft.portable-executable",
+    },
+    "android": {
+        "filename": "gamers-coding-android.apk",
+        "label": "Android Application (.apk)",
+        "mime": "application/vnd.android.package-archive",
+    },
+    "android_aab": {
+        "filename": "gamers-coding-android.aab",
+        "label": "Android App Bundle (.aab)",
+        "mime": "application/octet-stream",
+    },
+}
+
+
+@app.get("/api/downloads")
+def list_verified_downloads():
+    items: Dict[str, Any] = {}
+    for key, spec in RELEASE_ARTIFACTS.items():
+        path = RELEASE_DIR / spec["filename"]
+        exists = path.is_file() and path.stat().st_size > 1024
+        items[key] = {
+            "platform": key,
+            "label": spec["label"],
+            "filename": spec["filename"],
+            "available": exists,
+            "sizeBytes": path.stat().st_size if exists else 0,
+            "downloadUrl": f"/api/downloads/{key}" if exists else None,
+        }
+    return {"downloads": items}
+
+
+@app.get("/api/downloads/{platform_id}")
+def download_verified_artifact(platform_id: str):
+    spec = RELEASE_ARTIFACTS.get(platform_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail="Unknown download platform.")
+    path = RELEASE_DIR / spec["filename"]
+    if not path.is_file() or path.stat().st_size <= 1024:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Verified build for '{platform_id}' is not currently available.",
+        )
+    return FileResponse(
+        path=path,
+        media_type=spec["mime"],
+        filename=spec["filename"],
+    )
 
 
 # ----------------- Persistence: Sessions, Bookmarks, Notes, Progress -----------------
@@ -430,30 +1126,76 @@ def delete_bookmark(bookmark_id: str, db: Session = Depends(get_db)):
     return {"deleted": True}
 
 
-@app.get("/api/notes")
-def list_notes(db: Session = Depends(get_db)):
-    rows = db.query(NoteModel).order_by(NoteModel.created_at.desc()).all()
+def _serialize_note(r: NoteModel) -> Dict[str, Any]:
     return {
-        "notes": [
-            {
-                "id": r.id,
-                "title": r.title,
-                "body": r.body,
-                "conceptTag": r.concept_tag,
-                "createdAt": r.created_at.isoformat() if r.created_at else None,
-            }
-            for r in rows
-        ]
+        "id": r.id,
+        "title": r.title,
+        "body": r.body,
+        "conceptTag": r.concept_tag,
+        "lessonId": r.lesson_id,
+        "codeLine": r.code_line,
+        "createdAt": r.created_at.isoformat() if r.created_at else None,
+        "updatedAt": r.updated_at.isoformat() if r.updated_at else (r.created_at.isoformat() if r.created_at else None),
     }
+
+
+@app.get("/api/notes")
+def list_notes(q: Optional[str] = None, topic: Optional[str] = None, db: Session = Depends(get_db)):
+    query = db.query(NoteModel)
+    if topic and topic != "all":
+        query = query.filter(NoteModel.concept_tag == topic)
+    rows = query.order_by(NoteModel.created_at.desc()).all()
+    if q and q.strip():
+        needle = q.strip().lower()
+        rows = [
+            r
+            for r in rows
+            if needle in (r.title or "").lower()
+            or needle in (r.body or "").lower()
+            or needle in (r.concept_tag or "").lower()
+            or needle in (r.lesson_id or "").lower()
+        ]
+    return {"notes": [_serialize_note(r) for r in rows]}
 
 
 @app.post("/api/notes")
 def create_note(req: NoteCreateRequest, db: Session = Depends(get_db)):
     nid = str(uuid.uuid4())[:10]
-    row = NoteModel(id=nid, title=req.title, body=req.body, concept_tag=req.conceptTag)
+    now = datetime.now(timezone.utc)
+    row = NoteModel(
+        id=nid,
+        title=req.title.strip(),
+        body=req.body.strip(),
+        concept_tag=(req.conceptTag or "general").strip(),
+        lesson_id=req.lessonId,
+        code_line=req.codeLine,
+        created_at=now,
+        updated_at=now,
+    )
     db.add(row)
     db.commit()
-    return {"id": nid, "title": req.title}
+    return _serialize_note(row)
+
+
+@app.put("/api/notes/{note_id}")
+@app.patch("/api/notes/{note_id}")
+def update_note(note_id: str, req: NoteUpdateRequest, db: Session = Depends(get_db)):
+    row = db.query(NoteModel).filter(NoteModel.id == note_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Note not found.")
+    if req.title is not None:
+        row.title = req.title.strip()
+    if req.body is not None:
+        row.body = req.body.strip()
+    if req.conceptTag is not None:
+        row.concept_tag = req.conceptTag.strip()
+    if req.lessonId is not None:
+        row.lesson_id = req.lessonId
+    if req.codeLine is not None:
+        row.code_line = req.codeLine
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return _serialize_note(row)
 
 
 @app.delete("/api/notes/{note_id}")
@@ -475,7 +1217,12 @@ def get_progress(db: Session = Depends(get_db)):
         "xp": prog.xp,
         "streakDays": prog.streak_days,
         "completedConcepts": json.loads(prog.completed_concepts_json or "[]"),
+        "completedLessons": json.loads(prog.completed_lessons_json or "[]"),
         "achievements": json.loads(prog.achievements_json or "[]"),
+        "quizResults": json.loads(prog.quiz_results_json or "{}"),
+        "mistakes": json.loads(prog.mistakes_json or "[]"),
+        "recentTopics": json.loads(prog.recent_topics_json or "[]"),
+        "lastPosition": json.loads(prog.last_position_json or "{}"),
         "quizzesPassed": prog.quizzes_passed,
         "tracesRun": prog.traces_run,
         "questionsAnalyzed": prog.questions_analyzed,
@@ -489,13 +1236,73 @@ def record_progress(req: ProgressEventRequest, db: Session = Depends(get_db)):
     if not prog:
         init_db()
         prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-    completed = json.loads(prog.completed_concepts_json or "[]")
-    if req.action == "concept_completed" and req.conceptId and req.conceptId not in completed:
-        completed.append(req.conceptId)
-        prog.completed_concepts_json = json.dumps(completed)
+
+    completed_concepts = json.loads(prog.completed_concepts_json or "[]")
+    completed_lessons = json.loads(prog.completed_lessons_json or "[]")
+    recent_topics = json.loads(prog.recent_topics_json or "[]")
+    mistakes = json.loads(prog.mistakes_json or "[]")
+    quiz_results = json.loads(prog.quiz_results_json or "{}")
+    achievements = json.loads(prog.achievements_json or "[]")
+
+    if req.action == "concept_completed" and req.conceptId and req.conceptId not in completed_concepts:
+        completed_concepts.append(req.conceptId)
+        prog.completed_concepts_json = json.dumps(completed_concepts)
         prog.xp += 20
+    elif req.action == "lesson_completed" and req.lessonId:
+        if req.lessonId not in completed_lessons:
+            completed_lessons.append(req.lessonId)
+            prog.completed_lessons_json = json.dumps(completed_lessons)
+            prog.xp += 30
+        if len(completed_lessons) >= 3 and "dsa_apprentice" not in achievements:
+            achievements.append("dsa_apprentice")
+        if "binary-tree" in completed_lessons and "tree_navigator" not in achievements:
+            achievements.append("tree_navigator")
+    elif req.action == "topic_visited" and req.topic:
+        recent_topics = [t for t in recent_topics if t != req.topic]
+        recent_topics.insert(0, req.topic)
+        prog.recent_topics_json = json.dumps(recent_topics[:10])
     elif req.action == "quiz_passed":
         prog.quizzes_passed += 1
         prog.xp += 25
+        if req.lessonId:
+            quiz_results[req.lessonId] = True
+            prog.quiz_results_json = json.dumps(quiz_results)
+    elif req.action == "quiz_mistake" and req.detail:
+        if req.detail not in mistakes:
+            mistakes.append(req.detail)
+        prog.mistakes_json = json.dumps(mistakes[-15:])
+        if req.lessonId:
+            quiz_results[req.lessonId] = False
+            prog.quiz_results_json = json.dumps(quiz_results)
+    elif req.action == "last_position" and req.position is not None:
+        prog.last_position_json = json.dumps(req.position)
+
+    prog.achievements_json = json.dumps(achievements)
+    prog.updated_at = datetime.now(timezone.utc)
     db.commit()
-    return {"xp": prog.xp, "completedConcepts": completed}
+    return {
+        "xp": prog.xp,
+        "completedConcepts": completed_concepts,
+        "completedLessons": completed_lessons,
+        "recentTopics": recent_topics,
+        "achievements": achievements,
+    }
+
+
+# ----------------- Standalone Production SPA Serving -----------------
+
+import os
+_custom_dist = os.getenv("GAMERS_CODING_FRONTEND_DIST", "").strip()
+FRONTEND_DIST_DIR = Path(_custom_dist) if _custom_dist else (PROJECT_ROOT / "frontend" / "dist")
+if (FRONTEND_DIST_DIR / "index.html").is_file():
+    if (FRONTEND_DIST_DIR / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST_DIR / "assets")), name="frontend-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend_spa(full_path: str):
+        if full_path.startswith(("api/", "ws/")):
+            raise HTTPException(status_code=404, detail="Endpoint not found.")
+        candidate = (FRONTEND_DIST_DIR / full_path).resolve()
+        if full_path and candidate.is_file() and FRONTEND_DIST_DIR.resolve() in candidate.parents:
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST_DIR / "index.html")

@@ -114,7 +114,7 @@ export const PlaygroundsView: React.FC<Props> = ({ initialTab = 'variables', red
   }, [loopRunning, loopIdx, loopMax]);
 
   const markConceptExplored = (id: string) => {
-    void apiClient.recordProgress('concept_completed', id).catch(() => {});
+    void apiClient.recordProgress('concept_completed', { conceptId: id }).catch(() => {});
   };
 
   const runSortingAnimation = async () => {
@@ -251,11 +251,11 @@ export const PlaygroundsView: React.FC<Props> = ({ initialTab = 'variables', red
   return (
     <div className="space-y-5">
       {/* Header & Playground Selector */}
-      <div className="rounded-2xl border border-[#E5DFD5] bg-white p-4 shadow-xs">
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-[#1C1917]">Interactive Concept Playgrounds</h2>
-            <p className="text-sm text-[#57534E]">
+            <h2 className="text-xl font-bold text-[var(--ink-primary)]">Interactive Concept Playgrounds</h2>
+            <p className="text-sm text-[var(--ink-secondary)]">
               Touch, build, and watch programming concepts move before memorizing syntax.
             </p>
           </div>
@@ -263,7 +263,7 @@ export const PlaygroundsView: React.FC<Props> = ({ initialTab = 'variables', red
             type="button"
             onClick={() => setGuidedMode((g) => !g)}
             className={`rounded-xl border px-3 py-1.5 text-xs font-semibold ${
-              guidedMode ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46]' : 'border-[#E5DFD5] bg-[#FAF8F5] text-[#44403C]'
+              guidedMode ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46]' : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
             }`}
           >
             {guidedMode ? 'Guided Tutorial: ON' : 'Free Explore Mode'}
@@ -281,8 +281,8 @@ export const PlaygroundsView: React.FC<Props> = ({ initialTab = 'variables', red
               }}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
                 active === tab.id
-                  ? 'border-[#1C1917] bg-[#1C1917] text-white'
-                  : 'border-[#E5DFD5] bg-[#FAF8F5] text-[#44403C] hover:bg-white'
+                  ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:opacity-90'
               }`}
             >
               {tab.icon}
@@ -293,7 +293,7 @@ export const PlaygroundsView: React.FC<Props> = ({ initialTab = 'variables', red
       </div>
 
       {/* Active Playground Canvas */}
-      <div className="rounded-2xl border border-[#E5DFD5] bg-white p-6 shadow-xs">
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-xs">
         {active === 'variables' && (
           <div className="space-y-4">
             {guidedMode && (

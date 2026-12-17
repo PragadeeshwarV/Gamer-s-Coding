@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as DocumentPicker from 'expo-document-picker';
+import Svg, { Path } from 'react-native-svg';
 import type { ExecutionTraceResponse, QuestionAnalysisResponse } from '../shared/types';
 import { CODE_SAMPLES, CURATED_QUESTIONS } from '../shared/samples';
 import { MobileVisualizer } from './src/components/MobileVisualizer';
@@ -20,6 +21,7 @@ import {
   runMobileTrace,
   saveOfflineHistory,
 } from './src/services/mobileApi';
+import { playMayuraSignatureMobile } from './src/services/mobileAudio';
 
 export default function App() {
   const [tab, setTab] = useState<'home' | 'code' | 'question' | 'history'>('home');
@@ -33,6 +35,7 @@ export default function App() {
 
   useEffect(() => {
     void loadOfflineHistory().then(setHistory);
+    void playMayuraSignatureMobile(0.24);
   }, []);
 
   const handleRunTrace = async () => {
@@ -60,6 +63,7 @@ export default function App() {
         const text = await (await fetch(asset.uri)).text();
         setCode(text);
         setStatus(`Loaded ${asset.name}`);
+        void playMayuraSignatureMobile(0.16);
       } catch {
         setStatus(`Selected ${asset.name}`);
       }
@@ -81,12 +85,33 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="dark" />
       <View style={styles.topBar}>
-        <Text style={styles.brand}>CodeSight Mobile</Text>
+        <View style={styles.brandRow}>
+          <Svg width={28} height={28} viewBox="0 0 64 64" fill="none">
+            <Path
+              d="M 52 15 L 45 8 H 17 L 8 17 V 47 L 17 56 H 47 L 56 47 V 28.5 H 34 L 32 30.5 V 33.5 L 34 35.5 H 48 V 44 L 44.5 47.5 H 20 L 16.5 44 V 20 L 20 16.5 H 42.5 L 46.5 20.5 Z"
+              fill="#0F172A"
+            />
+            <Path
+              d="M 42.5 19.5 L 44.5 21.5 V 25 H 27.5 L 25 27.5 V 36.5 L 27.5 39 H 44.5 V 42.5 L 42.5 44.5 H 23 L 19.5 41 V 23 L 23 19.5 Z"
+              fill="#0F766E"
+            />
+            <Path
+              d="M 33.6 29.2 H 39.2 V 34.8 H 33.6 L 32 33.2 V 30.8 Z"
+              fill="#D97706"
+            />
+          </Svg>
+          <Text style={styles.brand}>Gamer’s Coding Mobile</Text>
+        </View>
         <View style={styles.tabRow}>
           {(['home', 'code', 'question', 'history'] as const).map((t) => (
             <TouchableOpacity
               key={t}
-              onPress={() => setTab(t)}
+              onPress={() => {
+                if (t === 'code' && tab !== 'code') {
+                  void playMayuraSignatureMobile(0.15);
+                }
+                setTab(t);
+              }}
               style={[styles.tabBtn, tab === t && styles.tabBtnActive]}
             >
               <Text style={[styles.tabLabel, tab === t && styles.tabLabelActive]}>
@@ -207,7 +232,8 @@ export default function App() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#FAF8F5' },
   topBar: { backgroundColor: '#FFFFFF', padding: 14, borderBottomWidth: 1, borderBottomColor: '#E5DFD5' },
-  brand: { fontSize: 18, fontWeight: '800', color: '#1C1917', marginBottom: 10 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+  brand: { fontSize: 18, fontWeight: '800', color: '#0F172A' },
   tabRow: { flexDirection: 'row', gap: 6 },
   tabBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: '#F3EFE9' },
   tabBtnActive: { backgroundColor: '#1C1917' },

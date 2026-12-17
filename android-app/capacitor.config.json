@@ -1,0 +1,12 @@
+{
+  "appId": "com.gamerscoding.app",
+  "appName": "Gamer's Coding",
+  "webDir": "../frontend/dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

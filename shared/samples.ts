@@ -1,9 +1,21 @@
+import type { ProgrammingLanguage } from './types';
+
 export interface CodeSample {
   id: string;
   title: string;
   level: 'beginner' | 'intermediate' | 'advanced';
-  category: 'variables' | 'loops' | 'functions' | 'recursion' | 'linked-list' | 'sorting' | 'error';
-  language: 'python' | 'javascript';
+  category:
+    | 'variables'
+    | 'loops'
+    | 'functions'
+    | 'recursion'
+    | 'linked-list'
+    | 'sorting'
+    | 'pointers'
+    | 'sql'
+    | 'web'
+    | 'error';
+  language: ProgrammingLanguage;
   description: string;
   code: string;
 }
@@ -48,7 +60,7 @@ print("Total:", total)`,
   },
   {
     id: 'linked-list-build',
-    title: 'Linked List & Pointer Movement',
+    title: 'Linked List & Pointers',
     level: 'intermediate',
     category: 'linked-list',
     language: 'python',
@@ -119,11 +131,11 @@ print(value)`,
   },
   {
     id: 'js-variables',
-    title: 'JavaScript Loop & Condition',
+    title: 'JavaScript Score Loop',
     level: 'beginner',
     category: 'loops',
     language: 'javascript',
-    description: 'Real deterministic JavaScript execution visualized step by step.',
+    description: 'Live JavaScript VM execution visualized step by step.',
     code: `let score = 0;
 let bonuses = [5, 12, 3, 15];
 for (let i = 0; i < bonuses.length; i++) {
@@ -132,6 +144,220 @@ for (let i = 0; i < bonuses.length; i++) {
   }
 }
 console.log("Final score:", score);`,
+  },
+  {
+    id: 'ts-typed-sum',
+    title: 'TypeScript Typed Function',
+    level: 'beginner',
+    category: 'functions',
+    language: 'typescript',
+    description: 'Transpiles TypeScript types and traces every step inside the live VM.',
+    code: `function addBonus(base: number, bonus: number): number {
+  let total: number = base + bonus;
+  return total;
+}
+
+let level: number = 1;
+let xp: number = addBonus(50, 25);
+console.log("Level", level, "XP:", xp);`,
+  },
+  {
+    id: 'c-pointers',
+    title: 'C Pointers & Memory',
+    level: 'beginner',
+    category: 'pointers',
+    language: 'c',
+    description: 'Watch a C pointer store an address (&hp) and update the value through *ptr.',
+    code: `#include <stdio.h>
+
+int main() {
+    int hp = 100;
+    int *ptr = &hp;
+    *ptr = 75;
+    int shield = 25;
+    int total = hp + shield;
+    printf("Total defense: %d\\n", total);
+    return 0;
+}`,
+  },
+  {
+    id: 'cpp-loop-array',
+    title: 'C++ Scores & Loop',
+    level: 'beginner',
+    category: 'loops',
+    language: 'cpp',
+    description: 'Trace C++ variables, arrays, conditions, and cout step by step.',
+    code: `#include <iostream>
+using namespace std;
+
+int main() {
+    int scores[] = {10, 25, 15, 40};
+    int best = 0;
+    for (int i = 0; i < 4; i++) {
+        if (scores[i] > best) {
+            best = scores[i];
+        }
+    }
+    cout << "Best score: " << best << endl;
+    return 0;
+}`,
+  },
+  {
+    id: 'java-countdown',
+    title: 'Java Methods & Loops',
+    level: 'beginner',
+    category: 'functions',
+    language: 'java',
+    description: 'Real JDK compilation and step-by-step execution trace.',
+    code: `public class Main {
+    static int powerUp(int base, int boost) {
+        int result = base + boost;
+        return result;
+    }
+
+    public static void main(String[] args) {
+        int coins = 12;
+        int total = powerUp(coins, 8);
+        for (int step = 1; step <= 3; step++) {
+            total = total + step;
+        }
+        System.out.println("Total coins: " + total);
+    }
+}`,
+  },
+  {
+    id: 'csharp-demo',
+    title: 'C# Array & Loop',
+    level: 'beginner',
+    category: 'loops',
+    language: 'csharp',
+    description: 'Step through C# variables, arrays, and Console.WriteLine.',
+    code: `using System;
+
+class Program {
+    static void Main() {
+        int[] gems = {3, 6, 9};
+        int sum = 0;
+        for (int i = 0; i < 3; i++) {
+            sum = sum + gems[i];
+        }
+        Console.WriteLine("Gems collected: " + sum);
+    }
+}`,
+  },
+  {
+    id: 'go-demo',
+    title: 'Go Slices & Functions',
+    level: 'beginner',
+    category: 'functions',
+    language: 'go',
+    description: 'Trace Go := bindings, loops, and fmt.Println.',
+    code: `package main
+import "fmt"
+
+func doubleScore(n int) int {
+    return n * 2
+}
+
+func main() {
+    points := 15
+    boosted := doubleScore(points)
+    fmt.Println("Boosted:", boosted)
+}`,
+  },
+  {
+    id: 'rust-demo',
+    title: 'Rust Mutability & Loops',
+    level: 'beginner',
+    category: 'loops',
+    language: 'rust',
+    description: 'Trace Rust let mut variables, ranges, and println!.',
+    code: `fn main() {
+    let mut energy = 10;
+    for round in 1..4 {
+        energy = energy + round * 5;
+    }
+    println!("Energy: {}", energy);
+}`,
+  },
+  {
+    id: 'php-demo',
+    title: 'PHP Variables & Loops',
+    level: 'beginner',
+    category: 'variables',
+    language: 'php',
+    description: 'Watch PHP $variables and arrays animate step by step.',
+    code: `<?php
+$player = "Aarav";
+$coins = 50;
+$bonus = 20;
+$total = $coins + $bonus;
+echo $player . " has " . $total . " coins";
+?>`,
+  },
+  {
+    id: 'dart-demo',
+    title: 'Dart Functions & Lists',
+    level: 'beginner',
+    category: 'functions',
+    language: 'dart',
+    description: 'Trace Dart variables, lists, and print statements.',
+    code: `int addXp(int current, int reward) {
+  return current + reward;
+}
+
+void main() {
+  var xp = 40;
+  xp = addXp(xp, 35);
+  print("Updated XP: $xp");
+}`,
+  },
+  {
+    id: 'sql-demo',
+    title: 'SQL Tables & Queries',
+    level: 'beginner',
+    category: 'sql',
+    language: 'sql',
+    description: 'Watch tables get created, rows inserted, and SELECT filters highlight matching rows.',
+    code: `CREATE TABLE players (id INT, name TEXT, score INT);
+INSERT INTO players VALUES (1, 'Aarav', 92);
+INSERT INTO players VALUES (2, 'Luna', 78);
+INSERT INTO players VALUES (3, 'Kai', 95);
+SELECT name, score FROM players WHERE score >= 90 ORDER BY score DESC;`,
+  },
+  {
+    id: 'html-demo',
+    title: 'HTML DOM Structure',
+    level: 'beginner',
+    category: 'web',
+    language: 'html',
+    description: 'Watch HTML elements build a DOM tree and render live.',
+    code: `<section class="card">
+  <h1>Welcome, Coder!</h1>
+  <p>Each HTML tag builds a box in the page tree.</p>
+  <button>Start Quest</button>
+</section>`,
+  },
+  {
+    id: 'css-demo',
+    title: 'CSS Box Model & Styling',
+    level: 'beginner',
+    category: 'web',
+    language: 'css',
+    description: 'See how CSS selectors apply colors, padding, borders, and spacing.',
+    code: `.card {
+  background: #eff6ff;
+  color: #1e3a8a;
+  padding: 20px;
+  border: 2px solid #3b82f6;
+  border-radius: 16px;
+}
+
+.badge {
+  background: #10b981;
+  color: #ffffff;
+  padding: 6px 12px;
+}`,
   },
 ];
 

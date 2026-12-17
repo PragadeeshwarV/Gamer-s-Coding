@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import * as Speech from 'expo-speech';
+import { Volume2 } from 'lucide-react-native';
 import type { ExecutionEvent } from '../../../shared/types';
 
 interface Props {
@@ -70,7 +71,10 @@ export const MobileVisualizer: React.FC<Props> = ({
         style={styles.speakBtn}
         onPress={() => Speech.speak(event.explanation.beginner, { rate: 0.96 })}
       >
-        <Text style={styles.speakBtnText}>🔊 Read Step Aloud</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Volume2 size={15} color="#FFFFFF" />
+          <Text style={styles.speakBtnText}>Read Step Aloud</Text>
+        </View>
       </TouchableOpacity>
 
       {/* Variable Boxes */}

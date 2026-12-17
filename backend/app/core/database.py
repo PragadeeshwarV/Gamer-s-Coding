@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from pathlib import Path
-from sqlalchemy import Column, DateTime, Integer, String, Text, create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, create_engine, inspect, text
+from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
 from .config import DEFAULT_DB_PATH, settings
 
 if settings.database_url.startswith("sqlite:///"):
+    _db_file_part = settings.database_url.replace("sqlite:///", "", 1)
+    if _db_file_part and _db_file_part != ":memory:":
+        from pathlib import Path as _Path
+        _Path(_db_file_part).parent.mkdir(parents=True, exist_ok=True)
     DEFAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    connect_args = {"check_same_thread": False}
+    connect_args = {"check_same_thread": False, "timeout": 15.0}
 else:
     connect_args = {}
 
@@ -49,7 +52,10 @@ class NoteModel(Base):
     title = Column(String(200), nullable=False)
     body = Column(Text, nullable=False)
     concept_tag = Column(String(64), default="general")
+    lesson_id = Column(String(128), nullable=True)
+    code_line = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class UserProgressModel(Base):
@@ -59,7 +65,12 @@ class UserProgressModel(Base):
     xp = Column(Integer, default=0)
     streak_days = Column(Integer, default=1)
     completed_concepts_json = Column(Text, default="[]")
+    completed_lessons_json = Column(Text, default="[]")
     achievements_json = Column(Text, default="[]")
+    quiz_results_json = Column(Text, default="{}")
+    mistakes_json = Column(Text, default="[]")
+    recent_topics_json = Column(Text, default="[]")
+    last_position_json = Column(Text, default="{}")
     quizzes_passed = Column(Integer, default=0)
     traces_run = Column(Integer, default=0)
     questions_analyzed = Column(Integer, default=0)
@@ -67,8 +78,76 @@ class UserProgressModel(Base):
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class ConversationModel(Base):
+    __tablename__ = "conversations"
+
+    id = Column(String(64), primary_key=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    title = Column(String(200), nullable=False, default="New Chat")
+    context_type = Column(String(40), default="general")
+    context_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    messages = relationship(
+        "ConversationMessageModel",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="ConversationMessageModel.created_at.asc()",
+    )
+
+
+class ConversationMessageModel(Base):
+    __tablename__ = "conversation_messages"
+
+    id = Column(String(64), primary_key=True, index=True)
+    conversation_id = Column(String(64), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), nullable=False)  # user | assistant
+    content = Column(Text, nullable=False)
+    metadata_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    conversation = relationship("ConversationModel", back_populates="messages")
+
+
+class ChallengeSessionModel(Base):
+    __tablename__ = "challenge_sessions"
+
+    session_id = Column(String(128), primary_key=True, index=True)
+    state_json = Column(Text, default="{}")
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+def _migrate_missing_columns() -> None:
+    """Safely add newly introduced columns to existing SQLite tables without losing user data."""
+    inspector = inspect(engine)
+    migrations = {
+        "notes": {
+            "lesson_id": "VARCHAR(128)",
+            "code_line": "INTEGER",
+            "updated_at": "TIMESTAMP",
+        },
+        "user_progress": {
+            "completed_lessons_json": "TEXT DEFAULT '[]'",
+            "quiz_results_json": "TEXT DEFAULT '{}'",
+            "mistakes_json": "TEXT DEFAULT '[]'",
+            "recent_topics_json": "TEXT DEFAULT '[]'",
+            "last_position_json": "TEXT DEFAULT '{}'",
+        },
+    }
+    with engine.begin() as conn:
+        for table_name, cols in migrations.items():
+            if not inspector.has_table(table_name):
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table_name)}
+            for col_name, col_def in cols.items():
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
+
+
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
+    _migrate_missing_columns()
     db = SessionLocal()
     try:
         prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
@@ -78,7 +157,12 @@ def init_db() -> None:
                 xp=40,
                 streak_days=1,
                 completed_concepts_json='["variables"]',
+                completed_lessons_json='[]',
                 achievements_json='["first_spark"]',
+                quiz_results_json='{}',
+                mistakes_json='[]',
+                recent_topics_json='[]',
+                last_position_json='{}',
                 quizzes_passed=0,
                 traces_run=0,
                 questions_analyzed=0,

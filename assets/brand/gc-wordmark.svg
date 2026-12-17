@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" fill="none">
+  <path
+    d="M 52 15 L 45 8 H 17 L 8 17 V 47 L 17 56 H 47 L 56 47 V 28.5 H 34 L 32 30.5 V 33.5 L 34 35.5 H 48 V 44 L 44.5 47.5 H 20 L 16.5 44 V 20 L 20 16.5 H 42.5 L 46.5 20.5 Z"
+    fill="#0F172A"
+  />
+  <path
+    d="M 42.5 19.5 L 44.5 21.5 V 25 H 27.5 L 25 27.5 V 36.5 L 27.5 39 H 44.5 V 42.5 L 42.5 44.5 H 23 L 19.5 41 V 23 L 23 19.5 Z"
+    fill="#0F766E"
+  />
+  <path
+    d="M 33.6 29.2 H 39.2 V 34.8 H 33.6 L 32 33.2 V 30.8 Z"
+    fill="#D97706"
+  />
+  <text x="72" y="34" fill="#0F172A" font-family="'Space Grotesk', 'Inter', sans-serif" font-size="20" font-weight="800" letter-spacing="1.4">
+    GAMER'S
+  </text>
+  <text x="171" y="34" fill="#0F766E" font-family="'Space Grotesk', 'Inter', sans-serif" font-size="20" font-weight="800" letter-spacing="1.4">
+    CODING
+  </text>
+  <line x1="72" y1="42" x2="262" y2="42" stroke="#CBD5E1" stroke-width="1" />
+  <text x="72" y="53" fill="#64748B" font-family="'Inter', sans-serif" font-size="8.5" font-weight="700" letter-spacing="2.4">
+    INTERACTIVE VISUAL STUDIO
+  </text>
+</svg>

@@ -8,7 +8,7 @@ import type {
 // Configure your LAN IP when testing on physical Android/iOS device
 export const MOBILE_API_BASE = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8000';
 
-const HISTORY_KEY = 'codesight_mobile_history_v1';
+const HISTORY_KEY = 'gamers_coding_mobile_history_v1';
 
 export interface MobileHistoryEntry {
   id: string;

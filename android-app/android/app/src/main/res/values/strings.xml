@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Gamer\'s Coding</string>
+    <string name="title_activity_main">Gamer\'s Coding</string>
+    <string name="package_name">com.gamerscoding.app</string>
+    <string name="custom_url_scheme">com.gamerscoding.app</string>
+</resources>

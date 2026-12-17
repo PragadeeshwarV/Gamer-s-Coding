@@ -653,65 +653,88 @@ console.log("Max depth:", depth(root));""",
             "testHarnessCode": {"python": "assert depth == 3"},
         }
 
-    # General custom question parser fallback (works on ANY question pasted by user!)
-    first_line = sentences_raw[0][:80]
+    # General custom question parser fallback (extracts real inputs/outputs/difficulty from screenshot or text)
+    first_line = sentences_raw[0][:85]
     nums_sample = _extract_numbers_list(prompt)
+    extracted_inputs: List[Dict[str, str]] = []
+    for var_m in re.finditer(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(\[[^\]\n]+\]|\"[^\"\n]+\"|'[^'\n]+'|-?\d+)", prompt):
+        vname, vval = var_m.group(1), var_m.group(2)
+        if not any(inp["name"] == vname for inp in extracted_inputs):
+            vtype = "list[int]" if vval.startswith("[") else ("str" if vval[0] in "\"'" else "int")
+            extracted_inputs.append({"name": vname, "type": vtype, "description": f"Value shown in question: `{vname} = {vval}`"})
+    if not extracted_inputs:
+        extracted_inputs.append({"name": "input_data", "type": "Any", "description": f"Sample data extracted from problem: `{nums_sample}`."})
+
+    out_match = re.search(r"Output\s*:\s*([^\n]+)", prompt, flags=re.IGNORECASE)
+    in_match = re.search(r"Input\s*:\s*([^\n]+)", prompt, flags=re.IGNORECASE)
+    est_difficulty = "Hard" if ("hard" in low or "dp" in low or "graph" in low) else ("Medium" if ("medium" in low or "tree" in low or "binary search" in low) else "Easy")
+
     return {
         "title": first_line if len(first_line) > 5 else "Custom Programming Problem",
-        "difficulty": "Easy",
+        "difficulty": est_difficulty,
         "coreGoal": next((s for s in sentences_raw if _classify_sentence(s) == "requirement"), sentences_raw[0]),
-        "plainEnglishSummary": "Break this problem into three clear parts: what data enters, what transformation rule applies, and what final answer must return.",
+        "plainEnglishSummary": "Break this problem into clear parts: identify what values arrive as input, what rule transforms them, and what answer comes out.",
         "sentences": sentence_objs,
-        "inputs": [{"name": "input_data", "type": "Any", "description": "Extracted from the problem statement."}],
-        "outputs": [{"type": "Result", "description": "Expected return value matching the problem requirement."}],
+        "inputs": extracted_inputs,
+        "outputs": [
+            {
+                "type": "Expected Result",
+                "description": (
+                    f"Problem specifies output: `{out_match.group(1).strip()}`."
+                    if out_match
+                    else "Expected return value matching the problem statement."
+                ),
+            }
+        ],
         "constraints": constraints,
         "terminology": terminology or [
-            {"term": "Variable", "beginnerDefinition": TERM_BANK["array"]["meaning"], "visualAnalogy": TERM_BANK["array"]["analogy"]}
+            {"term": "Variable & Array", "beginnerDefinition": TERM_BANK["array"]["meaning"], "visualAnalogy": TERM_BANK["array"]["analogy"]}
         ],
         "examples": [
             {
-                "title": "Sample Input Preview",
-                "inputDisplay": f"sample = {nums_sample}",
-                "outputDisplay": "Processed output",
-                "explanation": "Inspect how elements are stepped through one by one.",
+                "title": "Sample Walkthrough",
+                "inputDisplay": in_match.group(1).strip() if in_match else f"sample = {nums_sample}",
+                "outputDisplay": out_match.group(1).strip() if out_match else "Step-by-step result",
+                "explanation": "Watch each element of the input get inspected one step at a time.",
                 "visualType": "array",
                 "initialState": {"nums": nums_sample},
                 "steps": [
-                    {"label": "Initialize input state", "state": {"nums": nums_sample, "index": 0}},
-                    {"label": "Process elements sequentially", "state": {"nums": nums_sample, "index": len(nums_sample) - 1}},
+                    {"label": "Start with the given input items", "state": {"nums": nums_sample, "index": 0}},
+                    {"label": "Check each item against the problem rule", "state": {"nums": nums_sample, "index": min(1, len(nums_sample) - 1)}},
+                    {"label": "Combine partial results into the final answer", "state": {"nums": nums_sample, "index": len(nums_sample) - 1}},
                 ],
             }
         ],
         "approaches": [
             {
-                "name": "Step-by-Step Direct Simulation",
-                "intuition": "Translate each sentence in the problem statement directly into variables, a loop, and conditions.",
+                "name": "Step-by-Step Direct Logic",
+                "intuition": "Read each input carefully, trace the transformation rule on a tiny example, then turn each clear step into code.",
                 "timeComplexity": "O(n)",
-                "spaceComplexity": "O(1) – O(n)",
+                "spaceComplexity": "O(1) - O(n)",
                 "pseudocodeSteps": [
-                    "Read and store the given inputs",
-                    "Initialize an answer/accumulator variable",
-                    "Loop through the elements and apply the condition",
-                    "Return the final result",
+                    "Read and name the given inputs",
+                    "Create an answer variable with a clean starting value",
+                    "Visit each item in the input and apply the condition",
+                    "Return the finished answer",
                 ],
             }
         ],
         "guidedQuestions": [
             {
-                "question": "Before writing code, what is the very first thing you should identify in any problem?",
+                "question": "Before writing any code, what two details from the question must we verify first?",
                 "options": [
-                    "The exact input types, expected output, and edge cases",
-                    "How to make the code as short as possible",
-                    "Which advanced library to import",
+                    "Exact inputs going in and the expected output coming out",
+                    "Which dark-mode theme the code editor uses",
+                    "Adding the longest variable names possible",
                 ],
                 "correctIndex": 0,
-                "hint": "Clear inputs and outputs prevent solving the wrong problem.",
-                "explanation": "Confirming inputs, outputs, and constraints ensures your logic handles every case.",
+                "hint": "Look back at Steps 2 and 3 — input and output come before loops or syntax!",
+                "explanation": "Confirming the exact inputs, outputs, and limits ensures your code solves the real problem.",
             }
         ],
         "hints": [
-            "Click each sentence on the left to confirm whether it describes an input, rule, or constraint.",
-            "Trace the sample example by hand before typing code.",
+            "Read the Input and Output example slowly before thinking about syntax.",
+            "Try solving the tiny example by hand first—notice every comparison or count your brain makes.",
         ],
         "starterCode": {
             "python": f"""def solve(data):

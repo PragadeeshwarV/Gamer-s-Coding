@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#0F766E" />
+  <!-- Geometric Peacock Ocellus Plumes -->
+  <path d="M 32 46 C 20 40 16 25 22 15 C 26 21 30 28 32 46 Z" fill="#14B8A6" opacity="0.55" />
+  <path d="M 32 46 C 44 40 48 25 42 15 C 38 21 34 28 32 46 Z" fill="#14B8A6" opacity="0.55" />
+  <!-- Center Crown Crest -->
+  <line x1="32" y1="21" x2="26" y2="12" stroke="#FBBF24" stroke-width="2" stroke-linecap="round" />
+  <line x1="32" y1="21" x2="32" y2="10" stroke="#FBBF24" stroke-width="2" stroke-linecap="round" />
+  <line x1="32" y1="21" x2="38" y2="12" stroke="#FBBF24" stroke-width="2" stroke-linecap="round" />
+  <circle cx="26" cy="12" r="2" fill="#FBBF24" />
+  <circle cx="32" cy="10" r="2.2" fill="#F8FAFC" />
+  <circle cx="38" cy="12" r="2" fill="#FBBF24" />
+  <!-- Sculpted Peacock Head & Chest Silhouette -->
+  <path d="M 22 50 C 22 39 25.5 34 32 34 C 38.5 34 42 39 42 50 Z" fill="#1E3A8A" />
+  <circle cx="32" cy="28" r="8.5" fill="#1D4ED8" stroke="#F8FAFC" stroke-width="1.6" />
+  <circle cx="29" cy="27.5" r="2.2" fill="#F8FAFC" />
+  <circle cx="35" cy="27.5" r="2.2" fill="#F8FAFC" />
+  <circle cx="29" cy="27.5" r="1.1" fill="#0F172A" />
+  <circle cx="35" cy="27.5" r="1.1" fill="#0F172A" />
+  <polygon points="30,30.5 34,30.5 32,34.5" fill="#F59E0B" />
+</svg>

@@ -1,75 +1,163 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { MotionConfig } from 'framer-motion';
 import {
-  BookOpen,
-  Bot,
-  Code2,
-  Compass,
-  Eye,
-  Home,
-  Layers,
+  LogOut,
   Menu,
+  Moon,
+  Sun,
   X,
 } from 'lucide-react';
 import type { ExecutionTraceResponse, LearningLevel, ProgrammingLanguage } from '@shared/types';
 import { prefersReducedMotion } from '@engine/themeTokens';
+import { cinematicAudio } from '@engine/cinematicAudio';
+import { apiClient } from './services/api';
+import {
+  selectClosingCinematic,
+  selectOpeningCinematic,
+  type CinematicSequenceSpec,
+} from './services/cinematicCatalog';
+import {
+  getClosingQuote,
+  getDailyChallenge,
+  getOpeningQuote,
+  type RotatedQuote,
+} from './services/quoteEngine';
+import { GCWordmark, SectionLogo } from './components/BrandSystem';
+import { Experience3DCinematic } from './components/Experience3DCinematic';
+import { SectionEntrance } from './components/SectionEntrance';
 import { HomeView } from './components/HomeView';
+import { LearnAnythingView } from './components/LearnAnythingView';
 import { QuestionStudioView } from './components/QuestionStudioView';
 import { CodeExplorerView } from './components/CodeExplorerView';
-import { PlaygroundsView } from './components/PlaygroundsView';
+import { MayuraChatWorkspace } from './components/MayuraChatWorkspace';
 import { LearningToolsView } from './components/LearningToolsView';
+import { Download3DView } from './components/Download3DView';
 import { TutorDrawer } from './components/TutorDrawer';
 
-type NavView = 'home' | 'question' | 'code' | 'playgrounds' | 'tools';
+type NavView = 'home' | 'learn' | 'code' | 'question' | 'chat' | 'tools' | 'download';
 
 export function App() {
   const [view, setView] = useState<NavView>('home');
+  const [learnTopicId, setLearnTopicId] = useState<string | undefined>(undefined);
   const [level, setLevel] = useState<LearningLevel>('beginner');
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => prefersReducedMotion());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncPreference = () => setReducedMotion(mq.matches);
+    syncPreference();
+    mq.addEventListener?.('change', syncPreference);
+    return () => mq.removeEventListener?.('change', syncPreference);
+  }, []);
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light';
+    return window.localStorage.getItem('gamers-coding-theme') === 'dark' ? 'dark' : 'light';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Shared context for the AI Tutor
+  // Shared context & persistent conversation for Mayura AI Tutor
   const [tutorOpen, setTutorOpen] = useState(false);
   const [tutorInitialPrompt, setTutorInitialPrompt] = useState<string | undefined>(undefined);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem('gamers_coding_active_conv');
+  });
   const [ctxCode, setCtxCode] = useState('');
   const [ctxLang, setCtxLang] = useState<ProgrammingLanguage>('python');
   const [ctxTrace, setCtxTrace] = useState<ExecutionTraceResponse | null>(null);
   const [ctxStepIdx, setCtxStepIdx] = useState(0);
   const [ctxProblemTitle, setCtxProblemTitle] = useState<string | undefined>(undefined);
+  const [ctxLessonTitle, setCtxLessonTitle] = useState<string | undefined>(undefined);
 
-  const openTutor = (prompt?: string) => {
+  // Dynamic 3D Opening & Closing Cinematics + Rotating Quotes
+  const [openingSelection] = useState(() => selectOpeningCinematic());
+  const [activeCinematicSeq, setActiveCinematicSeq] = useState<CinematicSequenceSpec | null>(
+    () => openingSelection.sequence
+  );
+  const [activeCinematicQuote, setActiveCinematicQuote] = useState<RotatedQuote>(() => getOpeningQuote());
+  const [openingChallenge] = useState<RotatedQuote>(() => getDailyChallenge());
+
+  const openClosingCinematic = () => {
+    setActiveCinematicSeq(selectClosingCinematic());
+    setActiveCinematicQuote(getClosingQuote());
+    setMobileMenuOpen(false);
+  };
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', themeMode === 'dark');
+    }
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('gamers-coding-theme', themeMode);
+    }
+  }, [themeMode]);
+
+  const handleSelectConversation = (id: string | null) => {
+    setActiveConversationId(id);
+    if (typeof window !== 'undefined') {
+      if (id) window.localStorage.setItem('gamers_coding_active_conv', id);
+      else window.localStorage.removeItem('gamers_coding_active_conv');
+    }
+  };
+
+  const handleStartNewChat = async () => {
+    try {
+      const created = await apiClient.createConversation({ title: 'New Chat' });
+      handleSelectConversation(created.id);
+    } catch {
+      handleSelectConversation(null);
+    }
+    setView('chat');
+    setMobileMenuOpen(false);
+  };
+
+  const openTutor = (prompt?: string, lessonTitle?: string) => {
+    if (lessonTitle) setCtxLessonTitle(lessonTitle);
     setTutorInitialPrompt(prompt);
     setTutorOpen(true);
   };
 
+  const navigateWithTopic = (nextView: NavView, topicId?: string) => {
+    if (nextView === 'code' && view !== 'code' && !reducedMotion) {
+      cinematicAudio.playContextChime('code_studio');
+    }
+    setLearnTopicId(topicId);
+    setView(nextView);
+    setMobileMenuOpen(false);
+  };
+
   const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
-    { id: 'home', label: 'Home', icon: <Home className="h-4 w-4" /> },
-    { id: 'question', label: 'Understand a Question', icon: <Compass className="h-4 w-4" /> },
-    { id: 'code', label: 'Understand My Code', icon: <Code2 className="h-4 w-4" /> },
-    { id: 'playgrounds', label: 'Playgrounds', icon: <Layers className="h-4 w-4" /> },
-    { id: 'tools', label: 'Practice & Glossary', icon: <BookOpen className="h-4 w-4" /> },
+    { id: 'home', label: 'Home', icon: <SectionLogo section="home" variant="glyph" size={16} /> },
+    { id: 'learn', label: 'Learn Anything', icon: <SectionLogo section="learn" variant="glyph" size={16} /> },
+    { id: 'code', label: 'Understand My Code', icon: <SectionLogo section="code_studio" variant="glyph" size={16} /> },
+    { id: 'question', label: 'Understand a Question', icon: <SectionLogo section="challenges" variant="glyph" size={16} /> },
+    { id: 'tools', label: 'Notes & Glossary', icon: <SectionLogo section="notes" variant="glyph" size={16} /> },
+    { id: 'download', label: 'Get App', icon: <SectionLogo section="projects" variant="glyph" size={16} /> },
   ];
 
+  const activeExecutionSummary = ctxTrace
+    ? {
+        success: ctxTrace.success,
+        language: ctxTrace.language,
+        totalSteps: ctxTrace.totalSteps,
+        stdout: ctxTrace.events[ctxTrace.events.length - 1]?.stdout || [],
+        error: ctxTrace.error,
+      }
+    : null;
+
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917]">
-      {/* Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-[#E5DFD5] bg-white/95 backdrop-blur-xs">
+    <MotionConfig reducedMotion="user">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      {/* Simple, Calm Top Navigation */}
+      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <button
             type="button"
-            onClick={() => setView('home')}
-            className="flex items-center gap-2.5 text-left"
+            onClick={() => navigateWithTopic('home')}
+            className="flex items-center text-left focus:outline-none"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1C1917] text-white font-display text-sm font-extrabold">
-              CS
-            </div>
-            <div>
-              <span className="font-display text-base font-extrabold tracking-tight text-[#1C1917]">
-                CodeSight
-              </span>
-              <span className="hidden sm:block text-[11px] text-[#78716C]">
-                Visual Programming Studio
-              </span>
-            </div>
+            <GCWordmark />
           </button>
 
           {/* Desktop Navigation */}
@@ -78,11 +166,11 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setView(item.id)}
+                onClick={() => navigateWithTopic(item.id)}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
                   view === item.id
-                    ? 'bg-[#1C1917] text-white'
-                    : 'text-[#57534E] hover:bg-[#F3EFE9] hover:text-[#1C1917]'
+                    ? 'bg-[#0D9488] text-white'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 {item.icon}
@@ -91,47 +179,56 @@ export function App() {
             ))}
           </nav>
 
-          {/* Right Controls: Level Switcher, Reduced Motion, Tutor */}
+          {/* Right Controls: New Chat, Level (inside workspaces), Motion, Theme */}
           <div className="flex items-center gap-2">
-            <select
-              value={level}
-              onChange={(e) => setLevel(e.target.value as LearningLevel)}
-              aria-label="Explanation depth level"
-              className="hidden sm:block rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-semibold text-[#1C1917]"
+            <button
+              type="button"
+              onClick={() => void handleStartNewChat()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#115E59]"
             >
-              <option value="beginner">Beginner (Zero Jargon)</option>
-              <option value="intermediate">Student / Intermediate</option>
-              <option value="advanced">Developer / Advanced</option>
-            </select>
+              <SectionLogo section="chat" variant="glyph" size={16} />
+              <span className="hidden sm:inline">New Chat</span>
+            </button>
+
+            {view !== 'home' && (
+              <select
+                value={level}
+                onChange={(e) => setLevel(e.target.value as LearningLevel)}
+                aria-label="Learning level"
+                className="hidden sm:block rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
+              >
+                <option value="beginner">Beginner</option>
+                <option value="intermediate">Intermediate</option>
+                <option value="advanced">Advanced</option>
+              </select>
+            )}
 
             <button
               type="button"
-              onClick={() => setReducedMotion((r) => !r)}
-              title="Toggle reduced motion"
-              className={`hidden md:inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold ${
-                reducedMotion
-                  ? 'border-[#2563EB] bg-[#EFF6FF] text-[#1E3A8A]'
-                  : 'border-[#E5DFD5] bg-[#FAF8F5] text-[#57534E]'
-              }`}
+              onClick={openClosingCinematic}
+              title="Exit Session"
+              aria-label="Exit Session"
+              className="hidden sm:inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[#0F766E]"
             >
-              <Eye className="h-3.5 w-3.5" />
-              {reducedMotion ? 'Reduced Motion' : 'Full Motion'}
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Exit</span>
             </button>
 
             <button
               type="button"
-              onClick={() => openTutor()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-[#1D4ED8]"
+              onClick={() => setThemeMode((t) => (t === 'light' ? 'dark' : 'light'))}
+              title={themeMode === 'dark' ? 'Light theme' : 'Dark theme'}
+              aria-label="Toggle theme"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]"
             >
-              <Bot className="h-4 w-4" />
-              <span className="hidden sm:inline">AI Tutor</span>
+              {themeMode === 'dark' ? <Sun className="h-4 w-4 text-[#FBBF24]" /> : <Moon className="h-4 w-4" />}
             </button>
 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
               aria-label="Toggle navigation menu"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5DFD5] lg:hidden"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] lg:hidden"
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -140,90 +237,165 @@ export function App() {
 
         {/* Mobile Drawer Nav */}
         {mobileMenuOpen && (
-          <div className="border-t border-[#E5DFD5] bg-white px-4 py-3 space-y-2 lg:hidden">
+          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2 lg:hidden">
             <div className="flex flex-col gap-1">
               {navItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    setView(item.id);
-                    setMobileMenuOpen(false);
-                  }}
+                  onClick={() => navigateWithTopic(item.id)}
                   className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
-                    view === item.id ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#FAF8F5]'
+                    view === item.id
+                      ? 'bg-[#0D9488] text-white'
+                      : 'text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]'
                   }`}
                 >
                   {item.icon}
                   {item.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setView('chat');
+                  setMobileMenuOpen(false);
+                }}
+                className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
+                  view === 'chat'
+                    ? 'bg-[#0D9488] text-white'
+                    : 'text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]'
+                }`}
+              >
+                <SectionLogo section="chat" variant="glyph" size={16} />
+                Mayura Chat History
+              </button>
             </div>
-            <div className="pt-2 border-t border-[#E5DFD5] flex items-center justify-between gap-2">
+            <div className="pt-2 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">
               <select
                 value={level}
                 onChange={(e) => setLevel(e.target.value as LearningLevel)}
-                className="flex-1 rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] px-2.5 py-2 text-xs font-semibold"
+                className="flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-2 text-xs font-semibold text-[var(--ink-primary)]"
               >
-                <option value="beginner">Beginner (Zero Jargon)</option>
+                <option value="beginner">Beginner</option>
                 <option value="intermediate">Intermediate</option>
                 <option value="advanced">Advanced</option>
               </select>
+              <button
+                type="button"
+                onClick={openClosingCinematic}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-semibold text-[#0F766E]"
+              >
+                Exit
+              </button>
             </div>
           </div>
         )}
       </header>
 
-      {/* Main Content */}
+      {/* Main Content with Unique Section Entrances */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {view === 'home' && (
           <HomeView
             reducedMotion={reducedMotion}
-            onNavigate={setView}
-            onLoadCodeSample={(c) => {
-              setCtxCode(c);
-              setCtxLang('python');
-            }}
+            onNavigate={navigateWithTopic}
+            onNewChat={() => void handleStartNewChat()}
           />
         )}
 
-        {view === 'question' && (
-          <QuestionStudioView
-            level={level}
-            reducedMotion={reducedMotion}
-            onOpenTutor={openTutor}
-            onStepContextChange={(c, lang, tr, idx, title) => {
-              setCtxCode(c);
-              setCtxLang(lang);
-              setCtxTrace(tr);
-              setCtxStepIdx(idx);
-              setCtxProblemTitle(title);
-            }}
-          />
+        {view === 'learn' && (
+          <SectionEntrance kind="door" reducedMotion={reducedMotion}>
+            <LearnAnythingView
+              level={level}
+              reducedMotion={reducedMotion}
+              themeMode={themeMode}
+              initialTopicId={learnTopicId}
+              onOpenTutor={(q, lTitle) => openTutor(q, lTitle)}
+              onStepContextChange={(c, lang, tr, idx, lTitle) => {
+                setCtxCode(c);
+                setCtxLang(lang);
+                setCtxTrace(tr);
+                setCtxStepIdx(idx);
+                setCtxLessonTitle(lTitle);
+              }}
+            />
+          </SectionEntrance>
         )}
 
         {view === 'code' && (
-          <CodeExplorerView
-            level={level}
-            reducedMotion={reducedMotion}
-            initialCode={ctxCode || undefined}
-            initialLanguage={ctxLang}
-            onOpenTutor={openTutor}
-            onStepContextChange={(c, lang, tr, idx) => {
-              setCtxCode(c);
-              setCtxLang(lang);
-              setCtxTrace(tr);
-              setCtxStepIdx(idx);
-            }}
-          />
+          <SectionEntrance kind="code_window" reducedMotion={reducedMotion}>
+            <CodeExplorerView
+              level={level}
+              reducedMotion={reducedMotion}
+              themeMode={themeMode}
+              initialCode={ctxCode || undefined}
+              initialLanguage={ctxLang}
+              onOpenTutor={(q) => openTutor(q)}
+              onStepContextChange={(c, lang, tr, idx) => {
+                setCtxCode(c);
+                setCtxLang(lang);
+                setCtxTrace(tr);
+                setCtxStepIdx(idx);
+              }}
+            />
+          </SectionEntrance>
         )}
 
-        {view === 'playgrounds' && <PlaygroundsView reducedMotion={reducedMotion} />}
+        {view === 'question' && (
+          <SectionEntrance kind="question_paper" reducedMotion={reducedMotion}>
+            <QuestionStudioView
+              level={level}
+              reducedMotion={reducedMotion}
+              themeMode={themeMode}
+              onOpenTutor={(q) => openTutor(q)}
+              onStepContextChange={(c, lang, tr, idx, title) => {
+                setCtxCode(c);
+                setCtxLang(lang);
+                setCtxTrace(tr);
+                setCtxStepIdx(idx);
+                setCtxProblemTitle(title);
+              }}
+            />
+          </SectionEntrance>
+        )}
 
-        {view === 'tools' && <LearningToolsView reducedMotion={reducedMotion} />}
+        {view === 'chat' && (
+          <SectionEntrance kind="chat_space" reducedMotion={reducedMotion}>
+            <MayuraChatWorkspace
+              level={level}
+              reducedMotion={reducedMotion}
+              code={ctxCode}
+              language={ctxLang}
+              currentStep={ctxTrace?.events[ctxStepIdx] || null}
+              executionSummary={activeExecutionSummary}
+              problemTitle={ctxProblemTitle}
+              lessonTitle={ctxLessonTitle}
+              activeConversationId={activeConversationId}
+              onSelectConversation={handleSelectConversation}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'tools' && (
+          <SectionEntrance kind="notebook" reducedMotion={reducedMotion}>
+            <LearningToolsView
+              reducedMotion={reducedMotion}
+              onOpenLesson={(topicId) => navigateWithTopic('learn', topicId)}
+              onOpenTutor={(q, lTitle) => openTutor(q, lTitle)}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'download' && (
+          <SectionEntrance kind="door" reducedMotion={reducedMotion}>
+            <Download3DView
+              reducedMotion={reducedMotion}
+              onUseWeb={() => navigateWithTopic('home')}
+            />
+          </SectionEntrance>
+        )}
       </main>
 
-      {/* Contextual AI Tutor Drawer */}
+      {/* Contextual Slide-Over Mayura AI Tutor Drawer */}
       <TutorDrawer
         isOpen={tutorOpen}
         onClose={() => setTutorOpen(false)}
@@ -231,10 +403,26 @@ export function App() {
         code={ctxCode}
         language={ctxLang}
         currentStep={ctxTrace?.events[ctxStepIdx] || null}
+        executionSummary={activeExecutionSummary}
         problemTitle={ctxProblemTitle}
+        lessonTitle={ctxLessonTitle}
         initialPrompt={tutorInitialPrompt}
+        activeConversationId={activeConversationId}
+        onSelectConversation={handleSelectConversation}
       />
+
+      {activeCinematicSeq && (
+        <Experience3DCinematic
+          sequence={activeCinematicSeq}
+          quote={activeCinematicQuote}
+          dailyChallenge={activeCinematicSeq.mode === 'opening' ? openingChallenge : null}
+          isFirstVisit={openingSelection.isFirstVisit}
+          reducedMotion={reducedMotion}
+          onClose={() => setActiveCinematicSeq(null)}
+        />
+      )}
     </div>
+    </MotionConfig>
   );
 }
 

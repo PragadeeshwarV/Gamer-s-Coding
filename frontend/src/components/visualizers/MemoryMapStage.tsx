@@ -42,9 +42,15 @@ export const MemoryMapStage: React.FC<Props> = ({ stack, heap, reducedMotion }) 
                 >
                   <div>
                     <span className="font-mono font-semibold text-[#1C1917]">{v.name}</span>
-                    <span className="ml-1.5 text-[10px] text-[#78716C]">({frame.functionName})</span>
+                    <span className="ml-1.5 text-[10px] text-[#78716C]">
+                      ({v.addressLabel || frame.functionName})
+                    </span>
                   </div>
-                  {v.heapRefId ? (
+                  {v.pointsToVar ? (
+                    <span className="inline-flex items-center gap-1 rounded bg-[#F5F3FF] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#6D28D9]">
+                      ptr <ArrowRight className="h-3 w-3" /> {v.pointsToVar}
+                    </span>
+                  ) : v.heapRefId ? (
                     <span className="inline-flex items-center gap-1 rounded bg-[#EDE9FE] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#6D28D9]">
                       ref <ArrowRight className="h-3 w-3" /> #{v.heapRefId}
                     </span>

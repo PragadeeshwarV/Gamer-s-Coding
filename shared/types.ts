@@ -1,6 +1,39 @@
-export type ProgrammingLanguage = 'python' | 'javascript';
+export type ProgrammingLanguage =
+  | 'python'
+  | 'c'
+  | 'cpp'
+  | 'java'
+  | 'javascript'
+  | 'typescript'
+  | 'dart'
+  | 'go'
+  | 'rust'
+  | 'php'
+  | 'csharp'
+  | 'sql'
+  | 'html'
+  | 'css';
 
 export type LearningLevel = 'beginner' | 'intermediate' | 'advanced';
+
+export type ExecutionMode =
+  | 'native_vm'
+  | 'native_compiler'
+  | 'sqlite_memory'
+  | 'dom_preview'
+  | 'educational_interpreter';
+
+export interface LanguageDefinition {
+  id: ProgrammingLanguage;
+  label: string;
+  shortLabel: string;
+  monacoLanguage: string;
+  extensions: string[];
+  executionMode: ExecutionMode;
+  badgeText: string;
+  summary: string;
+  limitations?: string;
+}
 
 export type ExecutionEventType =
   | 'program_start'
@@ -23,6 +56,9 @@ export type ExecutionEventType =
   | 'linked_list_pointer_move'
   | 'linked_list_update'
   | 'object_create'
+  | 'pointer_link'
+  | 'sql_query'
+  | 'dom_render'
   | 'print_output'
   | 'error'
   | 'program_end';
@@ -34,6 +70,8 @@ export interface VariableSnapshot {
   typeName: string;
   scope: string;
   heapRefId?: string;
+  pointsToVar?: string;
+  addressLabel?: string;
   changed?: boolean;
   previousDisplayValue?: string;
 }
@@ -64,7 +102,7 @@ export interface LinkedListVisualNode {
   label: string;
   value: string;
   nextId: string | null;
-  pointers: string[]; // variable names pointing to this node e.g. ["head", "curr"]
+  pointers: string[];
   highlighted?: boolean;
 }
 
@@ -110,6 +148,53 @@ export interface ArrayOperationDetail {
   elements: string[];
 }
 
+export interface SqlTableSnapshot {
+  name: string;
+  columns: string[];
+  rows: Array<Array<string | number | null>>;
+  highlightedRowIndices?: number[];
+}
+
+export interface SqlQueryDetail {
+  statement: string;
+  operation: 'CREATE' | 'INSERT' | 'SELECT' | 'UPDATE' | 'DELETE' | 'OTHER';
+  tables: SqlTableSnapshot[];
+  resultColumns?: string[];
+  resultRows?: Array<Array<string | number | null>>;
+  rowCount: number;
+}
+
+export interface WebDomNode {
+  id: string;
+  tag: string;
+  attrs?: Record<string, string>;
+  text?: string;
+  depth: number;
+  highlighted?: boolean;
+}
+
+export interface WebCssRule {
+  selector: string;
+  declarations: Record<string, string>;
+  highlighted?: boolean;
+}
+
+export interface WebPreviewDetail {
+  mode: 'html' | 'css';
+  htmlDocument: string;
+  domNodes: WebDomNode[];
+  cssRules: WebCssRule[];
+  activeSelector?: string;
+  boxModel?: {
+    margin: string;
+    border: string;
+    padding: string;
+    width?: string;
+    background?: string;
+    color?: string;
+  };
+}
+
 export interface ErrorDetail {
   errorType: string;
   message: string;
@@ -130,7 +215,19 @@ export interface ExecutionEvent {
     intermediate: string;
     advanced: string;
   };
-  conceptTag: 'variable' | 'math' | 'loop' | 'condition' | 'function' | 'array' | 'linked_list' | 'memory' | 'error' | 'io';
+  conceptTag:
+    | 'variable'
+    | 'math'
+    | 'loop'
+    | 'condition'
+    | 'function'
+    | 'array'
+    | 'linked_list'
+    | 'memory'
+    | 'error'
+    | 'io'
+    | 'sql'
+    | 'web';
   stack: StackFrameSnapshot[];
   heap: HeapObjectSnapshot[];
   linkedLists: LinkedListVisualState[];
@@ -140,17 +237,31 @@ export interface ExecutionEvent {
   conditionDetail?: ConditionDetail;
   loopDetail?: LoopDetail;
   arrayDetail?: ArrayOperationDetail;
+  sqlDetail?: SqlQueryDetail;
+  webDetail?: WebPreviewDetail;
   errorDetail?: ErrorDetail;
   animationMetadata: {
     durationMs: number;
     emphasis: 'normal' | 'highlight' | 'branch' | 'return' | 'crash';
-    soundCue?: 'create' | 'update' | 'math' | 'branch_true' | 'branch_false' | 'call' | 'return' | 'error' | 'complete';
+    soundCue?:
+      | 'create'
+      | 'update'
+      | 'math'
+      | 'branch_true'
+      | 'branch_false'
+      | 'call'
+      | 'return'
+      | 'error'
+      | 'complete';
   };
 }
 
 export interface ExecutionTraceResponse {
   success: boolean;
   language: ProgrammingLanguage;
+  executionMode?: ExecutionMode;
+  capabilityNote?: string;
+  limitations?: string;
   totalSteps: number;
   events: ExecutionEvent[];
   callGraph: {
@@ -231,7 +342,7 @@ export interface QuestionAnalysisResponse {
 export interface CodebaseSymbol {
   id: string;
   name: string;
-  kind: 'function' | 'class' | 'method' | 'variable' | 'import';
+  kind: 'function' | 'class' | 'method' | 'variable' | 'import' | 'query' | 'selector' | 'tag';
   filePath: string;
   startLine: number;
   endLine: number;

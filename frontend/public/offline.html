@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Gamer's Coding — Offline</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+        background: #faf8f5;
+        color: #1c1917;
+        display: flex;
+        min-height: 100vh;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        text-align: center;
+      }
+      .card {
+        max-width: 420px;
+        background: #ffffff;
+        border: 1px solid #e5dfd5;
+        border-radius: 20px;
+        padding: 28px;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+      }
+      h1 { font-size: 20px; margin: 12px 0 8px; }
+      p { font-size: 14px; color: #57534e; line-height: 1.5; margin: 0 0 18px; }
+      button {
+        background: #0f766e;
+        color: #ffffff;
+        border: none;
+        border-radius: 12px;
+        padding: 11px 20px;
+        font-weight: 700;
+        font-size: 14px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <img src="/pwa-192.png" alt="Gamer's Coding" width="64" height="64" style="border-radius: 14px;" />
+      <h1>You're Currently Offline</h1>
+      <p>
+        Gamer's Coding needs an active connection to run backend code traces, load notes, or talk with Mayura AI. Reconnect and try again.
+      </p>
+      <button onclick="window.location.reload()">Try Again</button>
+    </div>
+  </body>
+</html>

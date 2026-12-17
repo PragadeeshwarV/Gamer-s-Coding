@@ -1,298 +1,174 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import {
-  ArrowRight,
-  BookOpen,
-  Code2,
-  Compass,
-  Flame,
-  History,
-  Layers,
-  Play,
-  Sparkles,
-} from 'lucide-react';
-import { SPRING_SNAPPY } from '@engine/themeTokens';
+import { motion } from 'framer-motion';
+import { ArrowRight, RefreshCw } from 'lucide-react';
 import { apiClient } from '../services/api';
+import { getDailyChallenge, type RotatedQuote } from '../services/quoteEngine';
+import { SectionLogo } from './BrandSystem';
+import { MayuraMascot } from './MayuraMascot';
 
 interface Props {
   reducedMotion: boolean;
-  onNavigate: (view: 'home' | 'question' | 'code' | 'playgrounds' | 'tools') => void;
-  onLoadCodeSample: (code: string) => void;
+  onNavigate: (
+    view: 'home' | 'learn' | 'question' | 'code' | 'chat' | 'tools' | 'download',
+    topicId?: string
+  ) => void;
+  onNewChat: () => void;
 }
 
-const HERO_STEPS = [
-  { line: 1, code: 'a = 10', a: 10, b: null as number | null, c: null as number | null, note: 'Created box `a` and placed 10 inside.' },
-  { line: 2, code: 'b = 5', a: 10, b: 5, c: null as number | null, note: 'Created box `b` and placed 5 inside.' },
-  { line: 3, code: 'c = a + b', a: 10, b: 5, c: 15, note: 'Added 10 + 5 = 15, then stored 15 in box `c`.' },
-  { line: 4, code: 'a = 20', a: 20, b: 5, c: 15, note: 'Updated `a` from 10 to 20 (`c` stays 15!).' },
-];
-
-export const HomeView: React.FC<Props> = ({ reducedMotion, onNavigate, onLoadCodeSample }) => {
-  const [heroIdx, setHeroIdx] = useState(0);
-  const [sessions, setSessions] = useState<Array<{ id: string; title: string; mode: string; content: string }>>([]);
-  const [progress, setProgress] = useState<{ xp: number; streakDays: number; tracesRun: number } | null>(null);
+export const HomeView: React.FC<Props> = ({
+  reducedMotion,
+  onNavigate,
+  onNewChat,
+}) => {
+  const [lastPos, setLastPos] = useState<{ topicId?: string; title?: string } | null>(null);
+  const [dailyChallenge, setDailyChallenge] = useState<RotatedQuote>(() => getDailyChallenge());
 
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setHeroIdx((i) => (i + 1) % HERO_STEPS.length);
-    }, 2200);
-    return () => window.clearInterval(id);
+    void apiClient
+      .getProgress()
+      .then((p) => {
+        if (p.lastPosition && typeof p.lastPosition.title === 'string') {
+          setLastPos(p.lastPosition as { topicId?: string; title?: string });
+        }
+      })
+      .catch(() => {});
   }, []);
-
-  useEffect(() => {
-    void apiClient.listSessions().then((r) => setSessions(r.sessions.slice(0, 4))).catch(() => {});
-    void apiClient.getProgress().then((p) => setProgress(p)).catch(() => {});
-  }, []);
-
-  const step = HERO_STEPS[heroIdx];
 
   return (
-    <div className="space-y-8">
-      {/* Hero Section: Warm Paper Editorial + Live Interactive Execution Preview */}
-      <section className="grid grid-cols-1 gap-6 rounded-3xl border border-[#E5DFD5] bg-white p-6 shadow-xs lg:grid-cols-12 lg:p-8">
-        <div className="flex flex-col justify-center space-y-5 lg:col-span-6">
-          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1E3A8A]">
-            <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
-            Don’t just read code. Watch it happen.
-          </div>
+    <div className="mx-auto max-w-4xl space-y-8 py-6">
+      {/* Welcoming Mayura Header */}
+      <section className="flex flex-col items-center text-center space-y-4">
+        <MayuraMascot
+          state="welcome"
+          message="What would you like to explore?"
+          size="lg"
+          reducedMotion={reducedMotion}
+          className="flex-col sm:flex-row"
+        />
 
-          <h1 className="text-3xl font-extrabold tracking-tight text-[#1C1917] sm:text-4xl">
-            See every variable, loop, and pointer come alive.
+        <div className="space-y-2 pt-1">
+          <h1 className="font-display text-3xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-4xl">
+            What would you like to do today?
           </h1>
-
-          <p className="text-base leading-relaxed text-[#57534E]">
-            Built for 6th-grade beginners, computer science students, LeetCode learners, and engineers exploring unfamiliar codebases. Paste a question or code—watch real execution step by step.
+          <p className="mx-auto max-w-lg text-sm text-[var(--ink-secondary)] sm:text-base">
+            Take it one step at a time. Pick one of the three spaces below and Mayura will guide you naturally.
           </p>
-
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate('question')}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-3 text-sm font-semibold text-white shadow-xs hover:bg-[#1D4ED8]"
-            >
-              <Compass className="h-4 w-4" />
-              Understand a Question
-              <ArrowRight className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('code')}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] px-5 py-3 text-sm font-semibold text-[#1C1917] hover:bg-[#F3EFE9]"
-            >
-              <Code2 className="h-4 w-4 text-[#D97706]" />
-              Understand My Code
-            </button>
-          </div>
         </div>
+      </section>
 
-        {/* Live Moving Visual Execution Preview */}
-        <div className="rounded-2xl border border-[#E5DFD5] bg-[#FAF8F5] p-5 lg:col-span-6">
-          <div className="mb-3 flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#57534E]">
-              Live Execution Preview
+      {/* Three Clear Primary Options with Bespoke Brand Marks */}
+      <section className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        <motion.button
+          type="button"
+          whileHover={reducedMotion ? undefined : { y: -4 }}
+          whileTap={reducedMotion ? undefined : { scale: 0.99 }}
+          onClick={() => onNavigate('learn')}
+          className="group flex flex-col justify-between rounded-3xl border border-[#0F766E]/25 bg-[var(--bg-surface)] p-6 text-left shadow-xs transition-colors hover:border-[#0F766E]"
+        >
+          <div className="space-y-3.5">
+            <SectionLogo section="learn" size={44} />
+            <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">1. Learn Anything</h2>
+            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
+              Explore Binary Trees, Python, AI, Networking, or any topic with simple visual lessons.
+            </p>
+          </div>
+          <span className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold text-[#0F766E] dark:text-[#2DD4BF] group-hover:translate-x-1 transition-transform">
+            Open Door <ArrowRight className="h-4 w-4" />
+          </span>
+        </motion.button>
+
+        <motion.button
+          type="button"
+          whileHover={reducedMotion ? undefined : { y: -4 }}
+          whileTap={reducedMotion ? undefined : { scale: 0.99 }}
+          onClick={() => onNavigate('code')}
+          className="group flex flex-col justify-between rounded-3xl border border-[#1E40AF]/25 bg-[var(--bg-surface)] p-6 text-left shadow-xs transition-colors hover:border-[#1E40AF]"
+        >
+          <div className="space-y-3.5">
+            <SectionLogo section="code_studio" size={44} />
+            <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">2. Understand My Code</h2>
+            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
+              Paste or upload code, folders, or ZIPs and watch every line animate step by step.
+            </p>
+          </div>
+          <span className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold text-[#1E40AF] dark:text-[#60A5FA] group-hover:translate-x-1 transition-transform">
+            Open Code Studio <ArrowRight className="h-4 w-4" />
+          </span>
+        </motion.button>
+
+        <motion.button
+          type="button"
+          whileHover={reducedMotion ? undefined : { y: -4 }}
+          whileTap={reducedMotion ? undefined : { scale: 0.99 }}
+          onClick={() => onNavigate('question')}
+          className="group flex flex-col justify-between rounded-3xl border border-[#B45309]/25 bg-[var(--bg-surface)] p-6 text-left shadow-xs transition-colors hover:border-[#B45309]"
+        >
+          <div className="space-y-3.5">
+            <SectionLogo section="challenges" size={44} />
+            <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">3. Understand a Question</h2>
+            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
+              Decode coding problems or screenshots sentence by sentence before writing code.
+            </p>
+          </div>
+          <span className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold text-[#B45309] dark:text-[#FBBF24] group-hover:translate-x-1 transition-transform">
+            Open Question Desk <ArrowRight className="h-4 w-4" />
+          </span>
+        </motion.button>
+      </section>
+
+      {/* Small Continue Learning & New Chat Bar */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-3.5 text-xs">
+        {lastPos?.title ? (
+          <div className="flex items-center gap-3">
+            <SectionLogo section="profile" variant="glyph" size={18} className="text-[#0F766E] dark:text-[#2DD4BF]" />
+            <span className="text-[var(--ink-secondary)]">
+              Continue learning: <strong className="text-[var(--ink-primary)]">{lastPos.title}</strong>
             </span>
             <button
               type="button"
-              onClick={() => {
-                onLoadCodeSample('a = 10\nb = 5\nc = a + b\na = 20\nprint("c =", c, "a =", a)');
-                onNavigate('code');
-              }}
-              className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-[#2563EB] border border-[#DBEAFE] hover:bg-[#EFF6FF]"
+              onClick={() => onNavigate('learn', lastPos.topicId)}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] px-3 py-1 font-bold text-white hover:bg-[#115E59]"
             >
-              <Play className="h-3 w-3" /> Edit &amp; Run Yourself
+              Resume <ArrowRight className="h-3 w-3" />
             </button>
           </div>
-
-          <div className="space-y-1.5 rounded-xl border border-[#E5DFD5] bg-white p-3 font-mono text-xs">
-            {HERO_STEPS.map((hs, idx) => (
-              <div
-                key={hs.line}
-                onClick={() => setHeroIdx(idx)}
-                className={`flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors ${
-                  idx === heroIdx ? 'bg-[#EFF6FF] font-bold text-[#1E3A8A]' : 'text-[#57534E] hover:bg-[#FAF8F5]'
-                }`}
-              >
-                <span>
-                  <span className="mr-2 opacity-50">{hs.line}</span>
-                  {hs.code}
-                </span>
-                {idx === heroIdx && <span className="text-[10px] text-[#2563EB]">● active</span>}
-              </div>
-            ))}
-          </div>
-
-          {/* Animated Variable Boxes */}
-          <div className="mt-4 grid grid-cols-3 gap-3">
-            {[
-              { name: 'a', val: step.a },
-              { name: 'b', val: step.b },
-              { name: 'c', val: step.c },
-            ].map((box) => (
-              <div
-                key={box.name}
-                className={`rounded-xl border bg-white p-3 text-center transition-all ${
-                  box.val !== null ? 'border-[#93C5FD] shadow-2xs' : 'border-dashed border-[#D6D3D1] opacity-50'
-                }`}
-              >
-                <div className="text-[11px] font-bold text-[#2563EB]">var {box.name}</div>
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={String(box.val)}
-                    initial={reducedMotion ? false : { y: -10, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    exit={{ y: 10, opacity: 0 }}
-                    transition={SPRING_SNAPPY}
-                    className="mt-1 font-mono text-xl font-extrabold text-[#1C1917]"
-                  >
-                    {box.val === null ? '—' : box.val}
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-3 rounded-xl border border-[#DBEAFE] bg-[#EFF6FF] px-3 py-2 text-xs font-medium text-[#1E3A8A]">
-            {step.note}
-          </div>
-        </div>
-      </section>
-
-      {/* Two Primary Experiences */}
-      <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => onNavigate('question')}
-          className="group rounded-2xl border border-[#E5DFD5] bg-white p-6 text-left shadow-xs transition-all hover:border-[#2563EB] hover:shadow-md"
-        >
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#2563EB]">
-            <Compass className="h-5 w-5" />
-          </div>
-          <h2 className="mt-4 text-xl font-bold text-[#1C1917]">A. Understand a Question</h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-[#57534E]">
-            Paste any LeetCode or textbook prompt. Decode every sentence, learn terms like <em>Node</em> and <em>Pointer</em> visually, walk through animated examples, and build your solution step by step.
-          </p>
-          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#2563EB] group-hover:translate-x-1 transition-transform">
-            Open Question &amp; LeetCode Studio <ArrowRight className="h-3.5 w-3.5" />
+        ) : (
+          <span className="text-[var(--ink-secondary)]">
+            Have a quick question? Start a fresh conversation with Mayura anytime.
           </span>
-        </button>
+        )}
 
         <button
           type="button"
-          onClick={() => onNavigate('code')}
-          className="group rounded-2xl border border-[#E5DFD5] bg-white p-6 text-left shadow-xs transition-all hover:border-[#D97706] hover:shadow-md"
+          onClick={onNewChat}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#0F766E]/35 bg-[#F0FDFA] dark:bg-[#042F2E]/50 px-3.5 py-1.5 font-bold text-[#0F766E] dark:text-[#5EEAD4] hover:bg-[#CCFBF1]"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FFFBEB] text-[#D97706]">
-            <Code2 className="h-5 w-5" />
-          </div>
-          <h2 className="mt-4 text-xl font-bold text-[#1C1917]">B. Understand My Code</h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-[#57534E]">
-            Paste code, upload files, or inspect large multi-file projects. Watch Stack &amp; Heap memory, conditionals, loops, recursion trees, and errors explained from absolute zero.
-          </p>
-          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#D97706] group-hover:translate-x-1 transition-transform">
-            Open Execution &amp; Codebase Studio <ArrowRight className="h-3.5 w-3.5" />
-          </span>
+          <SectionLogo section="chat" variant="glyph" size={15} />
+          New Chat with Mayura
         </button>
       </section>
 
-      {/* Popular Concepts & Playgrounds Strip */}
-      <section className="rounded-2xl border border-[#E5DFD5] bg-white p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="flex items-center gap-2 text-base font-bold text-[#1C1917]">
-              <Layers className="h-4 w-4 text-[#9333EA]" />
-              Explore Interactive Concept Playgrounds
-            </h3>
-            <p className="text-xs text-[#57534E]">Hands-on sandboxes for every foundational data structure and algorithm</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('playgrounds')}
-            className="text-xs font-bold text-[#2563EB] hover:underline"
-          >
-            Open All 10 Playgrounds →
-          </button>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-5">
-          {[
-            'Variables',
-            'Loops',
-            'Arrays',
-            'Linked List',
-            'Stack & Queue',
-            'Binary Tree',
-            'Recursion',
-            'Sorting',
-            'Binary Search',
-            'Memory Map',
-          ].map((label) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => onNavigate('playgrounds')}
-              className="rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] px-3 py-2.5 text-left text-xs font-semibold text-[#1C1917] hover:border-[#9333EA] hover:bg-[#FAF5FF]"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Bottom Grid: Recent Sessions & Learning Progress */}
-      <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
-        <div className="rounded-2xl border border-[#E5DFD5] bg-white p-5">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-[#1C1917]">
-            <History className="h-4 w-4 text-[#2563EB]" />
-            Recent Learning Sessions
-          </h3>
-          <div className="mt-3 space-y-2">
-            {sessions.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  onLoadCodeSample(s.content);
-                  onNavigate('code');
-                }}
-                className="flex w-full items-center justify-between rounded-xl border border-[#E5DFD5] bg-[#FAF8F5] px-3 py-2 text-left text-xs hover:bg-[#EFF6FF]"
-              >
-                <span className="font-semibold text-[#1C1917]">{s.title}</span>
-                <span className="rounded bg-white px-2 py-0.5 text-[10px] uppercase text-[#57534E]">
-                  {s.mode}
-                </span>
-              </button>
-            ))}
-            {sessions.length === 0 && (
-              <p className="text-xs text-[#78716C]">
-                Run or save any trace in Understand My Code to resume it anytime from here.
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-[#E5DFD5] bg-white p-5 flex flex-col justify-between">
-          <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-[#1C1917]">
-              <Flame className="h-4 w-4 text-[#D97706]" />
-              Your Learning Momentum
-            </h3>
-            <p className="mt-1 text-xs text-[#57534E]">
-              {progress
-                ? `${progress.xp} XP earned • ${progress.streakDays} day streak • ${progress.tracesRun} visual traces completed`
-                : 'Track XP, complete challenges, and unlock visual coding badges.'}
+      {/* Daily Challenge Strip */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D97706]/25 bg-[var(--bg-surface)] px-4 py-3.5 sm:px-5 text-xs">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <SectionLogo section="challenges" size={22} className="mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <div className="font-bold uppercase tracking-wider text-[10px] text-[#B45309] dark:text-[#FBBF24]">
+              Today&rsquo;s Daily Challenge
+            </div>
+            <p className="mt-0.5 text-xs font-medium text-[var(--ink-primary)]">
+              {dailyChallenge.text}
             </p>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => onNavigate('tools')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C1917] px-4 py-2 text-xs font-semibold text-white"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              Challenges, Glossary &amp; Notes
-            </button>
-          </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setDailyChallenge(getDailyChallenge())}
+          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[#D97706]"
+        >
+          <RefreshCw className="h-3 w-3" /> New Challenge
+        </button>
       </section>
     </div>
   );
