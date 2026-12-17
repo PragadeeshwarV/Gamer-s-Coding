@@ -15,9 +15,9 @@
     "typeRoots": ["./node_modules/@types"],
     "types": [],
     "paths": {
-      "@shared/*": ["../shared/*"],
-      "@engine/*": ["../animation-engine/*"]
+      "@shared/*": ["./shared/*", "../shared/*"],
+      "@engine/*": ["./animation-engine/*", "../animation-engine/*"]
     }
   },
-  "include": ["src", "../shared", "../animation-engine"]
+  "include": ["src", "shared", "animation-engine"]
 }

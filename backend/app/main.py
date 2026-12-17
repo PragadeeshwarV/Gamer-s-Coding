@@ -25,6 +25,7 @@ from .core.database import (
     LearningSessionModel,
     NoteModel,
     UserProgressModel,
+    check_db_health,
     get_db,
     init_db,
 )
@@ -81,12 +82,17 @@ async def tutor_service_exception_handler(_request: Request, exc: TutorServiceEr
         },
     )
 
-origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+origins = [o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()]
+for extra_origin in settings.frontend_url.split(","):
+    cleaned_origin = extra_origin.strip().rstrip("/")
+    if cleaned_origin and cleaned_origin not in origins:
+        origins.append(cleaned_origin)
+_allow_wildcard_only = origins == ["*"] and not settings.cors_origin_regex
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins or ["*"],
     allow_origin_regex=settings.cors_origin_regex or None,
-    allow_credentials=True,
+    allow_credentials=not _allow_wildcard_only,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -263,6 +269,7 @@ def health_check():
         "service": settings.app_name,
         "environment": settings.environment,
         "offlineReady": True,
+        "database": check_db_health(),
         "tutor": status,
     }
 

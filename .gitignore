@@ -2,29 +2,48 @@
 .env
 .env.*
 !.env.example
-backend/.env
-frontend/.env
-frontend/.env.*
+**/.env
+**/.env.*
+!**/.env.example
 
 # Python
 __pycache__/
+**/__pycache__/
 *.py[cod]
+*$py.class
 *.pyo
 .pytest_cache/
+**/.pytest_cache/
 .venv/
 venv/
+env/
 *.egg-info/
+.coverage
+htmlcov/
 
-# Node / Frontend / Mobile
+# Node / Frontend / Mobile / Desktop
 node_modules/
+**/node_modules/
+dist/
+build/
 frontend/dist/
 frontend/.vite/
+**/.vite/
+*.tsbuildinfo
 mobile/.expo/
 mobile/dist/
 
-# Local databases & generated archives
+# Local databases, caches & temporary files
 database/*.db
 database/*.sqlite*
+*.db
+*.sqlite*
+*.db-wal
+*.db-shm
+*.log
+*.tmp
+*.temp
+*.bak
 *.zip
 
 # Desktop / Android Build Intermediates

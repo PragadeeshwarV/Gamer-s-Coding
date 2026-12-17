@@ -31,10 +31,16 @@ function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
+function getConfiguredWebApiBase(): string {
+  const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+  return envUrl ? envUrl.replace(/\/+$/, '') : '';
+}
+
 function resolveWebDownloadUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
   if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
-    return path;
+    const envBase = getConfiguredWebApiBase();
+    return envBase ? `${envBase}${path}` : path;
   }
   return `${getApiBase()}${path}`;
 }
@@ -68,8 +74,9 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
     setLoadingBuilds(true);
     const isHttpOrigin =
       typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol);
+    const downloadsEndpoint = `${getConfiguredWebApiBase()}/api/downloads`;
     const fetchDownloads = isHttpOrigin
-      ? fetch('/api/downloads').then(async (res) => {
+      ? fetch(downloadsEndpoint).then(async (res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           return (await res.json()) as { downloads?: Record<string, DownloadArtifactInfo> };
         })

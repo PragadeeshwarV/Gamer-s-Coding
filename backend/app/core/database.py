@@ -1,22 +1,36 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, create_engine, inspect, text
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
-from .config import DEFAULT_DB_PATH, settings
+from .config import DEFAULT_DB_PATH, _normalize_db_url, settings
 
-if settings.database_url.startswith("sqlite:///"):
-    _db_file_part = settings.database_url.replace("sqlite:///", "", 1)
+_active_db_url = _normalize_db_url(settings.database_url)
+
+if _active_db_url.startswith("sqlite:///"):
+    _db_file_part = _active_db_url.replace("sqlite:///", "", 1).split("?", 1)[0]
     if _db_file_part and _db_file_part != ":memory:":
         from pathlib import Path as _Path
         _Path(_db_file_part).parent.mkdir(parents=True, exist_ok=True)
-    DEFAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connect_args = {"check_same_thread": False, "timeout": 15.0}
 else:
     connect_args = {}
 
-engine = create_engine(settings.database_url, connect_args=connect_args, future=True)
+engine = create_engine(_active_db_url, connect_args=connect_args, pool_pre_ping=True, future=True)
+
+if _active_db_url.startswith("sqlite:///"):
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_pragmas(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=15000")
+        finally:
+            cursor.close()
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 Base = declarative_base()
 
@@ -172,6 +186,16 @@ def init_db() -> None:
             db.commit()
     finally:
         db.close()
+
+
+def check_db_health() -> dict:
+    backend_kind = "sqlite" if _active_db_url.startswith("sqlite") else "postgresql"
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"connected": True, "engine": backend_kind}
+    except Exception:
+        return {"connected": False, "engine": backend_kind}
 
 
 def get_db():
