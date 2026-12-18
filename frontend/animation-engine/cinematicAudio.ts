@@ -3,11 +3,11 @@
  * - Strictly complies with Chrome/Safari autoplay policies: NEVER creates or resumes
  *   an AudioContext during page load or automatic intro timers.
  * - Initializes and resumes AudioContext + decodes the 2.000s real peacock WAV
- *   only inside genuine user interaction handlers.
- * - Plays the trimmed 2.000s real peacock recording (/audio/mayura-peacock-signature.wav)
- *   once for Mayura's intro (or immediately on first interaction if autoplay was blocked)
- *   and once when Mayura exits.
- * - Prevents duplicate or overlapping playback and fades audio smoothly on exit/skip.
+ *   only inside genuine user interaction handlers (pointerdown, touchstart, touchend, click, keydown).
+ * - Invokes audio.play() synchronously inside the user interaction handler for any queued
+ *   intro sound, without delaying behind timers or async chains.
+ * - Marks the intro sound as played ONLY after playback actually starts.
+ * - Prevents duplicate or overlapping playback and preserves exit audio behavior.
  */
 
 export type CinematicSoundProfile =
@@ -54,6 +54,7 @@ class CinematicAudioEngine {
   private fadeTimer: number | null = null;
   private trimTimer: number | null = null;
   private isPlayingPeacock = false;
+  private playAttemptInFlight = false;
   private introPeacockPlayed = false;
   private closingPeacockPlayed = false;
   private introSkipped = false;
@@ -83,10 +84,6 @@ class CinematicAudioEngine {
     }
   }
 
-  /**
-   * Returns an already-unlocked running AudioContext without ever creating or resuming
-   * one before a genuine user gesture (preventing Chrome autoplay console errors).
-   */
   private getRunningContext(): AudioContext | null {
     if (typeof window === 'undefined' || this.isMuted() || !this.userUnlocked || !this.ctx) {
       return null;
@@ -143,7 +140,6 @@ class CinematicAudioEngine {
     this.decodedBufferPromise = this.preloadRawAudio()
       .then((raw) => {
         if (!raw) throw new Error('Audio bytes unavailable');
-        // Slice a fresh copy so decodeAudioData never detaches cached ArrayBuffer
         return ctx.decodeAudioData(raw.slice(0));
       })
       .then((buf) => {
@@ -206,6 +202,7 @@ class CinematicAudioEngine {
       this.activeElement = null;
     }
     this.isPlayingPeacock = false;
+    this.playAttemptInFlight = false;
   }
 
   public fadeOutAll(durationMs = 550): void {
@@ -264,7 +261,7 @@ class CinematicAudioEngine {
     volume: number,
     playbackRate: number
   ): boolean {
-    if (ctx.state !== 'running' || this.isPlayingPeacock || this.isMuted()) {
+    if (ctx.state !== 'running' || this.isPlayingPeacock || this.playAttemptInFlight || this.isMuted()) {
       return false;
     }
     try {
@@ -307,22 +304,24 @@ class CinematicAudioEngine {
     }
   }
 
+  /**
+   * Synchronously calls audio.play() directly inside the caller's execution frame.
+   * Does NOT mark intro/closing as played until play() actually resolves.
+   */
   private playViaHtmlAudio(
     mode: 'opening' | 'closing',
     volume: number,
-    playbackRate: number,
-    fromUserGesture = false
+    playbackRate: number
   ): void {
     const audio = this.getOrCreateAudioElement();
-    if (!audio || this.isPlayingPeacock || this.isMuted()) {
+    if (!audio || this.isPlayingPeacock || this.playAttemptInFlight || this.isMuted()) {
       return;
     }
+    if (mode === 'opening' && (this.introPeacockPlayed || this.introSkipped)) return;
+    if (mode === 'closing' && this.closingPeacockPlayed) return;
 
-    if (mode === 'opening') this.introPeacockPlayed = true;
-    else this.closingPeacockPlayed = true;
-    this.isPlayingPeacock = true;
+    this.playAttemptInFlight = true;
     this.activeElement = audio;
-    this.pendingPeacockCue = null;
 
     try {
       audio.muted = false;
@@ -334,61 +333,67 @@ class CinematicAudioEngine {
         // ignore if media not yet seekable
       }
 
-      const cleanupAudio = () => {
+      const handleEndedOrError = () => {
         if (this.activeElement === audio) {
           this.activeElement = null;
           this.isPlayingPeacock = false;
+          this.playAttemptInFlight = false;
         }
       };
-      audio.addEventListener('ended', cleanupAudio, { once: true });
-      audio.addEventListener('error', cleanupAudio, { once: true });
+      audio.addEventListener('ended', handleEndedOrError, { once: true });
+      audio.addEventListener('error', handleEndedOrError, { once: true });
 
       const playPromise = audio.play();
       if (playPromise && typeof playPromise.then === 'function') {
-        playPromise.catch((err) => {
-          cleanupAudio();
-          const name = (err as { name?: string } | null)?.name || '';
-          const msg = String((err as { message?: string } | null)?.message || '');
-          const blocked =
-            name === 'NotAllowedError' ||
-            /autoplay|gesture|not allowed|interact/i.test(msg);
-
-          if (blocked) {
+        playPromise.then(
+          () => {
+            this.playAttemptInFlight = false;
+            this.isPlayingPeacock = true;
+            this.pendingPeacockCue = null;
             if (mode === 'opening') {
-              this.introPeacockPlayed = false;
-              if (!this.introSkipped) {
-                this.pendingPeacockCue = { mode, volume, playbackRate };
-                this.prepareAutoplayUnlock();
-              }
+              this.introPeacockPlayed = true;
             } else {
-              this.closingPeacockPlayed = false;
+              this.closingPeacockPlayed = true;
+            }
+            if (this.userUnlocked && !this.pendingPeacockCue) {
+              this.clearUnlockListener();
+            }
+          },
+          () => {
+            // Playback was rejected (e.g. autoplay policy or non-activating touchstart):
+            // Leave introPeacockPlayed/closingPeacockPlayed false and queue for next interaction.
+            handleEndedOrError();
+            if (mode === 'opening' && !this.introSkipped && !this.introPeacockPlayed) {
+              this.pendingPeacockCue = { mode, volume, playbackRate };
+              this.prepareAutoplayUnlock();
+            } else if (mode === 'closing' && !this.closingPeacockPlayed) {
               this.pendingPeacockCue = { mode, volume, playbackRate };
               this.prepareAutoplayUnlock();
             }
-          } else if (fromUserGesture) {
-            if (mode === 'opening') this.introPeacockPlayed = false;
-            else this.closingPeacockPlayed = false;
           }
-        });
+        );
+      } else {
+        // Synchronous legacy Audio fallback
+        this.playAttemptInFlight = false;
+        this.isPlayingPeacock = true;
+        this.pendingPeacockCue = null;
+        if (mode === 'opening') this.introPeacockPlayed = true;
+        else this.closingPeacockPlayed = true;
       }
     } catch {
       this.activeElement = null;
       this.isPlayingPeacock = false;
-      if (mode === 'opening' && !this.introSkipped) {
-        this.introPeacockPlayed = false;
+      this.playAttemptInFlight = false;
+      if (mode === 'opening' && !this.introSkipped && !this.introPeacockPlayed) {
         this.pendingPeacockCue = { mode, volume, playbackRate };
         this.prepareAutoplayUnlock();
-      } else if (mode === 'closing') {
-        this.closingPeacockPlayed = false;
+      } else if (mode === 'closing' && !this.closingPeacockPlayed) {
+        this.pendingPeacockCue = { mode, volume, playbackRate };
+        this.prepareAutoplayUnlock();
       }
     }
   }
 
-  /**
-   * Plays Mayura's real 2.0s natural peacock recording once per intro or exit sequence.
-   * Never creates or resumes AudioContext outside user interaction; uses decoded AudioBuffer
-   * when AudioContext is already running, otherwise HTMLAudioElement with autoplay recovery.
-   */
   private playRealPeacockCallOnce(
     mode: 'opening' | 'closing',
     volume: number,
@@ -398,35 +403,37 @@ class CinematicAudioEngine {
     if (this.isMuted() || typeof window === 'undefined') return;
     if (mode === 'opening' && (this.introPeacockPlayed || this.introSkipped)) return;
     if (mode === 'closing' && this.closingPeacockPlayed) return;
-    if (this.isPlayingPeacock) return;
+    if (this.isPlayingPeacock || this.playAttemptInFlight) return;
 
+    // 1. When triggered directly inside a user gesture for a queued cue, invoke audio.play()
+    //    or running AudioBufferSource synchronously right inside this interaction frame.
     const ctx = this.getRunningContext();
-    if (ctx && this.decodedBuffer) {
-      if (this.playViaBufferSource(ctx, this.decodedBuffer, mode, volume, playbackRate)) {
-        return;
-      }
+    if (ctx && this.decodedBuffer && this.playViaBufferSource(ctx, this.decodedBuffer, mode, volume, playbackRate)) {
+      return;
     }
 
-    // If AudioContext is unlocked & running after a user gesture, wait cleanly for buffer decode
-    // when invoked from a timer (such as closing farewell_bow or delayed intro cue).
-    if (ctx && !this.decodedBuffer && !fromUserGesture && this.userUnlocked) {
-      if (mode === 'opening') this.introPeacockPlayed = true;
-      else this.closingPeacockPlayed = true;
-      void this.decodeSignatureBuffer(ctx).then((buf) => {
-        if (this.isMuted() || this.isPlayingPeacock) return;
-        if (mode === 'opening' && this.introSkipped) return;
-        if (mode === 'opening') this.introPeacockPlayed = false;
-        else this.closingPeacockPlayed = false;
+    if (fromUserGesture) {
+      this.playViaHtmlAudio(mode, volume, playbackRate);
+      return;
+    }
 
+    // 2. When invoked from a post-unlock timer (e.g. Exit farewell_bow 750ms after Exit click
+    //    or delayed intro cue after user already tapped early), decode buffer if unlocked,
+    //    falling back to HTMLAudioElement cleanly.
+    if (ctx && !this.decodedBuffer && this.userUnlocked) {
+      void this.decodeSignatureBuffer(ctx).then((buf) => {
+        if (this.isMuted() || this.isPlayingPeacock || this.playAttemptInFlight) return;
+        if (mode === 'opening' && (this.introPeacockPlayed || this.introSkipped)) return;
+        if (mode === 'closing' && this.closingPeacockPlayed) return;
         if (buf && ctx.state === 'running' && this.playViaBufferSource(ctx, buf, mode, volume, playbackRate)) {
           return;
         }
-        this.playViaHtmlAudio(mode, volume, playbackRate, false);
+        this.playViaHtmlAudio(mode, volume, playbackRate);
       });
       return;
     }
 
-    this.playViaHtmlAudio(mode, volume, playbackRate, fromUserGesture);
+    this.playViaHtmlAudio(mode, volume, playbackRate);
   }
 
   public beginOpeningSequence(): void {
@@ -435,7 +442,9 @@ class CinematicAudioEngine {
 
   public beginClosingSequence(): void {
     this.closingPeacockPlayed = false;
-    this.pendingPeacockCue = null;
+    if (this.pendingPeacockCue?.mode === 'closing') {
+      this.pendingPeacockCue = null;
+    }
   }
 
   public cancelPendingIntro(): void {
@@ -482,8 +491,8 @@ class CinematicAudioEngine {
 
   /**
    * Must ONLY be called inside a genuine user interaction handler (pointerdown, touchstart,
-   * keydown, click). Creates & resumes AudioContext, decodes the WAV AudioBuffer, and
-   * immediately plays any pending blocked Mayura peacock call.
+   * touchend, click, keydown). Initializes & resumes AudioContext, decodes the WAV,
+   * and synchronously calls audio.play() if a peacock call is pending.
    */
   public unlockOnUserGesture(onUnlocked?: () => void): void {
     if (this.isMuted() || typeof window === 'undefined') return;
@@ -505,25 +514,31 @@ class CinematicAudioEngine {
       onUnlocked?.();
     }
 
+    // Play any blocked/queued cue synchronously inside this user gesture handler!
     if (this.pendingPeacockCue) {
       const queued = this.pendingPeacockCue;
-      this.pendingPeacockCue = null;
-      if (queued.mode === 'opening' && this.introSkipped) {
+      if (queued.mode === 'opening' && (this.introSkipped || this.introPeacockPlayed)) {
+        this.pendingPeacockCue = null;
         return;
       }
+      if (queued.mode === 'closing' && this.closingPeacockPlayed) {
+        this.pendingPeacockCue = null;
+        return;
+      }
+      // Invoke play synchronously right inside the gesture; do NOT clear pendingPeacockCue until resolved
       this.playRealPeacockCallOnce(queued.mode, queued.volume, queued.playbackRate, true);
       return;
     }
 
-    // Warm the shared HTMLAudioElement silently inside this gesture as fallback for mobile browsers
+    // Warm the preloaded HTMLAudioElement silently inside an early gesture so mobile timers work later
     const audio = this.getOrCreateAudioElement();
-    if (audio && !this.isPlayingPeacock && audio.paused) {
+    if (audio && !this.isPlayingPeacock && !this.playAttemptInFlight && audio.paused) {
       try {
         audio.muted = true;
         const p = audio.play();
         if (p && typeof p.then === 'function') {
           p.then(() => {
-            if (!this.isPlayingPeacock) {
+            if (!this.isPlayingPeacock && !this.playAttemptInFlight) {
               audio.pause();
               try {
                 audio.currentTime = 0;
@@ -547,8 +562,9 @@ class CinematicAudioEngine {
     if (typeof window === 'undefined' || this.isMuted()) {
       return () => {};
     }
-    // Prefetch WAV bytes safely without touching AudioContext on page load
+    // Prefetch WAV bytes & create Audio element (without calling play/AudioContext) during load
     void this.preloadRawAudio();
+    this.getOrCreateAudioElement();
 
     if (typeof window.addEventListener !== 'function') {
       return () => {};
@@ -565,7 +581,9 @@ class CinematicAudioEngine {
         return;
       }
       this.unlockOnUserGesture(onUnlocked);
-      if (!this.pendingPeacockCue) {
+      // Only remove listeners once no pending cue remains AND playback is active/settled.
+      // Crucial on mobile where touchstart may precede the activating touchend/click event!
+      if (!this.pendingPeacockCue && !this.playAttemptInFlight) {
         cleanup();
       }
     };
@@ -573,6 +591,7 @@ class CinematicAudioEngine {
     const cleanup = () => {
       window.removeEventListener('pointerdown', unlock, true);
       window.removeEventListener('touchstart', unlock, true);
+      window.removeEventListener('touchend', unlock, true);
       window.removeEventListener('keydown', unlock, true);
       window.removeEventListener('click', unlock, true);
       if (this.unlockCleanup === cleanup) this.unlockCleanup = null;
@@ -580,6 +599,7 @@ class CinematicAudioEngine {
 
     window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
     window.addEventListener('touchstart', unlock, { passive: true, capture: true });
+    window.addEventListener('touchend', unlock, { passive: true, capture: true });
     window.addEventListener('keydown', unlock, { passive: true, capture: true });
     window.addEventListener('click', unlock, { passive: true, capture: true });
     this.unlockCleanup = cleanup;

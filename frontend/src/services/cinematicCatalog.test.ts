@@ -126,6 +126,7 @@ describe('Dynamic Cinematic Welcome & Exit Rotation System', () => {
       expect(firstTapHandlers.length).toBeGreaterThan(0);
       firstTapHandlers.forEach((fn) => fn());
       await Promise.resolve();
+      await Promise.resolve();
       expect(playAttempts).toBe(2);
       expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(true);
 
@@ -138,6 +139,8 @@ describe('Dynamic Cinematic Welcome & Exit Rotation System', () => {
       playAttempts = 0;
       cinematicAudio.beginClosingSequence();
       cinematicAudio.triggerStageCue('serene_farewell', 'farewell_bow', 'closing');
+      await Promise.resolve();
+      await Promise.resolve();
       expect(playAttempts).toBe(1);
       expect(cinematicAudio.hasPlayedClosingPeacock()).toBe(true);
 
