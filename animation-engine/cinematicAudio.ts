@@ -529,32 +529,6 @@ class CinematicAudioEngine {
       this.playRealPeacockCallOnce(queued.mode, queued.volume, queued.playbackRate, true);
       return;
     }
-
-    // Warm the preloaded HTMLAudioElement silently inside an early gesture so mobile timers work later
-    const audio = this.getOrCreateAudioElement();
-    if (audio && !this.isPlayingPeacock && !this.playAttemptInFlight && audio.paused) {
-      try {
-        audio.muted = true;
-        const p = audio.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            if (!this.isPlayingPeacock && !this.playAttemptInFlight) {
-              audio.pause();
-              try {
-                audio.currentTime = 0;
-              } catch {
-                // ignore
-              }
-              audio.muted = false;
-            }
-          }).catch(() => {
-            audio.muted = false;
-          });
-        }
-      } catch {
-        audio.muted = false;
-      }
-    }
   }
 
   public prepareAutoplayUnlock(onUnlocked?: () => void): () => void {
@@ -562,9 +536,16 @@ class CinematicAudioEngine {
     if (typeof window === 'undefined' || this.isMuted()) {
       return () => {};
     }
-    // Prefetch WAV bytes & create Audio element (without calling play/AudioContext) during load
+    // Prefetch WAV bytes & pre-buffer Audio element (without calling play/AudioContext) during load
     void this.preloadRawAudio();
-    this.getOrCreateAudioElement();
+    const el = this.getOrCreateAudioElement();
+    if (el && typeof el.load === 'function') {
+      try {
+        el.load();
+      } catch {
+        // ignore
+      }
+    }
 
     if (typeof window.addEventListener !== 'function') {
       return () => {};

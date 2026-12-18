@@ -128,10 +128,12 @@ def extract_text_from_image(raw_bytes: bytes, filename: str) -> Dict[str, Any]:
 def extract_text_from_pdf(raw_bytes: bytes, filename: str) -> Dict[str, Any]:
     text_parts = []
     page_count = 0
+    engine_used = "pypdf"
 
     try:
         import pymupdf
 
+        engine_used = "pymupdf"
         with pymupdf.open(stream=raw_bytes, filetype="pdf") as doc:
             page_count = len(doc)
             for page in doc:
@@ -139,6 +141,7 @@ def extract_text_from_pdf(raw_bytes: bytes, filename: str) -> Dict[str, Any]:
                 if txt:
                     text_parts.append(txt)
     except Exception:
+        engine_used = "pypdf"
         try:
             from pypdf import PdfReader
 
@@ -159,7 +162,7 @@ def extract_text_from_pdf(raw_bytes: bytes, filename: str) -> Dict[str, Any]:
         "filename": filename,
         "sourceType": "pdf",
         "pageCount": page_count,
-        "engine": "pymupdf",
+        "engine": engine_used,
         "extractedText": extracted,
         "warning": warning,
     }

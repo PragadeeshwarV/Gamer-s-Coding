@@ -72,4 +72,48 @@ describe('apiClient.executeTrace JSON & error handling', () => {
       'Rate limit exceeded. Please pause a moment.'
     );
   });
+
+  it('recovers from stale localStorage custom API URL Failed to fetch on web origin', async () => {
+    const origWindow = (globalThis as { window?: unknown }).window;
+    const storage = new Map<string, string>([
+      ['gamers_coding_api_url', 'http://127.0.0.1:59999'],
+    ]);
+    (globalThis as { window?: unknown }).window = {
+      location: { protocol: 'http:' },
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => void storage.set(k, v),
+        removeItem: (k: string) => void storage.delete(k),
+      },
+    };
+    const payload = {
+      success: true,
+      language: 'python',
+      totalSteps: 1,
+      events: [],
+      callGraph: { nodes: [], edges: [] },
+      complexityEstimate: { time: 'O(1)', space: 'O(1)', rationale: 'ok' },
+      detectedConcepts: [],
+      executionTimeMs: 1,
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const target = String(input);
+      if (target.startsWith('http://127.0.0.1:59999')) {
+        throw new TypeError('Failed to fetch');
+      }
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    try {
+      const res = await apiClient.executeTrace('x = 1', 'python');
+      expect(res.success).toBe(true);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(storage.has('gamers_coding_api_url')).toBe(false);
+    } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
+  });
 });

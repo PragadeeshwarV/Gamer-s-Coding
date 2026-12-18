@@ -90,11 +90,19 @@ async def unhandled_exception_handler(_request: Request, _exc: Exception):
         content={"detail": "Internal server error."},
     )
 
+import os as _os
+
 origins = [o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()]
 for extra_origin in settings.frontend_url.split(","):
     cleaned_origin = extra_origin.strip().rstrip("/")
     if cleaned_origin and cleaned_origin not in origins:
         origins.append(cleaned_origin)
+for vercel_env_var in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+    vercel_host = _os.getenv(vercel_env_var, "").strip().rstrip("/")
+    if vercel_host:
+        vercel_origin = vercel_host if vercel_host.startswith("http") else f"https://{vercel_host}"
+        if vercel_origin not in origins:
+            origins.append(vercel_origin)
 _allow_wildcard_only = origins == ["*"] and not settings.cors_origin_regex
 app.add_middleware(
     CORSMiddleware,

@@ -11,14 +11,21 @@ import type {
 const API_OVERRIDE_KEY = 'gamers_coding_api_url';
 
 export function getApiBase(): string {
+  const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+  const cleanEnv = envUrl ? envUrl.replace(/\/+$/, '') : '';
   if (typeof window !== 'undefined') {
-    const saved = window.localStorage.getItem(API_OVERRIDE_KEY)?.trim();
-    if (saved) return saved.replace(/\/+$/, '');
+    const saved = window.localStorage?.getItem(API_OVERRIDE_KEY)?.trim();
+    if (saved && /^https?:\/\//i.test(saved)) {
+      const isHttpsPage = window.location?.protocol === 'https:';
+      // Avoid Mixed Content ("Failed to fetch") when a stale http:// URL was saved before HTTPS deploy
+      if (!isHttpsPage || /^https:\/\//i.test(saved)) {
+        return saved.replace(/\/+$/, '');
+      }
+    }
     const injected = (window as unknown as { __GAMERS_CODING_API_URL__?: string }).__GAMERS_CODING_API_URL__;
     if (injected?.trim()) return injected.trim().replace(/\/+$/, '');
   }
-  const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
-  return envUrl ? envUrl.replace(/\/+$/, '') : '';
+  return cleanEnv;
 }
 
 export function setCustomApiBase(url: string): void {
@@ -70,21 +77,40 @@ async function parseJsonErrorMessage(res: Response): Promise<string> {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const base = getApiBase();
+  const fetchInit: RequestInit = {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Session-Id': getClientSessionId(),
+      ...(init?.headers || {}),
+    },
+  };
   let res: Response;
   try {
-    res = await fetch(`${base}${url}`, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Session-Id': getClientSessionId(),
-        ...(init?.headers || {}),
-      },
-    });
+    res = await fetch(`${base}${url}`, fetchInit);
   } catch (err) {
-    const detail = err instanceof Error ? err.message : 'Network error';
-    throw new Error(
-      `Could not reach the backend server (${detail}). Make sure the backend API is running or check your server URL.`
-    );
+    // Recover automatically if a stale localStorage custom API URL fails on a web deployment
+    const isWebOrigin =
+      typeof window !== 'undefined' && /^https?:$/i.test(window.location?.protocol || '');
+    const hasSavedOverride =
+      typeof window !== 'undefined' && Boolean(window.localStorage?.getItem(API_OVERRIDE_KEY)?.trim());
+    const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '';
+    if (isWebOrigin && hasSavedOverride && base !== envUrl) {
+      try {
+        res = await fetch(`${envUrl}${url}`, fetchInit);
+        window.localStorage?.removeItem(API_OVERRIDE_KEY);
+      } catch {
+        const detail = err instanceof Error ? err.message : 'Network error';
+        throw new Error(
+          `Could not reach the backend server (${detail}). Make sure the backend API is running or check your server URL.`
+        );
+      }
+    } else {
+      const detail = err instanceof Error ? err.message : 'Network error';
+      throw new Error(
+        `Could not reach the backend server (${detail}). Make sure the backend API is running or check your server URL.`
+      );
+    }
   }
   if (!res.ok) {
     throw new Error(await parseJsonErrorMessage(res));

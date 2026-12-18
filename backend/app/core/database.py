@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import threading
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
-from .config import DEFAULT_DB_PATH, _normalize_db_url, settings
+from .config import DEFAULT_DB_PATH, _is_vercel_runtime, _normalize_db_url, settings
 
 _active_db_url = _normalize_db_url(settings.database_url)
 
@@ -12,7 +13,12 @@ if _active_db_url.startswith("sqlite:///"):
     _db_file_part = _active_db_url.replace("sqlite:///", "", 1).split("?", 1)[0]
     if _db_file_part and _db_file_part != ":memory:":
         from pathlib import Path as _Path
-        _Path(_db_file_part).parent.mkdir(parents=True, exist_ok=True)
+        try:
+            _Path(_db_file_part).parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # Read-only filesystem (e.g. Vercel /var/task): fall back cleanly to /tmp
+            _active_db_url = "sqlite:////tmp/codesight.db"
+            _Path("/tmp").mkdir(parents=True, exist_ok=True)
     connect_args = {"check_same_thread": False, "timeout": 15.0}
 else:
     connect_args = {}
@@ -159,7 +165,12 @@ def _migrate_missing_columns() -> None:
                     conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
 
 
+_db_init_lock = threading.Lock()
+_db_initialized = False
+
+
 def init_db() -> None:
+    global _db_initialized
     Base.metadata.create_all(bind=engine)
     _migrate_missing_columns()
     db = SessionLocal()
@@ -184,21 +195,35 @@ def init_db() -> None:
             )
             db.add(prog)
             db.commit()
+        _db_initialized = True
     finally:
         db.close()
 
 
+def _ensure_db_initialized() -> None:
+    if _db_initialized:
+        return
+    with _db_init_lock:
+        if not _db_initialized:
+            init_db()
+
+
 def check_db_health() -> dict:
     backend_kind = "sqlite" if _active_db_url.startswith("sqlite") else "postgresql"
+    persistent = backend_kind == "postgresql" or (
+        not _is_vercel_runtime() and "/tmp/" not in _active_db_url
+    )
     try:
+        _ensure_db_initialized()
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        return {"connected": True, "engine": backend_kind}
+        return {"connected": True, "engine": backend_kind, "persistent": persistent}
     except Exception:
-        return {"connected": False, "engine": backend_kind}
+        return {"connected": False, "engine": backend_kind, "persistent": persistent}
 
 
 def get_db():
+    _ensure_db_initialized()
     db = SessionLocal()
     try:
         yield db

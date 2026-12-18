@@ -148,6 +148,7 @@ def execute_visual_trace(code: str, language: str = "python") -> Dict[str, Any]:
         "PYTHONIOENCODING": "utf-8",
         "TEMP": os.environ.get("TEMP", ""),
         "TMP": os.environ.get("TMP", ""),
+        "TMPDIR": os.environ.get("TMPDIR", "/tmp" if os.name != "nt" else os.environ.get("TEMP", "")),
     }
 
     payload = json.dumps({"code": code, "language": lang})

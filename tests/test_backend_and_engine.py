@@ -683,6 +683,21 @@ def test_y_tracer_json_and_rate_limit_responses():
         _rate_buckets.clear()
 
 
+def test_z_vercel_asgi_entrypoint_and_config_helpers():
+    import importlib
+    from app.core.config import _is_vercel_runtime, _normalize_db_url
+
+    # Vercel ASGI entrypoint api/index.py exports FastAPI app cleanly
+    sys.path.insert(0, str(ROOT))
+    vercel_entry = importlib.import_module("api.index")
+    assert getattr(vercel_entry, "app", None) is app
+
+    # Postgres URL normalization for Neon / Supabase / Vercel Postgres
+    assert _normalize_db_url("postgres://u:p@host:5432/db").startswith("postgresql+psycopg2://")
+    assert _normalize_db_url("postgresql://u:p@host:5432/db").startswith("postgresql+psycopg2://")
+    assert callable(_is_vercel_runtime)
+
+
 
 
 
