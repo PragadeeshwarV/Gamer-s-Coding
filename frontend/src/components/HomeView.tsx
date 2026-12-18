@@ -1,15 +1,31 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, RefreshCw } from 'lucide-react';
-import { apiClient } from '../services/api';
+import { ArrowRight, Compass, LayoutDashboard, RefreshCw, ShieldCheck, Swords, Terminal, WifiOff } from 'lucide-react';
+import { apiClient, type MayuraCustomizationConfig } from '../services/api';
 import { getDailyChallenge, type RotatedQuote } from '../services/quoteEngine';
 import { SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
 
+export type AppNavView =
+  | 'home'
+  | 'learn'
+  | 'question'
+  | 'code'
+  | 'chat'
+  | 'tools'
+  | 'download'
+  | 'dashboard'
+  | 'playground'
+  | 'roadmaps'
+  | 'interview'
+  | 'battles'
+  | 'offline';
+
 interface Props {
   reducedMotion: boolean;
+  mayuraConfig?: MayuraCustomizationConfig;
   onNavigate: (
-    view: 'home' | 'learn' | 'question' | 'code' | 'chat' | 'tools' | 'download',
+    view: AppNavView,
     topicId?: string
   ) => void;
   onNewChat: () => void;
@@ -17,6 +33,7 @@ interface Props {
 
 export const HomeView: React.FC<Props> = ({
   reducedMotion,
+  mayuraConfig,
   onNavigate,
   onNewChat,
 }) => {
@@ -43,6 +60,7 @@ export const HomeView: React.FC<Props> = ({
           message="What would you like to explore?"
           size="lg"
           reducedMotion={reducedMotion}
+          customization={mayuraConfig}
           className="flex-col sm:flex-row"
         />
 
@@ -169,6 +187,68 @@ export const HomeView: React.FC<Props> = ({
         >
           <RefreshCw className="h-3 w-3" /> New Challenge
         </button>
+      </section>
+
+      {/* Complete Career, Practice & Offline Studios */}
+      <section className="space-y-3">
+        <h2 className="font-display text-sm font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+          Practice, Career &amp; Sync Studios
+        </h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            {
+              id: 'interview' as const,
+              title: 'Adaptive Interview & Prep',
+              desc: 'Multi-round AI panel (Mayura, Lion, Owl, Fox, Elephant) + role-specific Prep Mode.',
+              icon: <ShieldCheck className="h-4 w-4 text-[#0F766E]" />,
+            },
+            {
+              id: 'roadmaps' as const,
+              title: '13 Learning Roadmaps',
+              desc: 'Structured paths for C, C++, Python, Java, JS, Web, DSA, DBMS, SQL, AI, ML, GenAI & Backend.',
+              icon: <Compass className="h-4 w-4 text-[#1E40AF]" />,
+            },
+            {
+              id: 'playground' as const,
+              title: 'Code Playground',
+              desc: 'Run Python, C, C++, Java & JS with custom input, test cases, and saved revisions.',
+              icon: <Terminal className="h-4 w-4 text-[#0F766E]" />,
+            },
+            {
+              id: 'battles' as const,
+              title: 'Coding Battles',
+              desc: 'Timed test-evaluated coding matches via Invite Code or AI Practice mode.',
+              icon: <Swords className="h-4 w-4 text-[#B45309]" />,
+            },
+            {
+              id: 'dashboard' as const,
+              title: 'Dashboard & Themes',
+              desc: 'Track XP, badges, Mayura accessories, 7 studio themes, reviews & synced profile.',
+              icon: <LayoutDashboard className="h-4 w-4 text-[#0F766E]" />,
+            },
+            {
+              id: 'offline' as const,
+              title: 'Offline Learning',
+              desc: 'Download roadmaps and glossary packs for offline study with automatic reconnect sync.',
+              icon: <WifiOff className="h-4 w-4 text-[#475569]" />,
+            },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onNavigate(item.id)}
+              className="flex flex-col justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-left hover:border-[#0F766E] transition-colors"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--ink-primary)]">
+                  {item.icon}
+                  <span>{item.title}</span>
+                </div>
+                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">{item.desc}</p>
+              </div>
+            </button>
+          ))}
+        </div>
       </section>
     </div>
   );

@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import os
+import shutil
 import threading
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, create_engine, event, inspect, text
+from pathlib import Path
+from typing import Optional
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, Text, create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
 from .config import DEFAULT_DB_PATH, _is_vercel_runtime, _normalize_db_url, settings
@@ -46,6 +49,8 @@ class LearningSessionModel(Base):
     __tablename__ = "learning_sessions"
 
     id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=True, index=True)
     title = Column(String(200), nullable=False)
     mode = Column(String(40), nullable=False)  # code | question | codebase | playground
     language = Column(String(32), default="python")
@@ -59,6 +64,8 @@ class BookmarkModel(Base):
     __tablename__ = "bookmarks"
 
     id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=True, index=True)
     title = Column(String(200), nullable=False)
     category = Column(String(64), nullable=False)
     target_id = Column(String(128), nullable=False)
@@ -70,6 +77,8 @@ class NoteModel(Base):
     __tablename__ = "notes"
 
     id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=True, index=True)
     title = Column(String(200), nullable=False)
     body = Column(Text, nullable=False)
     concept_tag = Column(String(64), default="general")
@@ -83,6 +92,7 @@ class UserProgressModel(Base):
     __tablename__ = "user_progress"
 
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, unique=True, index=True)
     xp = Column(Integer, default=0)
     streak_days = Column(Integer, default=1)
     completed_concepts_json = Column(Text, default="[]")
@@ -103,10 +113,14 @@ class ConversationModel(Base):
     __tablename__ = "conversations"
 
     id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
     session_id = Column(String(128), nullable=False, index=True)
     title = Column(String(200), nullable=False, default="New Chat")
+    category = Column(String(64), default="general")
     context_type = Column(String(40), default="general")
     context_json = Column(Text, default="{}")
+    notes = Column(Text, default="")
+    is_pinned = Column(Boolean, default=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
@@ -135,25 +149,388 @@ class ChallengeSessionModel(Base):
     __tablename__ = "challenge_sessions"
 
     session_id = Column(String(128), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
     state_json = Column(Text, default="{}")
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+# ----------------- Multi-User Accounts, Sync, Playgrounds, Roadmaps, Interviews, Battles, Feedback -----------------
+
+
+class UserModel(Base):
+    __tablename__ = "users"
+
+    id = Column(String(64), primary_key=True, index=True)
+    email = Column(String(254), unique=True, nullable=False, index=True)
+    password_hash = Column(String(256), nullable=True)
+    full_name = Column(String(120), nullable=False, default="Coder")
+    avatar_url = Column(Text, default="")
+    email_verified = Column(Boolean, default=False)
+    verification_token_hash = Column(String(128), nullable=True, index=True)
+    verification_expires_at = Column(DateTime, nullable=True)
+    reset_token_hash = Column(String(128), nullable=True, index=True)
+    reset_expires_at = Column(DateTime, nullable=True)
+    github_id = Column(String(64), nullable=True, unique=True, index=True)
+    github_username = Column(String(120), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class AuthSessionModel(Base):
+    __tablename__ = "auth_sessions"
+
+    token_hash = Column(String(128), primary_key=True)
+    user_id = Column(String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    platform = Column(String(32), default="web")  # web | desktop | android
+    device_label = Column(String(160), default="")
+    expires_at = Column(DateTime, nullable=False, index=True)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class UserProfileModel(Base):
+    __tablename__ = "user_profiles"
+
+    user_id = Column(String(64), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    bio = Column(Text, default="")
+    education = Column(String(240), default="")
+    skills_json = Column(Text, default="[]")
+    experience_level = Column(String(40), default="beginner")
+    experience_summary = Column(Text, default="")
+    career_interests_json = Column(Text, default="[]")
+    preferred_languages_json = Column(Text, default='["python"]')
+    theme_id = Column(String(32), default="light")
+    mayura_config_json = Column(
+        Text,
+        default='{"accessory":"none","effect":"none","background":"default","unlocked":["none"]}',
+    )
+    notification_prefs_json = Column(
+        Text,
+        default='{"reminders":true,"achievements":true,"interviews":true,"battles":true,"browserPush":false}',
+    )
+    privacy_settings_json = Column(
+        Text,
+        default='{"micTranscriptConsent":false,"publicLeaderboard":true,"saveHistory":true}',
+    )
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class CodeProgramModel(Base):
+    __tablename__ = "code_programs"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    language = Column(String(32), nullable=False, default="python")
+    code = Column(Text, nullable=False)
+    custom_input = Column(Text, default="")
+    test_cases_json = Column(Text, default="[]")
+    last_output = Column(Text, default="")
+    last_error = Column(Text, default="")
+    is_project = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class CodeRevisionModel(Base):
+    __tablename__ = "code_revisions"
+
+    id = Column(String(64), primary_key=True, index=True)
+    program_id = Column(String(64), ForeignKey("code_programs.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    title = Column(String(200), default="Playground Run")
+    language = Column(String(32), nullable=False)
+    code = Column(Text, nullable=False)
+    custom_input = Column(Text, default="")
+    output_text = Column(Text, default="")
+    error_text = Column(Text, default="")
+    test_results_json = Column(Text, default="[]")
+    passed_count = Column(Integer, default=0)
+    total_count = Column(Integer, default=0)
+    execution_time_ms = Column(Float, default=0.0)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class RoadmapProgressModel(Base):
+    __tablename__ = "roadmap_progress"
+    __table_args__ = (Index("ix_roadmap_owner", "user_id", "session_id", "roadmap_id"),)
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    roadmap_id = Column(String(64), nullable=False, index=True)
+    completed_lessons_json = Column(Text, default="[]")
+    exercise_results_json = Column(Text, default="{}")
+    last_lesson_id = Column(String(128), nullable=True)
+    progress_percent = Column(Integer, default=0)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class InterviewSessionModel(Base):
+    __tablename__ = "interview_sessions"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    mode = Column(String(32), nullable=False, default="simulation")  # simulation | preparation
+    role = Column(String(120), nullable=False)
+    company_style = Column(String(120), default="General Tech")
+    domain = Column(String(120), default="Software Engineering")
+    experience_level = Column(String(40), default="fresher")
+    difficulty = Column(String(32), default="adaptive")
+    language = Column(String(32), default="python")
+    job_description = Column(Text, default="")
+    skills_json = Column(Text, default="[]")
+    config_json = Column(Text, default="{}")
+    status = Column(String(32), default="active")  # active | completed | failed
+    current_round_index = Column(Integer, default=0)
+    overall_score = Column(Float, default=0.0)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class InterviewRoundModel(Base):
+    __tablename__ = "interview_rounds"
+
+    id = Column(String(64), primary_key=True, index=True)
+    interview_id = Column(String(64), ForeignKey("interview_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    round_index = Column(Integer, nullable=False)
+    round_type = Column(String(64), nullable=False)
+    interviewer_animal = Column(String(32), nullable=False)  # mayura | lion | owl | fox | elephant
+    title = Column(String(160), nullable=False)
+    status = Column(String(32), default="locked")  # locked | active | passed | failed
+    score = Column(Float, default=0.0)
+    feedback = Column(Text, default="")
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+
+
+class InterviewTurnModel(Base):
+    __tablename__ = "interview_turns"
+
+    id = Column(String(64), primary_key=True, index=True)
+    interview_id = Column(String(64), ForeignKey("interview_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    round_id = Column(String(64), ForeignKey("interview_rounds.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    turn_index = Column(Integer, nullable=False, default=0)
+    speaker = Column(String(32), default="interviewer")
+    speaker_name = Column(String(80), default="Mayura")
+    category = Column(String(64), default="technical")
+    question_kind = Column(String(32), default="open")  # open | mcq | coding | gd
+    question_text = Column(Text, nullable=False)
+    question_fingerprint = Column(String(128), nullable=False, index=True)
+    mcq_options_json = Column(Text, default="[]")
+    mcq_correct_index = Column(Integer, nullable=True)
+    mcq_selected_index = Column(Integer, nullable=True)
+    why_asked = Column(Text, default="")
+    competencies_json = Column(Text, default="[]")
+    candidate_answer = Column(Text, default="")
+    code_submission = Column(Text, default="")
+    code_language = Column(String(32), default="python")
+    execution_result_json = Column(Text, default="{}")
+    voice_transcript_consent = Column(Boolean, default=False)
+    timestamp_offset_sec = Column(Float, default=0.0)
+    interrupted_by_candidate = Column(Boolean, default=False)
+    evaluation_json = Column(Text, default="{}")
+    score = Column(Float, default=0.0)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class InterviewRecordingModel(Base):
+    __tablename__ = "interview_recordings"
+
+    id = Column(String(64), primary_key=True, index=True)
+    interview_id = Column(String(64), nullable=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    mode = Column(String(32), nullable=False, default="simulator")  # simulator | preparation | real_world
+    title = Column(String(200), nullable=False, default="Interview Recording")
+    role = Column(String(120), default="General Interview")
+    status = Column(String(40), default="recording", index=True)  # consent_pending | recording | uploading | finalized | failed | expired_pending_delete | deleted | deletion_failed
+    mime_type = Column(String(80), default="video/webm")
+    storage_rel_path = Column(String(320), default="")
+    chunk_count = Column(Integer, default=0)
+    total_bytes = Column(Integer, default=0)
+    duration_sec = Column(Float, default=0.0)
+    camera_consented = Column(Boolean, default=False)
+    mic_consented = Column(Boolean, default=False)
+    recording_consented = Column(Boolean, default=False)
+    ai_training_opted_in = Column(Boolean, default=False)
+    third_party_consent_confirmed = Column(Boolean, default=False)
+    consent_statement = Column(Text, default="")
+    consented_at = Column(DateTime, nullable=True)
+    withdrawn_at = Column(DateTime, nullable=True)
+    started_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    finalized_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True, index=True)
+    deleted_at = Column(DateTime, nullable=True)
+    deletion_status = Column(String(32), default="active", index=True)  # active | deleted | pending | failed
+    deletion_error = Column(Text, default="")
+    delete_retry_count = Column(Integer, default=0)
+    download_count = Column(Integer, default=0)
+    last_downloaded_at = Column(DateTime, nullable=True)
+    timeline_markers_json = Column(Text, default="[]")
+    error_message = Column(Text, default="")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class InterviewRecordingAuditModel(Base):
+    __tablename__ = "interview_recording_audits"
+
+    id = Column(String(64), primary_key=True, index=True)
+    recording_id = Column(String(64), ForeignKey("interview_recordings.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    event_type = Column(String(64), nullable=False)
+    detail = Column(Text, default="")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class InterviewReportModel(Base):
+    __tablename__ = "interview_reports"
+
+    id = Column(String(64), primary_key=True, index=True)
+    interview_id = Column(String(64), ForeignKey("interview_sessions.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    role = Column(String(120), nullable=False)
+    overall_score = Column(Float, default=0.0)
+    passed = Column(Boolean, default=False)
+    report_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class CodingBattleModel(Base):
+    __tablename__ = "coding_battles"
+
+    id = Column(String(64), primary_key=True, index=True)
+    creator_user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    opponent_type = Column(String(32), default="ai_practice")  # ai_practice | open_invite
+    invite_code = Column(String(24), unique=True, nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    problem_id = Column(String(64), nullable=False)
+    difficulty = Column(String(32), default="beginner")
+    language = Column(String(32), default="python")
+    status = Column(String(32), default="active")  # waiting | active | completed
+    duration_sec = Column(Integer, default=600)
+    started_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    ended_at = Column(DateTime, nullable=True)
+    participants_json = Column(Text, default="[]")
+    results_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class BattleSubmissionModel(Base):
+    __tablename__ = "battle_submissions"
+
+    id = Column(String(64), primary_key=True, index=True)
+    battle_id = Column(String(64), ForeignKey("coding_battles.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    participant_name = Column(String(120), nullable=False)
+    is_ai = Column(Boolean, default=False)
+    language = Column(String(32), default="python")
+    code = Column(Text, nullable=False)
+    passed_count = Column(Integer, default=0)
+    total_count = Column(Integer, default=0)
+    score = Column(Integer, default=0)
+    execution_time_ms = Column(Float, default=0.0)
+    results_json = Column(Text, default="[]")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class ReviewFeedbackModel(Base):
+    __tablename__ = "reviews_feedback"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    category = Column(String(40), nullable=False, default="app")  # app | lesson | mayura | interview | bug | feature
+    target_id = Column(String(128), nullable=True)
+    rating = Column(Integer, default=5)
+    title = Column(String(200), nullable=False)
+    comment = Column(Text, nullable=False)
+    status = Column(String(32), default="received")
+    response_text = Column(Text, default="")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class NotificationModel(Base):
+    __tablename__ = "notifications"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    type = Column(String(40), nullable=False, default="info")  # reminder | achievement | interview | battle | account | update
+    title = Column(String(200), nullable=False)
+    body = Column(Text, nullable=False)
+    link_view = Column(String(40), nullable=True)
+    is_read = Column(Boolean, default=False, index=True)
+    metadata_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class OfflineSyncRecordModel(Base):
+    __tablename__ = "offline_sync_records"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=True, index=True)
+    session_id = Column(String(128), nullable=False, index=True)
+    pack_id = Column(String(128), nullable=False)
+    action = Column(String(64), nullable=False)
+    payload_json = Column(Text, default="{}")
+    client_updated_at = Column(String(64), nullable=False)
+    synced_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 def _migrate_missing_columns() -> None:
-    """Safely add newly introduced columns to existing SQLite tables without losing user data."""
+    """Safely add newly introduced columns to existing SQLite/Postgres tables without losing user data."""
     inspector = inspect(engine)
     migrations = {
+        "learning_sessions": {
+            "user_id": "VARCHAR(64)",
+            "session_id": "VARCHAR(128)",
+        },
+        "bookmarks": {
+            "user_id": "VARCHAR(64)",
+            "session_id": "VARCHAR(128)",
+        },
         "notes": {
+            "user_id": "VARCHAR(64)",
+            "session_id": "VARCHAR(128)",
             "lesson_id": "VARCHAR(128)",
             "code_line": "INTEGER",
             "updated_at": "TIMESTAMP",
         },
         "user_progress": {
+            "user_id": "VARCHAR(64)",
             "completed_lessons_json": "TEXT DEFAULT '[]'",
             "quiz_results_json": "TEXT DEFAULT '{}'",
             "mistakes_json": "TEXT DEFAULT '[]'",
             "recent_topics_json": "TEXT DEFAULT '[]'",
             "last_position_json": "TEXT DEFAULT '{}'",
+        },
+        "conversations": {
+            "user_id": "VARCHAR(64)",
+            "category": "VARCHAR(64) DEFAULT 'general'",
+            "notes": "TEXT DEFAULT ''",
+            "is_pinned": "BOOLEAN DEFAULT 0",
+        },
+        "challenge_sessions": {
+            "user_id": "VARCHAR(64)",
+        },
+        "interview_turns": {
+            "question_kind": "VARCHAR(32) DEFAULT 'open'",
+            "mcq_options_json": "TEXT DEFAULT '[]'",
+            "mcq_correct_index": "INTEGER",
+            "mcq_selected_index": "INTEGER",
+            "timestamp_offset_sec": "REAL DEFAULT 0.0",
+            "interrupted_by_candidate": "BOOLEAN DEFAULT 0",
         },
     }
     with engine.begin() as conn:
@@ -164,6 +541,21 @@ def _migrate_missing_columns() -> None:
             for col_name, col_def in cols.items():
                 if col_name not in existing:
                     conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
+
+
+def create_sqlite_backup(backup_dir: Optional[Path] = None) -> Optional[Path]:
+    """Create a timestamped snapshot copy when running on local SQLite for safe recovery."""
+    if not _active_db_url.startswith("sqlite:///"):
+        return None
+    db_file = Path(_active_db_url.replace("sqlite:///", "", 1).split("?", 1)[0])
+    if not db_file.is_file():
+        return None
+    target_dir = backup_dir or (db_file.parent / "backups")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    dest = target_dir / f"codesight-{stamp}.db"
+    shutil.copy2(db_file, dest)
+    return dest
 
 
 _db_init_lock = threading.Lock()

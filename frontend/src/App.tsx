@@ -3,17 +3,34 @@ import { MotionConfig } from 'framer-motion';
 import { cinematicAudio } from '@engine/cinematicAudio';
 import { soundEngine } from '@engine/soundEngine';
 import {
+  Bell,
+  Compass,
+  LayoutDashboard,
+  LogIn,
   LogOut,
   Menu,
   Moon,
+  ShieldCheck,
   Sun,
+  Swords,
+  Terminal,
+  UserCircle2,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { ExecutionTraceResponse, LearningLevel, ProgrammingLanguage } from '@shared/types';
 import { prefersReducedMotion } from '@engine/themeTokens';
-import { apiClient } from './services/api';
+import {
+  apiClient,
+  detectClientPlatform,
+  getAuthToken,
+  setAuthToken,
+  type AuthenticatedUser,
+  type MayuraCustomizationConfig,
+  type NotificationItem,
+} from './services/api';
 import {
   selectClosingCinematic,
   selectOpeningCinematic,
@@ -28,7 +45,7 @@ import {
 import { GCWordmark, SectionLogo } from './components/BrandSystem';
 import { Experience3DCinematic } from './components/Experience3DCinematic';
 import { SectionEntrance } from './components/SectionEntrance';
-import { HomeView } from './components/HomeView';
+import { HomeView, type AppNavView } from './components/HomeView';
 import { LearnAnythingView } from './components/LearnAnythingView';
 import { QuestionStudioView } from './components/QuestionStudioView';
 import { CodeExplorerView } from './components/CodeExplorerView';
@@ -36,8 +53,16 @@ import { MayuraChatWorkspace } from './components/MayuraChatWorkspace';
 import { LearningToolsView } from './components/LearningToolsView';
 import { Download3DView } from './components/Download3DView';
 import { TutorDrawer } from './components/TutorDrawer';
+import { AuthModal } from './components/AuthModal';
+import { NotificationCenter } from './components/NotificationCenter';
+import { DashboardView, THEME_OPTIONS, type ThemeId } from './components/DashboardView';
+import { PlaygroundView } from './components/PlaygroundView';
+import { RoadmapsView } from './components/RoadmapsView';
+import { InterviewStudioView } from './components/InterviewStudioView';
+import { CodingBattleView } from './components/CodingBattleView';
+import { OfflineManagerView } from './components/OfflineManagerView';
 
-type NavView = 'home' | 'learn' | 'code' | 'question' | 'chat' | 'tools' | 'download';
+type NavView = AppNavView;
 
 export function App() {
   const [view, setView] = useState<NavView>('home');
@@ -53,11 +78,32 @@ export function App() {
     mq.addEventListener?.('change', syncPreference);
     return () => mq.removeEventListener?.('change', syncPreference);
   }, []);
-  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => {
+  const [themeId, setThemeId] = useState<ThemeId>(() => {
     if (typeof window === 'undefined') return 'light';
-    return window.localStorage.getItem('gamers-coding-theme') === 'dark' ? 'dark' : 'light';
+    const saved = window.localStorage.getItem('gamers-coding-theme') as ThemeId | null;
+    return saved && THEME_OPTIONS.some((t) => t.id === saved) ? saved : 'light';
   });
+  const themeMode: 'light' | 'dark' =
+    THEME_OPTIONS.find((t) => t.id === themeId)?.isDark ? 'dark' : 'light';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Authenticated Account, Sync, Mayura Customization & Notifications
+  const [user, setUser] = useState<AuthenticatedUser | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [mayuraConfig, setMayuraConfig] = useState<MayuraCustomizationConfig>({
+    accessory: 'none',
+    effect: 'none',
+    background: 'default',
+    unlocked: ['none'],
+  });
+  const [playgroundInit, setPlaygroundInit] = useState<{
+    programId?: string | null;
+    code?: string | null;
+    language?: string | null;
+  }>({});
 
   // Shared context & persistent conversation for Mayura AI Tutor
   const [tutorOpen, setTutorOpen] = useState(false);
@@ -100,14 +146,86 @@ export function App() {
     setMobileMenuOpen(false);
   };
 
+  const refreshNotifications = () => {
+    void apiClient
+      .listNotifications()
+      .then((res) => {
+        setNotifications(res.notifications || []);
+        setUnreadNotifications(res.unreadCount || 0);
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.classList.toggle('dark', themeMode === 'dark');
+      if (themeId === 'light' || themeId === 'dark') {
+        document.documentElement.removeAttribute('data-theme');
+      } else {
+        document.documentElement.setAttribute('data-theme', themeId);
+      }
     }
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('gamers-coding-theme', themeMode);
+      window.localStorage.setItem('gamers-coding-theme', themeId);
     }
-  }, [themeMode]);
+  }, [themeId, themeMode]);
+
+  const applyAuthenticatedUser = (u: AuthenticatedUser) => {
+    setUser(u);
+    if (u.profile?.themeId && THEME_OPTIONS.some((t) => t.id === u.profile.themeId)) {
+      setThemeId(u.profile.themeId as ThemeId);
+    }
+    if (u.profile?.mayuraConfig) {
+      setMayuraConfig(u.profile.mayuraConfig);
+    }
+    refreshNotifications();
+  };
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const ghCode = sp.get('code');
+      const isGh = sp.get('github_oauth') === '1';
+      if (isGh && ghCode) {
+        const redirectUri = `${window.location.origin}/?github_oauth=1`;
+        window.history.replaceState({}, '', window.location.pathname);
+        void apiClient
+          .exchangeGithubCode({
+            code: ghCode,
+            redirectUri,
+            platform: detectClientPlatform(),
+          })
+          .then((res) => {
+            setAuthToken(res.token);
+            applyAuthenticatedUser(res.user);
+          })
+          .catch(() => {});
+      }
+    }
+    if (getAuthToken()) {
+      void apiClient
+        .getMe()
+        .then((res) => applyAuthenticatedUser(res.user))
+        .catch(() => {
+          setAuthToken(null);
+          setUser(null);
+        });
+    }
+    refreshNotifications();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleChangeTheme = (nextTheme: ThemeId) => {
+    setThemeId(nextTheme);
+    void apiClient.updateTheme(nextTheme).catch(() => {});
+  };
+
+  const handleLogout = () => {
+    void apiClient.logout().catch(() => {});
+    setAuthToken(null);
+    setUser(null);
+    refreshNotifications();
+  };
 
   const handleSelectConversation = (id: string | null) => {
     setActiveConversationId(id);
@@ -147,6 +265,15 @@ export function App() {
     { id: 'question', label: 'Understand a Question', icon: <SectionLogo section="challenges" variant="glyph" size={16} /> },
     { id: 'tools', label: 'Notes & Glossary', icon: <SectionLogo section="notes" variant="glyph" size={16} /> },
     { id: 'download', label: 'Get App', icon: <SectionLogo section="projects" variant="glyph" size={16} /> },
+  ];
+
+  const studioQuickItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
+    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
+    { id: 'roadmaps', label: 'Roadmaps', icon: <Compass className="h-3.5 w-3.5" /> },
+    { id: 'playground', label: 'Playground', icon: <Terminal className="h-3.5 w-3.5" /> },
+    { id: 'interview', label: 'Interview Studio', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+    { id: 'battles', label: 'Coding Battles', icon: <Swords className="h-3.5 w-3.5" /> },
+    { id: 'offline', label: 'Offline Packs', icon: <WifiOff className="h-3.5 w-3.5" /> },
   ];
 
   const activeExecutionSummary = ctxTrace
@@ -218,6 +345,32 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setNotificationsOpen(true)}
+              aria-label="Open notifications"
+              title="Notifications"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#0F766E]"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadNotifications > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0F766E] px-1 text-[9px] font-bold text-white">
+                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (user ? navigateWithTopic('dashboard') : setAuthModalOpen(true))}
+              aria-label={user ? 'Open account dashboard' : 'Sign in'}
+              title={user ? `Signed in as ${user.fullName}` : 'Sign in or register'}
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0F766E]"
+            >
+              {user ? <UserCircle2 className="h-4 w-4 text-[#0F766E]" /> : <LogIn className="h-3.5 w-3.5 text-[#0F766E]" />}
+              <span className="hidden xl:inline max-w-[90px] truncate">{user ? user.fullName : 'Sign In'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={openClosingCinematic}
               title="Exit Session"
               aria-label="Exit Session"
@@ -241,7 +394,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => setThemeMode((t) => (t === 'light' ? 'dark' : 'light'))}
+              onClick={() => handleChangeTheme(themeMode === 'dark' ? 'light' : 'dark')}
               title={themeMode === 'dark' ? 'Light theme' : 'Dark theme'}
               aria-label="Toggle theme"
               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]"
@@ -294,6 +447,34 @@ export function App() {
                 <SectionLogo section="chat" variant="glyph" size={16} />
                 Mayura Chat History
               </button>
+              {studioQuickItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateWithTopic(item.id)}
+                  className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
+                    view === item.id
+                      ? 'bg-[#0D9488] text-white'
+                      : 'text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]'
+                  }`}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setAuthModalOpen(true);
+                  }}
+                  className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-[#0F766E] hover:bg-[var(--bg-muted)]"
+                >
+                  <LogIn className="h-4 w-4" />
+                  Sign In / Create Account
+                </button>
+              )}
             </div>
             <div className="pt-2 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">
               <select
@@ -315,6 +496,27 @@ export function App() {
             </div>
           </div>
         )}
+
+        {/* Secondary Desktop Studio Strip (Roadmaps, Playground, Interview, Battles, Offline, Dashboard) */}
+        <div className="hidden border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 lg:block">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-1.5 px-6 py-1.5">
+            {studioQuickItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateWithTopic(item.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  view === item.id
+                    ? 'bg-[#0F766E] text-white'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
 
       {/* Main Content with Unique Section Entrances */}
@@ -322,6 +524,7 @@ export function App() {
         {view === 'home' && (
           <HomeView
             reducedMotion={reducedMotion}
+            mayuraConfig={mayuraConfig}
             onNavigate={navigateWithTopic}
             onNewChat={() => void handleStartNewChat()}
           />
@@ -418,7 +621,102 @@ export function App() {
             />
           </SectionEntrance>
         )}
+
+        {view === 'dashboard' && (
+          <SectionEntrance kind="notebook" reducedMotion={reducedMotion}>
+            <DashboardView
+              reducedMotion={reducedMotion}
+              user={user}
+              themeId={themeId}
+              mayuraConfig={mayuraConfig}
+              onChangeTheme={handleChangeTheme}
+              onChangeMayuraConfig={setMayuraConfig}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onLogout={handleLogout}
+              onUserUpdated={applyAuthenticatedUser}
+              onNavigateView={(v) => navigateWithTopic(v as NavView)}
+              onOpenProgramInPlayground={(programId) => {
+                setPlaygroundInit({ programId });
+                navigateWithTopic('playground');
+              }}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'playground' && (
+          <SectionEntrance kind="code_window" reducedMotion={reducedMotion}>
+            <PlaygroundView
+              reducedMotion={reducedMotion}
+              themeMode={themeMode}
+              initialProgramId={playgroundInit.programId}
+              initialCode={playgroundInit.code}
+              initialLanguage={playgroundInit.language}
+              onRefreshNotifications={refreshNotifications}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'roadmaps' && (
+          <SectionEntrance kind="door" reducedMotion={reducedMotion}>
+            <RoadmapsView
+              reducedMotion={reducedMotion}
+              onOpenInPlayground={(codeStr, langStr) => {
+                setPlaygroundInit({ code: codeStr, language: langStr });
+                navigateWithTopic('playground');
+              }}
+              onRefreshNotifications={refreshNotifications}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'interview' && (
+          <SectionEntrance kind="question_paper" reducedMotion={reducedMotion}>
+            <InterviewStudioView
+              reducedMotion={reducedMotion}
+              themeMode={themeMode}
+              onRefreshNotifications={refreshNotifications}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'battles' && (
+          <SectionEntrance kind="code_window" reducedMotion={reducedMotion}>
+            <CodingBattleView
+              reducedMotion={reducedMotion}
+              themeMode={themeMode}
+              onRefreshNotifications={refreshNotifications}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'offline' && (
+          <SectionEntrance kind="notebook" reducedMotion={reducedMotion}>
+            <OfflineManagerView />
+          </SectionEntrance>
+        )}
       </main>
+
+      <AuthModal
+        isOpen={authModalOpen}
+        reducedMotion={reducedMotion}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={applyAuthenticatedUser}
+      />
+
+      <NotificationCenter
+        isOpen={notificationsOpen}
+        reducedMotion={reducedMotion}
+        notifications={notifications}
+        unreadCount={unreadNotifications}
+        onClose={() => setNotificationsOpen(false)}
+        onMarkRead={(id) => {
+          void apiClient.markNotificationRead(id).then(refreshNotifications);
+        }}
+        onMarkAllRead={() => {
+          void apiClient.markAllNotificationsRead().then(refreshNotifications);
+        }}
+        onNavigateView={(v) => navigateWithTopic(v as NavView)}
+      />
 
       {/* Contextual Slide-Over Mayura AI Tutor Drawer */}
       <TutorDrawer

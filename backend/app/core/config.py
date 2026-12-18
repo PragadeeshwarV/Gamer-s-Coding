@@ -84,6 +84,23 @@ class Settings(BaseSettings):
     gemini_max_prompt_chars: int = int(os.getenv("GEMINI_MAX_PROMPT_CHARS", "4000"))
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
 
+    # Authentication, OAuth & Email Verification (optional; backend-only)
+    auth_session_days: int = int(os.getenv("AUTH_SESSION_DAYS", "30"))
+    github_client_id: str = os.getenv("GITHUB_CLIENT_ID", "")
+    github_client_secret: str = os.getenv("GITHUB_CLIENT_SECRET", "")
+    github_redirect_uri: str = os.getenv("GITHUB_REDIRECT_URI", "")
+    smtp_host: str = os.getenv("SMTP_HOST", "")
+    smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
+    smtp_user: str = os.getenv("SMTP_USER", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_from_email: str = os.getenv("SMTP_FROM_EMAIL", "")
+
+    # Temporary private interview recording policy (1800s = 30 minutes production default)
+    interview_recording_retention_sec: int = int(os.getenv("INTERVIEW_RECORDING_RETENTION_SEC", "1800"))
+    interview_recording_access_ttl_sec: int = int(os.getenv("INTERVIEW_RECORDING_ACCESS_TTL_SEC", "180"))
+    interview_recording_max_chunk_bytes: int = int(os.getenv("INTERVIEW_RECORDING_MAX_CHUNK_BYTES", "26214400"))
+    interview_recording_signing_secret: str = os.getenv("INTERVIEW_RECORDING_SIGNING_SECRET", "")
+
     model_config = SettingsConfigDict(
         env_file=(str(PROJECT_ROOT / ".env"), str(BACKEND_DIR / ".env"), ".env"),
         env_file_encoding="utf-8",

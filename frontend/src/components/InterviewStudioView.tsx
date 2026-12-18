@@ -1,0 +1,1571 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  AlertCircle,
+  Camera,
+  CameraOff,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileText,
+  HelpCircle,
+  History,
+  Lock,
+  LogOut,
+  MessageSquare,
+  Mic,
+  MicOff,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  ShieldOff,
+  Sparkles,
+  Subtitles,
+  Video,
+  Volume2,
+  VolumeX,
+  XCircle,
+} from 'lucide-react';
+import { voiceEngine } from '@engine/index';
+import type { ProgrammingLanguage } from '@shared/types';
+import {
+  apiClient,
+  type InterviewCatalog,
+  type InterviewListSummary,
+  type InterviewRecordingItem,
+  type InterviewReportSummary,
+  type InterviewSessionDetail,
+} from '../services/api';
+import {
+  formatCountdownRemaining,
+  formatDurationClock,
+  InterviewMediaRecorderController,
+  requestCameraStream,
+  requestMicrophoneStream,
+  startVadMonitor,
+  stopStreamTracks,
+  type MediaDeviceStatus,
+  type RecorderStatusSnapshot,
+} from '../services/interviewMedia';
+import { CodeEditorPane } from './CodeEditorPane';
+import { ConsentAndSafetyModal, type ConsentSetupResult } from './ConsentAndSafetyModal';
+import { InterviewerAvatar, type InterviewerAnimalId } from './InterviewerAvatar';
+import { InterviewReplayView } from './InterviewReplayView';
+import { RealWorldRecorderPanel } from './RealWorldRecorderPanel';
+
+interface Props {
+  reducedMotion: boolean;
+  themeMode: 'light' | 'dark';
+  onRefreshNotifications?: () => void;
+}
+
+export const InterviewStudioView: React.FC<Props> = ({
+  reducedMotion,
+  themeMode,
+  onRefreshNotifications,
+}) => {
+  const [catalog, setCatalog] = useState<InterviewCatalog | null>(null);
+  const [historyList, setHistoryList] = useState<InterviewListSummary[]>([]);
+  const [reportsList, setReportsList] = useState<InterviewReportSummary[]>([]);
+  const [recordingsList, setRecordingsList] = useState<InterviewRecordingItem[]>([]);
+  const [weakAreas, setWeakAreas] = useState<Array<{ category: string; avgScore: number; attempts: number }>>([]);
+
+  // Configuration state
+  const [mode, setMode] = useState<'simulation' | 'preparation'>('simulation');
+  const [role, setRole] = useState('Software Developer');
+  const [companyStyle, setCompanyStyle] = useState('General Tech');
+  const [experienceLevel, setExperienceLevel] = useState<'beginner' | 'fresher' | 'internship' | 'experienced'>('fresher');
+  const [difficulty, setDifficulty] = useState<'adaptive' | 'easy' | 'medium' | 'hard'>('adaptive');
+  const [language, setLanguage] = useState('python');
+  const [skillsInput, setSkillsInput] = useState('Python, SQL, REST APIs');
+  const [jobDescription, setJobDescription] = useState('');
+  const [topicFocus, setTopicFocus] = useState('mixed');
+  const [includeGD, setIncludeGD] = useState(true);
+
+  // Active interview & replay view
+  const [activeInterview, setActiveInterview] = useState<InterviewSessionDetail | null>(null);
+  const [replayTarget, setReplayTarget] = useState<{
+    recording: InterviewRecordingItem;
+    interview?: InterviewSessionDetail | null;
+  } | null>(null);
+
+  const [answerText, setAnswerText] = useState('');
+  const [selectedMcqIdx, setSelectedMcqIdx] = useState<number | null>(null);
+  const [codeSubmission, setCodeSubmission] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [clarifying, setClarifying] = useState(false);
+  const [clarifyNote, setClarifyNote] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Pre-start consent modal
+  const [showConsentModal, setShowConsentModal] = useState(false);
+
+  // Live call media, VAD & recording state
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [aiVoiceEnabled, setAiVoiceEnabled] = useState(false);
+  const [speakingAi, setSpeakingAi] = useState(false);
+  const [captionsEnabled, setCaptionsEnabled] = useState(true);
+  const [liveCaptionText, setLiveCaptionText] = useState('');
+  const [micConsent, setMicConsent] = useState(false);
+  const [listeningMic, setListeningMic] = useState(false);
+  const [vadLevel, setVadLevel] = useState(0);
+  const [vadSpeaking, setVadSpeaking] = useState(false);
+  const [vadSilenceCue, setVadSilenceCue] = useState(false);
+
+  const [camStream, setCamStream] = useState<MediaStream | null>(null);
+  const [micStream, setMicStream] = useState<MediaStream | null>(null);
+  const [camStatus, setCamStatus] = useState<MediaDeviceStatus>('idle');
+  const [micStatus, setMicStatus] = useState<MediaDeviceStatus>('idle');
+  const [camEnabled, setCamEnabled] = useState(true);
+  const [micMuted, setMicMuted] = useState(false);
+  const [recSnap, setRecSnap] = useState<RecorderStatusSnapshot>({
+    state: 'idle',
+    recordingId: null,
+    elapsedSec: 0,
+    uploadedChunks: 0,
+    pendingChunks: 0,
+    bytesUploaded: 0,
+    error: null,
+  });
+
+  const candidateVideoRef = useRef<HTMLVideoElement | null>(null);
+  const recorderRef = useRef<InterviewMediaRecorderController | null>(null);
+  const recognitionRef = useRef<{ stop?: () => void } | null>(null);
+
+  const loadCatalogAndHistory = useCallback(async () => {
+    try {
+      const [cat, list, recs] = await Promise.all([
+        apiClient.getInterviewCatalog(),
+        apiClient.listInterviews(),
+        apiClient.listRecordings(),
+      ]);
+      setCatalog(cat);
+      setHistoryList(list.interviews);
+      setReportsList(list.reports);
+      setRecordingsList(recs.recordings);
+      setWeakAreas(list.weakAreas);
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCatalogAndHistory();
+  }, [loadCatalogAndHistory]);
+
+  // Attach candidate camera stream to preview tile cleanly
+  useEffect(() => {
+    const el = candidateVideoRef.current;
+    if (el) {
+      el.srcObject = camStream && camEnabled ? camStream : null;
+    }
+  }, [camStream, camEnabled, activeInterview?.id]);
+
+  // Listen for unexpected camera/mic disconnects so UI notifies cleanly
+  useEffect(() => {
+    const onTrackEnded = () => {
+      setErrorMsg('A camera or microphone device disconnected. Continuing safely — text answers remain active.');
+    };
+    camStream?.getVideoTracks().forEach((t) => t.addEventListener('ended', onTrackEnded));
+    micStream?.getAudioTracks().forEach((t) => t.addEventListener('ended', onTrackEnded));
+    return () => {
+      camStream?.getVideoTracks().forEach((t) => t.removeEventListener('ended', onTrackEnded));
+      micStream?.getAudioTracks().forEach((t) => t.removeEventListener('ended', onTrackEnded));
+    };
+  }, [camStream, micStream]);
+
+  // Real-time Voice Activity Detection (VAD) while mic stream is live & unmuted
+  useEffect(() => {
+    if (!micStream || micMuted || !activeInterview || activeInterview.status !== 'active') {
+      setVadLevel(0);
+      setVadSpeaking(false);
+      return;
+    }
+    return startVadMonitor(micStream, {
+      silenceThresholdMs: 1800,
+      onLevel: (lvl, isSpk) => {
+        setVadLevel(lvl);
+        setVadSpeaking(isSpk);
+        if (isSpk) setVadSilenceCue(false);
+      },
+      onSpeechEnd: () => {
+        setVadSilenceCue(true);
+      },
+    });
+  }, [micStream, micMuted, activeInterview]);
+
+  // Cleanup hardware tracks safely if user navigates away
+  const releaseHardwareAndRecorder = useCallback(async (finalizeIfRecording = false) => {
+    voiceEngine.stop();
+    if (recognitionRef.current?.stop) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      setListeningMic(false);
+    }
+    let finalizedRec: InterviewRecordingItem | null = null;
+    if (finalizeIfRecording && recorderRef.current) {
+      try {
+        finalizedRec = await recorderRef.current.stopAndFinalize();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Recording finalization failed.');
+      }
+    }
+    stopStreamTracks(camStream);
+    stopStreamTracks(micStream);
+    setCamStream(null);
+    setMicStream(null);
+    recorderRef.current = null;
+    return finalizedRec;
+  }, [camStream, micStream]);
+
+  useEffect(() => {
+    return () => {
+      stopStreamTracks(camStream);
+      stopStreamTracks(micStream);
+      voiceEngine.stop();
+    };
+  }, [camStream, micStream]);
+
+  // Live interview timer
+  useEffect(() => {
+    if (!activeInterview || activeInterview.status !== 'active') return;
+    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [activeInterview]);
+
+  // Seed live coding starter code when entering live_coding round
+  useEffect(() => {
+    if (activeInterview?.codingProblem && !codeSubmission.trim()) {
+      const starter =
+        activeInterview.codingProblem.starterCode[activeInterview.language] ||
+        activeInterview.codingProblem.starterCode.python ||
+        '';
+      setCodeSubmission(starter);
+    }
+  }, [activeInterview?.codingProblem, activeInterview?.language, codeSubmission]);
+
+  const speakLatestPrompt = useCallback(
+    (text: string, shouldSpeak = aiVoiceEnabled) => {
+      if (!text) return;
+      setLiveCaptionText(text);
+      if (!shouldSpeak) return;
+      // Pause mic speech recognition cleanly while AI is speaking so AI doesn't talk over candidate
+      if (recognitionRef.current?.stop && listeningMic) {
+        recognitionRef.current.stop();
+        setListeningMic(false);
+      }
+      setSpeakingAi(true);
+      voiceEngine.speak(text, {
+        rate: 1.0,
+        onStart: () => setSpeakingAi(true),
+        onEnd: () => setSpeakingAi(false),
+        onError: () => setSpeakingAi(false),
+      });
+    },
+    [aiVoiceEnabled, listeningMic]
+  );
+
+  const handleConfirmAndStart = async (consent: ConsentSetupResult) => {
+    setShowConsentModal(false);
+    setStarting(true);
+    setErrorMsg(null);
+    setElapsedSec(0);
+    setAnswerText('');
+    setSelectedMcqIdx(null);
+    setCodeSubmission('');
+    setLiveCaptionText('');
+
+    setCamStream(consent.cameraStream);
+    setMicStream(consent.micStream);
+    setCamStatus(consent.cameraStatus);
+    setMicStatus(consent.micStatus);
+    setCamEnabled(Boolean(consent.cameraStream));
+    setMicMuted(false);
+    setMicConsent(consent.micConsented || consent.recordingEnabled);
+    setAiVoiceEnabled(consent.aiVoiceEnabled);
+
+    try {
+      const created = await apiClient.startInterview({
+        mode,
+        role,
+        companyStyle,
+        domain: role,
+        experienceLevel,
+        difficulty,
+        language,
+        jobDescription,
+        skills: skillsInput.split(',').map((s) => s.trim()).filter(Boolean),
+        includeGroupDiscussion: includeGD,
+        topicFocus,
+      });
+
+      if (consent.recordingEnabled && (consent.cameraStream || consent.micStream)) {
+        const recSession = await apiClient.createRecordingSession({
+          interviewId: created.id,
+          mode: mode === 'simulation' ? 'simulator' : 'preparation',
+          title: `${created.role} (${created.experienceLevel})`,
+          role: created.role,
+          cameraConsented: consent.cameraConsented,
+          micConsented: consent.micConsented,
+          recordingConsented: true,
+          consentStatement: 'Candidate explicitly consented to 30-minute temporary private interview recording.',
+        });
+        const ctrl = new InterviewMediaRecorderController((s) => setRecSnap(s));
+        recorderRef.current = ctrl;
+        await ctrl.start({
+          recordingId: recSession.recording.id,
+          cameraStream: consent.cameraStream,
+          micStream: consent.micStream,
+        });
+        ctrl.addMarker({
+          kind: 'round_start',
+          roundIndex: 0,
+          roundTitle: created.rounds[0]?.title || 'Start',
+          speakerName: created.turns[0]?.speakerName,
+          turnIndex: 0,
+          questionText: created.turns[0]?.questionText,
+        });
+      }
+
+      setActiveInterview(created);
+      const firstQ = created.turns[0]?.questionText;
+      if (firstQ) speakLatestPrompt(firstQ, consent.aiVoiceEnabled);
+      await loadCatalogAndHistory();
+    } catch (err) {
+      stopStreamTracks(consent.cameraStream);
+      stopStreamTracks(consent.micStream);
+      setCamStream(null);
+      setMicStream(null);
+      setErrorMsg(err instanceof Error ? err.message : 'Could not start interview.');
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handleSubmitAnswer = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!activeInterview) return;
+    const activeRound = activeInterview.rounds.find((r) => r.status === 'active');
+    const isCoding = activeRound?.roundType === 'live_coding';
+    const currentTurn = [...activeInterview.turns]
+      .reverse()
+      .find((t) => t.speaker === 'interviewer' && !t.candidateAnswer);
+    const isMcq = currentTurn?.questionKind === 'mcq' && currentTurn.mcqOptions.length > 0;
+
+    if (!answerText.trim() && !(isCoding && codeSubmission.trim()) && !(isMcq && selectedMcqIdx !== null)) {
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMsg(null);
+    voiceEngine.stop();
+    setSpeakingAi(false);
+
+    const offsetSec = recorderRef.current ? recorderRef.current.getElapsedSec() : elapsedSec;
+    if (recorderRef.current && currentTurn) {
+      recorderRef.current.addMarker({
+        kind: isMcq ? 'mcq' : isCoding ? 'coding' : 'answer',
+        turnIndex: currentTurn.turnIndex,
+        roundTitle: activeRound?.title,
+        category: currentTurn.category,
+        questionText: currentTurn.questionText,
+        offsetSec,
+      });
+    }
+
+    try {
+      const res = await apiClient.submitInterviewAnswer(activeInterview.id, {
+        turnId: currentTurn?.id,
+        answer: answerText.trim(),
+        codeSubmission: isCoding ? codeSubmission : '',
+        codeLanguage: activeInterview.language,
+        voiceTranscriptConsent: micConsent,
+        mcqSelectedIndex: isMcq && selectedMcqIdx !== null ? selectedMcqIdx : undefined,
+        timestampOffsetSec: offsetSec,
+      });
+
+      let updated = res.interview;
+      // If simulation finished all rounds, finalize recording immediately so the 30-min replay opens cleanly
+      if (updated.report && recorderRef.current) {
+        const finalized = await releaseHardwareAndRecorder(true);
+        if (finalized) {
+          updated = { ...updated, latestRecording: finalized };
+        }
+      }
+
+      setActiveInterview(updated);
+      setAnswerText('');
+      setSelectedMcqIdx(null);
+      setVadSilenceCue(false);
+
+      const latestUnanswered = [...updated.turns]
+        .reverse()
+        .find((t) => t.speaker === 'interviewer' && !t.candidateAnswer);
+      if (latestUnanswered) {
+        recorderRef.current?.addMarker({
+          kind: 'question',
+          turnIndex: latestUnanswered.turnIndex,
+          roundTitle: updated.rounds.find((r) => r.status === 'active')?.title,
+          speakerName: latestUnanswered.speakerName,
+          category: latestUnanswered.category,
+          questionText: latestUnanswered.questionText,
+        });
+        speakLatestPrompt(latestUnanswered.questionText);
+      }
+
+      onRefreshNotifications?.();
+      await loadCatalogAndHistory();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to submit answer.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleClarifyOrRepeat = async (intent: 'repeat' | 'clarify') => {
+    if (!activeInterview) return;
+    // Candidate interrupted: stop AI audio immediately so we never talk over the candidate
+    voiceEngine.stop();
+    setSpeakingAi(false);
+    setClarifying(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.clarifyInterviewQuestion(activeInterview.id, {
+        intent,
+        utterance: intent === 'clarify' ? (clarifyNote.trim() || answerText.trim() || 'Could you clarify expected scope or constraints?') : '',
+      });
+      setClarifyNote('');
+      recorderRef.current?.addMarker({
+        kind: 'clarify',
+        roundTitle: intent === 'repeat' ? 'Repeated question' : 'Clarified scope',
+      });
+      speakLatestPrompt(res.reply, aiVoiceEnabled);
+      setLiveCaptionText(res.reply);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not clarify question.');
+    } finally {
+      setClarifying(false);
+    }
+  };
+
+  const handleFinishEarly = async () => {
+    if (!activeInterview) return;
+    setErrorMsg(null);
+    const finalized = await releaseHardwareAndRecorder(true);
+    try {
+      const res = await apiClient.finishInterview(activeInterview.id);
+      const updated = finalized ? { ...res.interview, latestRecording: finalized } : res.interview;
+      setActiveInterview(updated);
+      onRefreshNotifications?.();
+      await loadCatalogAndHistory();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not finalize report.');
+    }
+  };
+
+  const handleWithdrawRecording = async () => {
+    if (recorderRef.current) {
+      await recorderRef.current.withdrawAndAbort('Candidate withdrew consent during live interview');
+      stopStreamTracks(camStream);
+      stopStreamTracks(micStream);
+      setCamStream(null);
+      setMicStream(null);
+      setCamStatus('idle');
+      setMicStatus('idle');
+      recorderRef.current = null;
+      await loadCatalogAndHistory();
+    }
+  };
+
+  const toggleCameraLive = async () => {
+    if (camStream) {
+      const next = !camEnabled;
+      camStream.getVideoTracks().forEach((t) => {
+        t.enabled = next;
+      });
+      setCamEnabled(next);
+      return;
+    }
+    const res = await requestCameraStream('user');
+    setCamStatus(res.status);
+    if (res.stream) {
+      setCamStream(res.stream);
+      setCamEnabled(true);
+    } else if (res.error) {
+      setErrorMsg(res.error);
+    }
+  };
+
+  const toggleMicHardware = async () => {
+    if (micStream) {
+      const nextMuted = !micMuted;
+      micStream.getAudioTracks().forEach((t) => {
+        t.enabled = !nextMuted;
+      });
+      setMicMuted(nextMuted);
+      return;
+    }
+    const res = await requestMicrophoneStream();
+    setMicStatus(res.status);
+    if (res.stream) {
+      setMicStream(res.stream);
+      setMicMuted(false);
+      setMicConsent(true);
+    } else if (res.error) {
+      setErrorMsg(res.error);
+    }
+  };
+
+  const toggleMicSpeechToText = () => {
+    if (!micConsent) {
+      setErrorMsg('Please confirm Microphone & Voice Transcript Consent first.');
+      return;
+    }
+    // Interrupt AI TTS if speaking so candidate always takes the floor naturally
+    voiceEngine.stop();
+    setSpeakingAi(false);
+
+    if (listeningMic && recognitionRef.current?.stop) {
+      recognitionRef.current.stop();
+      setListeningMic(false);
+      return;
+    }
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setErrorMsg('Browser speech recognition is unavailable here; type directly or use mic recording.');
+      return;
+    }
+    const rec = new SpeechRec() as {
+      lang: string;
+      interimResults: boolean;
+      continuous?: boolean;
+      onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      onend: () => void;
+      start: () => void;
+      stop: () => void;
+    };
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const transcript = Array.from(ev.results)
+        .map((r) => r[0]?.transcript || '')
+        .join(' ')
+        .trim();
+      if (transcript) {
+        setAnswerText((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setListeningMic(false);
+    rec.onend = () => setListeningMic(false);
+    recognitionRef.current = rec;
+    setListeningMic(true);
+    rec.start();
+  };
+
+  const downloadReport = () => {
+    if (!activeInterview?.report) return;
+    const r = activeInterview.report;
+    const md = [
+      `# Gamer's Coding Interview Report — ${r.role}`,
+      `- Mode: ${r.mode} | Level: ${r.experienceLevel} | Style: ${r.companyStyle}`,
+      `- Overall Score: ${r.overallScore}/100 (${r.passed ? 'Passed Practice Gate' : 'Needs Further Practice'})`,
+      `- ${r.disclaimer}`,
+      '',
+      '## Round Scores',
+      ...r.rounds.map((rd) => `- ${rd.title} (${rd.interviewer.name}): ${rd.score}/100 [${rd.status}] — ${rd.feedback}`),
+      '',
+      '## Strengths',
+      ...r.strengths.map((s) => `- ${s}`),
+      '',
+      '## Areas to Improve',
+      ...r.weaknesses.map((w) => `- ${w}`),
+      '',
+      '## Full Q&A, MCQ & Coding Transcript',
+      ...r.transcript.map(
+        (t) => `### Turn ${t.turnIndex + 1} (${formatDurationClock(t.timestampOffsetSec || 0)}) — ${t.speakerName} (${t.category})\nQ: ${t.questionText}\nA: ${t.candidateAnswer}\nScore: ${t.score}/100`
+      ),
+    ].join('\n');
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `interview-report-${r.interviewId}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const openReplayForInterview = async (rec: InterviewRecordingItem, interviewObj?: InterviewSessionDetail | null) => {
+    let loadedIv = interviewObj || null;
+    if (!loadedIv && rec.interviewId) {
+      try {
+        loadedIv = await apiClient.getInterviewDetail(rec.interviewId);
+      } catch {
+        loadedIv = null;
+      }
+    }
+    setReplayTarget({ recording: rec, interview: loadedIv });
+  };
+
+  const activeRound = activeInterview?.rounds.find((r) => r.status === 'active') || null;
+  const failedRound = activeInterview?.rounds.find((r) => r.status === 'failed') || null;
+  const currentInterviewer: InterviewerAnimalId =
+    (activeRound?.interviewer.id as InterviewerAnimalId) || 'mayura';
+  const pendingTurn = activeInterview
+    ? [...activeInterview.turns].reverse().find((t) => t.speaker === 'interviewer' && !t.candidateAnswer)
+    : null;
+  const answeredTurns = activeInterview
+    ? activeInterview.turns.filter((t) => Boolean(t.candidateAnswer))
+    : [];
+  const lastAnsweredTurn = answeredTurns.length ? answeredTurns[answeredTurns.length - 1] : null;
+  const isRecordingActive =
+    recSnap.state === 'recording' || recSnap.state === 'paused' || recSnap.state === 'uploading';
+
+  // Dedicated Replay View when opened
+  if (replayTarget) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <InterviewReplayView
+          recording={replayTarget.recording}
+          interview={replayTarget.interview}
+          onRecordingUpdated={(updated) => {
+            setReplayTarget((prev) => (prev ? { ...prev, recording: updated } : null));
+            void loadCatalogAndHistory();
+          }}
+          onClose={() => setReplayTarget(null)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Header + Mode Switch */}
+      <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FDFA] dark:bg-[#042F2E] px-2.5 py-0.5 text-[11px] font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              AI Video/Voice Interview Room &amp; 30-Min Private Replay
+            </div>
+            <h1 className="font-display text-2xl font-extrabold text-[var(--ink-primary)]">
+              Adaptive Interview Studio
+            </h1>
+            <p className="text-xs text-[var(--ink-secondary)]">
+              Real camera/mic interviews with AI panel personas (never disguised as humans), adaptive follow-ups, MCQs, live coding, explicit consent, and 30-minute auto-expiring recordings.
+            </p>
+          </div>
+
+          <div className="flex rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                void releaseHardwareAndRecorder(false);
+                setMode('simulation');
+                setActiveInterview(null);
+              }}
+              className={`rounded-xl px-3.5 py-2 transition-colors ${
+                mode === 'simulation'
+                  ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
+                  : 'text-[var(--ink-secondary)]'
+              }`}
+            >
+              Multi-Round Simulator
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void releaseHardwareAndRecorder(false);
+                setMode('preparation');
+                setActiveInterview(null);
+              }}
+              className={`rounded-xl px-3.5 py-2 transition-colors ${
+                mode === 'preparation'
+                  ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
+                  : 'text-[var(--ink-secondary)]'
+              }`}
+            >
+              Interview Prep Mode
+            </button>
+          </div>
+        </div>
+
+        {(errorMsg || recSnap.error) && (
+          <div className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs text-[#7F1D1D]">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{errorMsg || recSnap.error}</span>
+          </div>
+        )}
+      </section>
+
+      {!activeInterview ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Setup Card */}
+            <section className="lg:col-span-8 rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4">
+              <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
+                {mode === 'simulation'
+                  ? 'Configure Multi-Round Video / Voice Simulation'
+                  : 'Configure Realistic Interview Preparation'}
+              </h2>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold text-[var(--ink-secondary)]">Target Job Role</span>
+                  <select
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
+                  >
+                    {(catalog?.roles || ['Software Developer', 'Python Developer', 'Customer Experience Engineer', 'Data Analyst']).map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold text-[var(--ink-secondary)]">Company Style (Public Pattern Simulation)</span>
+                  <select
+                    value={companyStyle}
+                    onChange={(e) => setCompanyStyle(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
+                  >
+                    {(catalog?.companyStyles || [{ id: 'General Tech', note: '' }]).map((cs) => (
+                      <option key={cs.id} value={cs.id}>{cs.id}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold text-[var(--ink-secondary)]">Experience Level</span>
+                  <select
+                    value={experienceLevel}
+                    onChange={(e) => setExperienceLevel(e.target.value as typeof experienceLevel)}
+                    className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
+                  >
+                    <option value="beginner">Beginner</option>
+                    <option value="fresher">Fresher</option>
+                    <option value="internship">Internship</option>
+                    <option value="experienced">Experienced</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold text-[var(--ink-secondary)]">
+                    {mode === 'simulation' ? 'Difficulty' : 'Prep Topic Focus'}
+                  </span>
+                  {mode === 'simulation' ? (
+                    <select
+                      value={difficulty}
+                      onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}
+                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
+                    >
+                      <option value="adaptive">Adaptive (Scales with Answers)</option>
+                      <option value="easy">Easy</option>
+                      <option value="medium">Medium</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                  ) : (
+                    <select
+                      value={topicFocus}
+                      onChange={(e) => setTopicFocus(e.target.value)}
+                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
+                    >
+                      {(catalog?.prepTopics || ['mixed', 'fundamentals', 'technical', 'sql_db', 'scenario']).map((t) => (
+                        <option key={t} value={t}>{t.replace('_', ' ').toUpperCase()}</option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold text-[var(--ink-secondary)]">Your Listed Skills</span>
+                  <input
+                    value={skillsInput}
+                    onChange={(e) => setSkillsInput(e.target.value)}
+                    placeholder="Python, SQL, React, Customer Triage..."
+                    className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
+                  />
+                </label>
+
+                <label className="space-y-1 text-xs">
+                  <span className="font-bold text-[var(--ink-secondary)]">Coding Language (when applicable)</span>
+                  <select
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
+                  >
+                    <option value="python">Python</option>
+                    <option value="javascript">JavaScript</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="block space-y-1 text-xs">
+                <span className="font-bold text-[var(--ink-secondary)]">
+                  Optional Job Description / Role Notes (used to tailor unseen questions)
+                </span>
+                <textarea
+                  rows={2}
+                  value={jobDescription}
+                  onChange={(e) => setJobDescription(e.target.value)}
+                  placeholder="Paste key responsibilities or skills you are preparing for..."
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
+                />
+              </label>
+
+              {mode === 'simulation' && (
+                <label className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={includeGD}
+                    onChange={(e) => setIncludeGD(e.target.checked)}
+                  />
+                  Include Multi-Panelist Group Discussion Round
+                </label>
+              )}
+
+              {/* Animal Panel Preview */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 pt-2">
+                {(catalog?.personas || []).map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex flex-col items-center rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-center"
+                  >
+                    <InterviewerAvatar animal={p.id} size="sm" reducedMotion={reducedMotion} />
+                    <div className="mt-1.5 text-xs font-bold text-[var(--ink-primary)]">{p.name}</div>
+                    <div className="text-[10px] text-[var(--ink-secondary)] line-clamp-2">{p.title}</div>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowConsentModal(true)}
+                disabled={starting}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0F766E] px-5 py-3 text-sm font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
+              >
+                <Video className="h-4 w-4" />
+                {starting
+                  ? 'Starting Room...'
+                  : mode === 'simulation'
+                  ? 'Configure Consent & Start Live Interview'
+                  : 'Configure Consent & Start Prep Session'}
+              </button>
+            </section>
+
+            {/* Weak Areas + Recordings + Saved History */}
+            <aside className="lg:col-span-4 space-y-4">
+              {recordingsList.some((r) => r.availableForReplay) && (
+                <div className="rounded-3xl border border-[#0F766E]/40 bg-[#F0FDFA] dark:bg-[#042F2E]/50 p-4 space-y-2.5">
+                  <div className="text-xs font-extrabold text-[#0F766E] dark:text-[#5EEAD4] flex items-center gap-1.5">
+                    <Video className="h-4 w-4" /> Temporary 30-Min Recordings Ready
+                  </div>
+                  {recordingsList
+                    .filter((r) => r.availableForReplay)
+                    .slice(0, 3)
+                    .map((rec) => {
+                      const cd = formatCountdownRemaining(rec.expiresAt, rec.remainingSeconds);
+                      return (
+                        <div
+                          key={rec.id}
+                          className="rounded-2xl border border-[#0F766E]/25 bg-[var(--bg-surface)] p-3 text-xs space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between font-bold text-[var(--ink-primary)]">
+                            <span className="truncate">{rec.title}</span>
+                            <span className="font-mono text-[#B45309]">{cd.label}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void openReplayForInterview(rec)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white"
+                          >
+                            <Play className="h-3 w-3" /> Replay &amp; Download Recording
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+
+              {weakAreas.length > 0 && (
+                <div className="rounded-3xl border border-[#D97706]/30 bg-[var(--bg-surface)] p-4 space-y-2">
+                  <h3 className="font-display text-sm font-bold text-[#B45309] dark:text-[#FBBF24]">
+                    Targeted Weak Areas Detected
+                  </h3>
+                  {weakAreas.slice(0, 4).map((w) => (
+                    <div
+                      key={w.category}
+                      className="flex items-center justify-between rounded-xl bg-[var(--bg-canvas)] px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-semibold uppercase text-[var(--ink-primary)]">{w.category}</span>
+                      <span className="font-bold text-[#D97706]">{w.avgScore}/100</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3">
+                <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-[var(--ink-primary)]">
+                  <History className="h-4 w-4 text-[#0F766E]" />
+                  Saved Interviews &amp; Reports ({historyList.length})
+                </h3>
+                <div className="max-h-72 overflow-y-auto space-y-2">
+                  {historyList.length === 0 ? (
+                    <p className="text-xs text-[var(--ink-secondary)]">No saved interviews yet.</p>
+                  ) : (
+                    historyList.map((item) => {
+                      const rec = item.latestRecording;
+                      const cd = rec ? formatCountdownRemaining(rec.expiresAt, rec.remainingSeconds) : null;
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs space-y-1.5 hover:border-[#0F766E]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void apiClient.getInterviewDetail(item.id).then((d) => setActiveInterview(d))
+                            }
+                            className="w-full text-left"
+                          >
+                            <div className="flex items-center justify-between font-bold text-[var(--ink-primary)]">
+                              <span>{item.role}</span>
+                              <span className="text-[#0F766E]">{item.overallScore}/100</span>
+                            </div>
+                            <div className="mt-0.5 text-[10px] uppercase tracking-wider text-[var(--ink-secondary)]">
+                              {item.mode} · {item.experienceLevel} · {item.status}
+                            </div>
+                          </button>
+
+                          {rec && rec.availableForReplay && cd && !cd.expired && (
+                            <button
+                              type="button"
+                              onClick={() => void openReplayForInterview(rec)}
+                              className="inline-flex w-full items-center justify-between rounded-xl bg-[#ECFDF5] px-2.5 py-1 text-[10px] font-bold text-[#065F46]"
+                            >
+                              <span>▶ Watch / Download Replay</span>
+                              <span className="font-mono">{cd.label}</span>
+                            </button>
+                          )}
+                          {rec && rec.status === 'deleted' && (
+                            <div className="text-[10px] text-[var(--ink-secondary)]">
+                              Temporary video deleted (report &amp; transcript retained)
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                {reportsList.length > 0 && (
+                  <div className="border-t border-[var(--border-hairline)] pt-2 text-[11px] text-[var(--ink-secondary)]">
+                    Click any interview above to reopen transcripts, MCQs, code &amp; compare scores.
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
+
+          {/* Separate Consented Real-World Face-to-Face Recorder */}
+          <RealWorldRecorderPanel
+            reducedMotion={reducedMotion}
+            onCompletedRecording={(rec) => {
+              void loadCatalogAndHistory();
+              setReplayTarget({ recording: rec, interview: null });
+            }}
+            onRefreshNotifications={onRefreshNotifications}
+          />
+        </div>
+      ) : (
+        /* Live Video & Voice Interview / Prep Room */
+        <div className="space-y-5">
+          {/* Top Call Bar + Persistent Recording Status */}
+          <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-[#F0FDFA] dark:bg-[#042F2E] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0F766E] dark:text-[#5EEAD4]">
+                    AI Interviewer · Not Human
+                  </span>
+                  {isRecordingActive && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                      <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+                      {recSnap.state === 'paused' ? 'REC PAUSED' : `REC ${formatDurationClock(recSnap.elapsedSec)}`}
+                    </span>
+                  )}
+                </div>
+                <h2 className="mt-1 font-display text-lg font-extrabold text-[var(--ink-primary)]">
+                  {activeRound?.interviewer.name || 'Mayura'} — {activeInterview.role} ({activeInterview.experienceLevel})
+                </h2>
+                <p className="text-[11px] text-[var(--ink-secondary)]">{activeInterview.companyStyleNotice}</p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-muted)] px-3 py-1.5 font-mono text-xs font-bold text-[var(--ink-primary)]">
+                  <Clock className="h-3.5 w-3.5 text-[#0F766E]" />
+                  {formatDurationClock(elapsedSec)}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => void toggleMicHardware()}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                    micStream && !micMuted
+                      ? 'border-[#0F766E] bg-[#ECFDF5] text-[#065F46]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {micStream && !micMuted ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
+                  {micStream ? (micMuted ? 'Unmute' : 'Mic On') : micStatus === 'denied' ? 'Mic Denied' : 'Enable Mic'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void toggleCameraLive()}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                    camStream && camEnabled
+                      ? 'border-[#0F766E] bg-[#ECFDF5] text-[#065F46]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {camStream && camEnabled ? <Camera className="h-3.5 w-3.5" /> : <CameraOff className="h-3.5 w-3.5" />}
+                  {camStream && camEnabled ? 'Cam On' : camStatus === 'denied' ? 'Cam Denied' : 'Cam Off'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !aiVoiceEnabled;
+                    setAiVoiceEnabled(next);
+                    if (!next) {
+                      voiceEngine.stop();
+                      setSpeakingAi(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
+                >
+                  {aiVoiceEnabled ? <Volume2 className="h-3.5 w-3.5 text-[#0F766E]" /> : <VolumeX className="h-3.5 w-3.5" />}
+                  {aiVoiceEnabled ? 'Speaker On' : 'Speaker Off'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCaptionsEnabled((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
+                >
+                  <Subtitles className="h-3.5 w-3.5 text-[#0F766E]" />
+                  {captionsEnabled ? 'Captions' : 'No Captions'}
+                </button>
+
+                {isRecordingActive && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        recSnap.state === 'paused' ? recorderRef.current?.resume() : recorderRef.current?.pause()
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#F59E0B] bg-[#FFFBEB] px-3 py-1.5 text-xs font-bold text-[#B45309]"
+                    >
+                      {recSnap.state === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                      {recSnap.state === 'paused' ? 'Resume Rec' : 'Pause Rec'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleWithdrawRecording()}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#991B1B]"
+                    >
+                      <ShieldOff className="h-3.5 w-3.5" /> Stop Rec
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleFinishEarly()}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#1E40AF] px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  Finish &amp; Report
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void releaseHardwareAndRecorder(false);
+                    setActiveInterview(null);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-secondary)]"
+                >
+                  <LogOut className="h-3.5 w-3.5" /> Exit
+                </button>
+              </div>
+            </div>
+
+            {/* Video Meeting Stage: AI Interviewer + Live Candidate Camera */}
+            {!activeInterview.report && (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 rounded-2xl bg-[#0F172A] p-4 text-white">
+                <div className="md:col-span-8 flex flex-col justify-between gap-3 rounded-2xl bg-[#1E293B] p-4">
+                  <div className="flex items-center justify-between text-[11px] text-slate-300">
+                    <span className="font-bold text-[#5EEAD4]">
+                      {activeRound?.interviewer.name || 'Mayura'} · {activeRound?.interviewer.title || 'AI Panel'}
+                    </span>
+                    <span>
+                      {speakingAi
+                        ? 'Speaking...'
+                        : submitting
+                        ? 'Evaluating answer...'
+                        : vadSpeaking
+                        ? 'Listening to you...'
+                        : 'Ready for your response'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-4 py-2">
+                    <InterviewerAvatar
+                      animal={currentInterviewer}
+                      speaking={speakingAi}
+                      listening={listeningMic || vadSpeaking}
+                      thinking={submitting || clarifying}
+                      reducedMotion={reducedMotion}
+                      size="lg"
+                    />
+                    <div className="flex-1 space-y-2 text-center sm:text-left">
+                      <p className="text-xs text-slate-300">
+                        {activeRound?.interviewer.style || 'Natural adaptive recruitment conversation.'}
+                      </p>
+                      <div className="flex flex-wrap justify-center sm:justify-start gap-2">
+                        <button
+                          type="button"
+                          disabled={clarifying || !pendingTurn}
+                          onClick={() => void handleClarifyOrRepeat('repeat')}
+                          className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-bold hover:bg-white/20 disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3 w-3" /> Repeat Question
+                        </button>
+                        <button
+                          type="button"
+                          disabled={clarifying || !pendingTurn}
+                          onClick={() => void handleClarifyOrRepeat('clarify')}
+                          className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-bold hover:bg-white/20 disabled:opacity-50"
+                        >
+                          <HelpCircle className="h-3 w-3" /> Interrupt &amp; Clarify
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {captionsEnabled && (liveCaptionText || pendingTurn?.questionText) && (
+                    <div className="rounded-xl bg-black/50 px-3 py-2 text-xs text-slate-100 leading-relaxed">
+                      <span className="font-bold text-[#5EEAD4] mr-1.5">Live Caption:</span>
+                      {liveCaptionText || pendingTurn?.questionText}
+                    </div>
+                  )}
+                </div>
+
+                {/* Candidate Live Camera Preview */}
+                <div className="md:col-span-4 relative flex flex-col justify-between overflow-hidden rounded-2xl bg-black min-h-[210px]">
+                  {camStream && camEnabled ? (
+                    <video
+                      ref={candidateVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="h-full w-full object-cover scale-x-[-1]"
+                    />
+                  ) : (
+                    <div className="flex flex-1 flex-col items-center justify-center p-4 text-center text-xs text-slate-300 space-y-1.5">
+                      <CameraOff className="h-7 w-7 text-slate-400" />
+                      <div className="font-bold">Camera Off / Text-Supported</div>
+                      <div className="text-[11px] text-slate-400">
+                        {camStatus === 'denied'
+                          ? 'Camera permission denied; interview works fully via mic or text.'
+                          : 'Click Cam On above anytime to show video.'}
+                      </div>
+                    </div>
+                  )}
+                  <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between rounded-xl bg-black/70 px-2.5 py-1.5 text-[10px]">
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          vadSpeaking ? 'bg-[#10B981]' : micStream && !micMuted ? 'bg-[#38BDF8]' : 'bg-slate-500'
+                        }`}
+                      />
+                      You · {micStream && !micMuted ? `Mic ${vadLevel}%` : 'Mic Muted/Off'}
+                    </span>
+                    {vadSilenceCue && <span className="text-[#FDE68A]">Pause detected</span>}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Round Progress Bar */}
+            <div className="flex flex-wrap gap-2">
+              {activeInterview.rounds.map((r, idx) => (
+                <div
+                  key={r.id}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-semibold ${
+                    r.status === 'passed'
+                      ? 'border-[#6EE7B7] bg-[#ECFDF5] text-[#065F46]'
+                      : r.status === 'failed'
+                      ? 'border-[#FCA5A5] bg-[#FEF2F2] text-[#7F1D1D]'
+                      : r.status === 'active'
+                      ? 'border-[#0F766E] bg-[#0F766E]/10 text-[var(--ink-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] opacity-70'
+                  }`}
+                >
+                  {r.status === 'passed' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : r.status === 'failed' ? (
+                    <XCircle className="h-3.5 w-3.5" />
+                  ) : r.status === 'locked' ? (
+                    <Lock className="h-3 w-3" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 text-[#0F766E]" />
+                  )}
+                  <span>
+                    {idx + 1}. {r.title}
+                  </span>
+                  {r.score > 0 && <span className="font-mono">({r.score})</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Failed Round Recovery */}
+          {failedRound && !activeInterview.report && (
+            <div className="rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] p-4 text-xs text-[#7F1D1D] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="font-bold">Round Gate Not Met: {failedRound.title}</div>
+                <p className="mt-1">{failedRound.feedback}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void apiClient.retakeInterviewRound(activeInterview.id).then((d) => setActiveInterview(d))
+                }
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#991B1B] px-4 py-2 font-bold text-white"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Retake Round
+              </button>
+            </div>
+          )}
+
+          {/* Active Question + MCQ / Code + Transcript */}
+          {!activeInterview.report && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="lg:col-span-7 space-y-4">
+                {pendingTurn && (
+                  <motion.div
+                    key={pendingTurn.id}
+                    initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="rounded-3xl border border-[#0F766E]/35 bg-[var(--bg-surface)] p-5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
+                      <span>
+                        {pendingTurn.speakerName} · {pendingTurn.category}
+                        {pendingTurn.questionKind === 'mcq' ? ' · MCQ Assessment' : ''}
+                      </span>
+                      <span>Question #{pendingTurn.turnIndex + 1}</span>
+                    </div>
+                    <p className="font-display text-base font-bold leading-relaxed text-[var(--ink-primary)]">
+                      {pendingTurn.questionText}
+                    </p>
+
+                    {pendingTurn.questionKind === 'mcq' && pendingTurn.mcqOptions.length > 0 && (
+                      <div className="space-y-2 pt-1">
+                        {pendingTurn.mcqOptions.map((opt, idx) => (
+                          <label
+                            key={idx}
+                            className={`flex items-start gap-2.5 rounded-2xl border p-3 text-xs cursor-pointer transition-colors ${
+                              selectedMcqIdx === idx
+                                ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#042F2E]/50 font-semibold text-[var(--ink-primary)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name={`mcq-${pendingTurn.id}`}
+                              checked={selectedMcqIdx === idx}
+                              onChange={() => setSelectedMcqIdx(idx)}
+                              className="mt-0.5"
+                            />
+                            <span>{opt}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+
+                    {activeInterview.mode === 'preparation' && pendingTurn.whyAsked && (
+                      <div className="rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] p-3 text-xs space-y-1">
+                        <div>
+                          <strong className="text-[#0F766E]">Why this is asked: </strong>
+                          <span className="text-[var(--ink-secondary)]">{pendingTurn.whyAsked}</span>
+                        </div>
+                        {pendingTurn.competencies.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {pendingTurn.competencies.map((c) => (
+                              <span
+                                key={c}
+                                className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-primary)]"
+                              >
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+
+                {activeRound?.roundType === 'live_coding' && activeInterview.codingProblem && (
+                  <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-2">
+                    <div className="text-xs font-bold text-[var(--ink-primary)]">
+                      Live Coding Sandbox ({activeInterview.language})
+                    </div>
+                    <CodeEditorPane
+                      code={codeSubmission}
+                      language={activeInterview.language as ProgrammingLanguage}
+                      onChange={setCodeSubmission}
+                      themeMode={themeMode}
+                      height="250px"
+                    />
+                  </div>
+                )}
+
+                {pendingTurn && (
+                  <form
+                    onSubmit={(e) => void handleSubmitAnswer(e)}
+                    className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3"
+                  >
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                      <input
+                        type="checkbox"
+                        checked={micConsent}
+                        onChange={(e) => setMicConsent(e.target.checked)}
+                      />
+                      Save spoken speech-to-text response transcript in session history
+                    </label>
+
+                    <textarea
+                      rows={pendingTurn.questionKind === 'mcq' ? 2 : 4}
+                      value={answerText}
+                      onChange={(e) => setAnswerText(e.target.value)}
+                      placeholder={
+                        pendingTurn.questionKind === 'mcq'
+                          ? 'Optional: explain why you chose that MCQ option...'
+                          : 'Speak using your microphone or type your response clearly...'
+                      }
+                      className="w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={toggleMicSpeechToText}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                            listeningMic
+                              ? 'border-[#DC2626] bg-[#FEF2F2] text-[#991B1B]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          {listeningMic ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                          {listeningMic ? 'Stop Dictation' : 'Speak Answer'}
+                        </button>
+
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-secondary)]">
+                          <MessageSquare className="h-3.5 w-3.5" /> Text always available
+                        </span>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        {submitting ? 'Evaluating...' : 'Submit Response'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
+              {/* Latest Evaluation + Live Timeline Transcript */}
+              <div className="lg:col-span-5 space-y-4">
+                {lastAnsweredTurn?.evaluation?.overallScore !== undefined && (
+                  <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[var(--ink-primary)]">Last Response Evaluation</span>
+                      <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 font-bold text-[#065F46]">
+                        {lastAnsweredTurn.evaluation.overallScore}/100
+                      </span>
+                    </div>
+                    <p className="text-[var(--ink-secondary)]">{lastAnsweredTurn.evaluation.summary}</p>
+                    {lastAnsweredTurn.evaluation.strengths && lastAnsweredTurn.evaluation.strengths.length > 0 && (
+                      <div className="text-[11px] text-[#065F46]">
+                        <strong>Strengths:</strong> {lastAnsweredTurn.evaluation.strengths.join(' ')}
+                      </div>
+                    )}
+                    {lastAnsweredTurn.evaluation.gaps && lastAnsweredTurn.evaluation.gaps.length > 0 && (
+                      <div className="text-[11px] text-[#B45309]">
+                        <strong>Improve:</strong> {lastAnsweredTurn.evaluation.gaps.join(' ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-2.5">
+                  <div className="text-xs font-bold text-[var(--ink-primary)]">Complete Interview Timeline</div>
+                  <div className="max-h-96 overflow-y-auto space-y-2">
+                    {activeInterview.turns.map((t) => (
+                      <div
+                        key={t.id}
+                        className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[#0F766E]">{t.speakerName}</span>
+                          {t.timestampOffsetSec > 0 && (
+                            <span className="font-mono text-[10px] text-[var(--ink-secondary)]">
+                              {formatDurationClock(t.timestampOffsetSec)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[var(--ink-primary)]">{t.questionText}</div>
+                        {t.candidateAnswer && t.speaker === 'interviewer' && (
+                          <div className="mt-1 rounded-lg bg-[var(--bg-muted)] p-2 text-[11px] text-[var(--ink-primary)]">
+                            <strong>You:</strong> {t.candidateAnswer}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Final Comprehensive Report + 30-Minute Replay Banner */}
+          {activeInterview.report && (
+            <motion.section
+              initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-5"
+            >
+              {activeInterview.latestRecording && (
+                <div className="rounded-2xl border border-[#0F766E]/40 bg-[#F0FDFA] dark:bg-[#042F2E]/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+                      {activeInterview.latestRecording.availableForReplay
+                        ? 'Your latest interview recording is ready for the next 30 minutes'
+                        : 'Temporary audio/video recording expired or deleted — your full report & transcript remain permanently saved'}
+                    </div>
+                    {activeInterview.latestRecording.availableForReplay && (
+                      <div className="text-[var(--ink-secondary)]">
+                        Remaining window:{' '}
+                        <strong className="font-mono">
+                          {
+                            formatCountdownRemaining(
+                              activeInterview.latestRecording.expiresAt,
+                              activeInterview.latestRecording.remainingSeconds
+                            ).label
+                          }
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openReplayForInterview(activeInterview.latestRecording!, activeInterview)
+                    }
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    {activeInterview.latestRecording.availableForReplay
+                      ? 'Replay & Download Recording'
+                      : 'Open Timeline Review'}
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+                <div>
+                  <h2 className="font-display text-xl font-extrabold text-[var(--ink-primary)]">
+                    Interview Report — {activeInterview.report.role}
+                  </h2>
+                  <p className="text-xs text-[var(--ink-secondary)] mt-1">
+                    {activeInterview.report.disclaimer}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`rounded-2xl px-4 py-2 font-display text-lg font-extrabold ${
+                      activeInterview.report.passed
+                        ? 'bg-[#ECFDF5] text-[#065F46]'
+                        : 'bg-[#FFFBEB] text-[#92400E]'
+                    }`}
+                  >
+                    {activeInterview.report.overallScore}/100
+                  </span>
+                  <button
+                    type="button"
+                    onClick={downloadReport}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-bold text-white"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export Report
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-2xl border border-[#6EE7B7] bg-[#ECFDF5]/60 p-4 text-xs space-y-1.5">
+                  <div className="font-bold text-[#065F46]">Strengths</div>
+                  {activeInterview.report.strengths.map((s, i) => (
+                    <div key={i}>• {s}</div>
+                  ))}
+                </div>
+                <div className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB]/60 p-4 text-xs space-y-1.5">
+                  <div className="font-bold text-[#92400E]">Weaknesses &amp; Technical Gaps</div>
+                  {activeInterview.report.weaknesses.map((w, i) => (
+                    <div key={i}>• {w}</div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="text-xs text-[var(--ink-secondary)]">
+                <strong>Recommended Next Roadmaps:</strong>{' '}
+                {activeInterview.report.recommendedRoadmaps.join(', ').toUpperCase()}
+              </div>
+            </motion.section>
+          )}
+        </div>
+      )}
+
+      {showConsentModal && (
+        <ConsentAndSafetyModal
+          mode={mode === 'simulation' ? 'simulator' : 'preparation'}
+          roleLabel={role}
+          reducedMotion={reducedMotion}
+          onCancel={() => setShowConsentModal(false)}
+          onConfirm={(res) => void handleConfirmAndStart(res)}
+        />
+      )}
+    </div>
+  );
+};

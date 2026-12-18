@@ -1,0 +1,629 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+import uuid
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from ..core.database import (
+    AuthSessionModel,
+    BookmarkModel,
+    CodeProgramModel,
+    ConversationModel,
+    InterviewReportModel,
+    InterviewSessionModel,
+    NoteModel,
+    NotificationModel,
+    OfflineSyncRecordModel,
+    ReviewFeedbackModel,
+    RoadmapProgressModel,
+    UserModel,
+    UserProfileModel,
+    create_sqlite_backup,
+    get_db,
+)
+from ..services.achievements_service import (
+    build_achievements_payload,
+    create_notification,
+    get_or_create_progress,
+)
+from ..services.auth_service import (
+    build_github_authorize_url,
+    claim_guest_data_for_user,
+    create_auth_session,
+    ensure_user_profile_and_progress,
+    exchange_github_code,
+    generate_token,
+    hash_password,
+    hash_token,
+    is_github_oauth_configured,
+    is_smtp_configured,
+    require_user_from_bearer,
+    resolve_user_from_bearer,
+    send_smtp_email,
+    serialize_user_and_profile,
+    verify_password,
+)
+
+router = APIRouter(prefix="/api", tags=["auth-and-dashboard"])
+
+ALLOWED_THEMES = {"light", "dark", "monokai", "dracula", "nord", "solarized", "oceanic"}
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=254)
+    password: str = Field(..., min_length=8, max_length=128)
+    fullName: str = Field(..., min_length=1, max_length=120)
+    platform: str = Field(default="web", max_length=32)
+    deviceLabel: str = Field(default="", max_length=160)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=254)
+    password: str = Field(..., min_length=1, max_length=128)
+    platform: str = Field(default="web", max_length=32)
+    deviceLabel: str = Field(default="", max_length=160)
+
+
+class VerifyEmailConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=8, max_length=200)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=254)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=8, max_length=200)
+    newPassword: str = Field(..., min_length=8, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    currentPassword: str = Field(..., min_length=1, max_length=128)
+    newPassword: str = Field(..., min_length=8, max_length=128)
+
+
+class GitHubExchangeRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=300)
+    redirectUri: Optional[str] = None
+    platform: str = Field(default="web", max_length=32)
+    deviceLabel: str = Field(default="", max_length=160)
+
+
+class ProfileUpdateRequest(BaseModel):
+    fullName: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    avatarUrl: Optional[str] = Field(default=None, max_length=2000)
+    bio: Optional[str] = Field(default=None, max_length=1200)
+    education: Optional[str] = Field(default=None, max_length=240)
+    skills: Optional[List[str]] = None
+    experienceLevel: Optional[str] = Field(default=None, max_length=40)
+    experienceSummary: Optional[str] = Field(default=None, max_length=2000)
+    careerInterests: Optional[List[str]] = None
+    preferredLanguages: Optional[List[str]] = None
+    notificationPrefs: Optional[Dict[str, Any]] = None
+    privacySettings: Optional[Dict[str, Any]] = None
+
+
+class ThemeUpdateRequest(BaseModel):
+    themeId: str = Field(..., min_length=2, max_length=32)
+
+
+class MayuraUpdateRequest(BaseModel):
+    accessory: Optional[str] = None
+    effect: Optional[str] = None
+    background: Optional[str] = None
+
+
+def _resolve_sid(x_session_id: Optional[str]) -> str:
+    if x_session_id and x_session_id.strip():
+        clean = "".join(ch for ch in x_session_id.strip() if ch.isalnum() or ch in "-_")
+        if clean:
+            return clean[:120]
+    return "default-session"
+
+
+@router.get("/auth/config")
+def get_auth_config():
+    return {
+        "githubOAuthConfigured": is_github_oauth_configured(),
+        "emailDeliveryConfigured": is_smtp_configured(),
+        "requiredEnvForGitHub": ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_REDIRECT_URI"],
+        "requiredEnvForEmail": ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM_EMAIL"],
+        "supportedThemes": sorted(ALLOWED_THEMES),
+    }
+
+
+@router.post("/auth/register")
+def register_user(
+    req: RegisterRequest,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    email = req.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Please provide a valid email address.")
+    existing = db.query(UserModel).filter(UserModel.email == email).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    raw_verify_tok = generate_token(24)
+    uid = f"usr_{uuid.uuid4().hex[:12]}"
+    user = UserModel(
+        id=uid,
+        email=email,
+        password_hash=hash_password(req.password),
+        full_name=req.fullName.strip(),
+        email_verified=False,
+        verification_token_hash=hash_token(raw_verify_tok),
+        verification_expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+    )
+    db.add(user)
+    db.flush()
+    ensure_user_profile_and_progress(db, user)
+
+    sid = _resolve_sid(x_session_id)
+    claim_guest_data_for_user(db, user, sid)
+    create_notification(
+        db,
+        user.id,
+        sid,
+        "account",
+        "Welcome to Gamer's Coding!",
+        "Your account is active and synchronized across Web, Desktop, and Android.",
+        link_view="dashboard",
+    )
+    token, _sess = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
+
+    email_sent = False
+    email_notice = "SMTP is not configured on this server; configure SMTP_HOST/SMTP_USER/SMTP_PASSWORD to deliver verification emails."
+    if is_smtp_configured():
+        ok, msg = send_smtp_email(
+            email,
+            "Verify your Gamer's Coding email",
+            f"Hi {user.full_name},\n\nUse this verification token in Gamer's Coding: {raw_verify_tok}\n",
+        )
+        email_sent = ok
+        email_notice = msg
+
+    return {
+        "token": token,
+        "user": serialize_user_and_profile(db, user),
+        "emailVerificationSent": email_sent,
+        "emailVerificationNotice": email_notice,
+    }
+
+
+@router.post("/auth/login")
+def login_user(
+    req: LoginRequest,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    email = req.email.strip().lower()
+    user = db.query(UserModel).filter(UserModel.email == email).first()
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    sid = _resolve_sid(x_session_id)
+    claim_guest_data_for_user(db, user, sid)
+    token, _sess = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
+    return {
+        "token": token,
+        "user": serialize_user_and_profile(db, user),
+    }
+
+
+@router.post("/auth/logout")
+def logout_user(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    if authorization and authorization.lower().startswith("bearer "):
+        raw = authorization.split(" ", 1)[1].strip()
+        if raw:
+            tok_hash = hash_token(raw)
+            sess = db.query(AuthSessionModel).filter(AuthSessionModel.token_hash == tok_hash).first()
+            if sess:
+                sess.revoked_at = datetime.now(timezone.utc)
+                db.commit()
+    return {"loggedOut": True}
+
+
+@router.get("/auth/me")
+def get_me(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
+    return {"user": serialize_user_and_profile(db, user)}
+
+
+@router.get("/auth/sessions")
+def list_active_sessions(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
+    current_hash = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        current_hash = hash_token(authorization.split(" ", 1)[1].strip())
+    rows = (
+        db.query(AuthSessionModel)
+        .filter(AuthSessionModel.user_id == user.id, AuthSessionModel.revoked_at.is_(None))
+        .order_by(AuthSessionModel.created_at.desc())
+        .all()
+    )
+    return {
+        "sessions": [
+            {
+                "id": r.token_hash[:12],
+                "platform": r.platform,
+                "deviceLabel": r.device_label or r.platform.title(),
+                "current": r.token_hash == current_hash,
+                "createdAt": r.created_at.isoformat() if r.created_at else None,
+                "expiresAt": r.expires_at.isoformat() if r.expires_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.delete("/auth/sessions/{prefix}")
+def revoke_session(
+    prefix: str,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
+    rows = db.query(AuthSessionModel).filter(AuthSessionModel.user_id == user.id).all()
+    for r in rows:
+        if r.token_hash.startswith(prefix):
+            r.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"revoked": True}
+
+
+@router.post("/auth/verify-email/request")
+def request_email_verification(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
+    if user.email_verified:
+        return {"alreadyVerified": True, "emailSent": False, "notice": "Email is already verified."}
+    raw_tok = generate_token(24)
+    user.verification_token_hash = hash_token(raw_tok)
+    user.verification_expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    db.commit()
+    if not is_smtp_configured():
+        return {
+            "alreadyVerified": False,
+            "emailSent": False,
+            "notice": "SMTP delivery is not configured (set SMTP_HOST, SMTP_USER, SMTP_PASSWORD). Cannot send verification email.",
+        }
+    ok, msg = send_smtp_email(
+        user.email,
+        "Verify your Gamer's Coding email",
+        f"Hi {user.full_name},\n\nYour email verification token is: {raw_tok}\n",
+    )
+    return {"alreadyVerified": False, "emailSent": ok, "notice": msg}
+
+
+@router.post("/auth/verify-email/confirm")
+def confirm_email_verification(
+    req: VerifyEmailConfirmRequest,
+    db: Session = Depends(get_db),
+):
+    tok_hash = hash_token(req.token.strip())
+    user = db.query(UserModel).filter(UserModel.verification_token_hash == tok_hash).first()
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid or expired verification token.")
+    exp = user.verification_expires_at
+    if exp and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp and exp < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Verification token has expired.")
+    user.email_verified = True
+    user.verification_token_hash = None
+    user.verification_expires_at = None
+    db.commit()
+    return {"verified": True, "email": user.email}
+
+
+@router.post("/auth/forgot-password")
+def forgot_password(req: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    email = req.email.strip().lower()
+    user = db.query(UserModel).filter(UserModel.email == email).first()
+    if not is_smtp_configured():
+        return {
+            "accepted": False,
+            "emailSent": False,
+            "notice": "Password reset email requires SMTP configuration (SMTP_HOST, SMTP_USER, SMTP_PASSWORD) on the backend.",
+        }
+    if user:
+        raw_reset = generate_token(24)
+        user.reset_token_hash = hash_token(raw_reset)
+        user.reset_expires_at = datetime.now(timezone.utc) + timedelta(hours=2)
+        db.commit()
+        send_smtp_email(
+            user.email,
+            "Gamer's Coding Password Reset",
+            f"Hi {user.full_name},\n\nUse this password reset token within 2 hours: {raw_reset}\n",
+        )
+    return {
+        "accepted": True,
+        "emailSent": True,
+        "notice": "If an account exists for that email, a reset token has been sent.",
+    }
+
+
+@router.post("/auth/reset-password")
+def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
+    tok_hash = hash_token(req.token.strip())
+    user = db.query(UserModel).filter(UserModel.reset_token_hash == tok_hash).first()
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
+    exp = user.reset_expires_at
+    if exp and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp and exp < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Password reset token has expired.")
+    user.password_hash = hash_password(req.newPassword)
+    user.reset_token_hash = None
+    user.reset_expires_at = None
+    db.commit()
+    return {"reset": True}
+
+
+@router.post("/auth/change-password")
+def change_password(
+    req: ChangePasswordRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
+    if user.password_hash and not verify_password(req.currentPassword, user.password_hash):
+        raise HTTPException(status_code=401, detail="Current password is incorrect.")
+    user.password_hash = hash_password(req.newPassword)
+    user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"changed": True}
+
+
+@router.get("/auth/github/url")
+def github_oauth_url(redirectUri: Optional[str] = None):
+    state = generate_token(16)
+    url = build_github_authorize_url(state=state, redirect_uri=redirectUri)
+    return {"url": url, "state": state}
+
+
+@router.post("/auth/github/exchange")
+async def github_oauth_exchange(
+    req: GitHubExchangeRequest,
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    gh = await exchange_github_code(req.code, redirect_uri=req.redirectUri)
+    user = (
+        db.query(UserModel)
+        .filter(or_(UserModel.github_id == gh["github_id"], UserModel.email == gh["email"]))
+        .first()
+    )
+    if not user:
+        user = UserModel(
+            id=f"usr_{uuid.uuid4().hex[:12]}",
+            email=gh["email"],
+            full_name=gh["full_name"],
+            avatar_url=gh["avatar_url"],
+            email_verified=True,
+            github_id=gh["github_id"],
+            github_username=gh["github_username"],
+        )
+        db.add(user)
+        db.flush()
+    else:
+        user.github_id = gh["github_id"]
+        user.github_username = gh["github_username"]
+        if not user.avatar_url and gh["avatar_url"]:
+            user.avatar_url = gh["avatar_url"]
+        user.email_verified = True
+    ensure_user_profile_and_progress(db, user)
+    sid = _resolve_sid(x_session_id)
+    claim_guest_data_for_user(db, user, sid)
+    token, _ = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
+    return {"token": token, "user": serialize_user_and_profile(db, user)}
+
+
+@router.put("/profile")
+def update_profile(
+    req: ProfileUpdateRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
+    profile = ensure_user_profile_and_progress(db, user)
+    if req.fullName is not None:
+        user.full_name = req.fullName.strip()
+    if req.avatarUrl is not None:
+        user.avatar_url = req.avatarUrl.strip()
+    if req.bio is not None:
+        profile.bio = req.bio
+    if req.education is not None:
+        profile.education = req.education
+    if req.skills is not None:
+        profile.skills_json = json.dumps([s.strip() for s in req.skills if s.strip()][:30])
+    if req.experienceLevel is not None:
+        profile.experience_level = req.experienceLevel
+    if req.experienceSummary is not None:
+        profile.experience_summary = req.experienceSummary
+    if req.careerInterests is not None:
+        profile.career_interests_json = json.dumps([s.strip() for s in req.careerInterests if s.strip()][:20])
+    if req.preferredLanguages is not None:
+        profile.preferred_languages_json = json.dumps([s.strip() for s in req.preferredLanguages if s.strip()][:15])
+    if req.notificationPrefs is not None:
+        cur = json.loads(profile.notification_prefs_json or "{}")
+        cur.update(req.notificationPrefs)
+        profile.notification_prefs_json = json.dumps(cur)
+    if req.privacySettings is not None:
+        cur = json.loads(profile.privacy_settings_json or "{}")
+        cur.update(req.privacySettings)
+        profile.privacy_settings_json = json.dumps(cur)
+    user.updated_at = datetime.now(timezone.utc)
+    profile.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"user": serialize_user_and_profile(db, user)}
+
+
+@router.put("/profile/theme")
+def update_theme(
+    req: ThemeUpdateRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    tid = req.themeId.strip().lower()
+    if tid not in ALLOWED_THEMES:
+        raise HTTPException(status_code=400, detail=f"Unsupported theme '{req.themeId}'.")
+    user = resolve_user_from_bearer(db, authorization)
+    if user:
+        profile = ensure_user_profile_and_progress(db, user)
+        profile.theme_id = tid
+        profile.updated_at = datetime.now(timezone.utc)
+        db.commit()
+    return {"themeId": tid, "synced": bool(user)}
+
+
+@router.put("/profile/mayura")
+def update_mayura_customization(
+    req: MayuraUpdateRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = resolve_user_from_bearer(db, authorization)
+    sid = _resolve_sid(x_session_id)
+    ach = build_achievements_payload(db, user.id if user else None, sid)
+    unlocked = set(ach["unlockedMayuraItems"])
+
+    cfg: Dict[str, Any] = {
+        "accessory": "none",
+        "effect": "none",
+        "background": "default",
+        "unlocked": sorted(unlocked),
+    }
+    if user:
+        profile = ensure_user_profile_and_progress(db, user)
+        stored = json.loads(profile.mayura_config_json or "{}")
+        cfg.update(stored)
+        cfg["unlocked"] = sorted(unlocked)
+
+    for key, val in (("accessory", req.accessory), ("effect", req.effect), ("background", req.background)):
+        if val is not None:
+            if val not in ("none", "default") and val not in unlocked:
+                raise HTTPException(status_code=403, detail=f"Customization '{val}' is not unlocked yet.")
+            cfg[key] = val
+
+    if user:
+        profile = ensure_user_profile_and_progress(db, user)
+        profile.mayura_config_json = json.dumps(cfg)
+        profile.updated_at = datetime.now(timezone.utc)
+        db.commit()
+    return {"mayuraConfig": cfg, "synced": bool(user)}
+
+
+@router.post("/admin/backup")
+def trigger_sqlite_backup(authorization: Optional[str] = Header(default=None), db: Session = Depends(get_db)):
+    user = resolve_user_from_bearer(db, authorization)
+    backup = create_sqlite_backup()
+    return {
+        "created": backup is not None,
+        "filename": backup.name if backup else None,
+        "authenticatedUser": bool(user),
+    }
+
+
+@router.get("/dashboard")
+def get_user_dashboard(
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = resolve_user_from_bearer(db, authorization)
+    sid = _resolve_sid(x_session_id)
+    uid = user.id if user else None
+
+    def owner_filter(model: Any):
+        if uid:
+            return model.user_id == uid
+        return model.session_id == sid
+
+    prog = get_or_create_progress(db, uid)
+    ach = build_achievements_payload(db, uid, sid)
+    roadmaps = db.query(RoadmapProgressModel).filter(owner_filter(RoadmapProgressModel)).all()
+    programs = db.query(CodeProgramModel).filter(owner_filter(CodeProgramModel)).order_by(CodeProgramModel.updated_at.desc()).limit(15).all()
+    notes_count = db.query(NoteModel).count() if not uid else db.query(NoteModel).filter(or_(NoteModel.user_id == uid, NoteModel.user_id.is_(None))).count()
+    bookmarks_count = db.query(BookmarkModel).count() if not uid else db.query(BookmarkModel).filter(or_(BookmarkModel.user_id == uid, BookmarkModel.user_id.is_(None))).count()
+    chats_count = db.query(ConversationModel).filter(owner_filter(ConversationModel)).count()
+    interviews = db.query(InterviewSessionModel).filter(owner_filter(InterviewSessionModel)).order_by(InterviewSessionModel.updated_at.desc()).limit(10).all()
+    reports = db.query(InterviewReportModel).filter(owner_filter(InterviewReportModel)).order_by(InterviewReportModel.created_at.desc()).limit(10).all()
+    unread_notifs = db.query(NotificationModel).filter(owner_filter(NotificationModel), NotificationModel.is_read.is_(False)).count()
+    offline_count = db.query(OfflineSyncRecordModel).filter(owner_filter(OfflineSyncRecordModel)).count()
+
+    return {
+        "authenticated": bool(user),
+        "user": serialize_user_and_profile(db, user) if user else None,
+        "progress": {
+            "xp": prog.xp or 0,
+            "streakDays": prog.streak_days or 1,
+            "completedLessons": json.loads(prog.completed_lessons_json or "[]"),
+            "completedConcepts": json.loads(prog.completed_concepts_json or "[]"),
+            "quizzesPassed": prog.quizzes_passed or 0,
+            "tracesRun": prog.traces_run or 0,
+            "questionsAnalyzed": prog.questions_analyzed or 0,
+            "lastPosition": json.loads(prog.last_position_json or "{}"),
+        },
+        "roadmaps": [
+            {
+                "roadmapId": r.roadmap_id,
+                "completedLessons": json.loads(r.completed_lessons_json or "[]"),
+                "lastLessonId": r.last_lesson_id,
+                "progressPercent": r.progress_percent or 0,
+                "updatedAt": r.updated_at.isoformat() if r.updated_at else None,
+            }
+            for r in roadmaps
+        ],
+        "savedPrograms": [
+            {
+                "id": p.id,
+                "title": p.title,
+                "language": p.language,
+                "updatedAt": p.updated_at.isoformat() if p.updated_at else None,
+            }
+            for p in programs
+        ],
+        "counts": {
+            "notes": notes_count,
+            "bookmarks": bookmarks_count,
+            "chats": chats_count,
+            "interviews": len(interviews),
+            "reports": len(reports),
+            "unreadNotifications": unread_notifs,
+            "offlineSyncEvents": offline_count,
+        },
+        "achievements": ach,
+        "recentReports": [
+            {
+                "id": rep.id,
+                "interviewId": rep.interview_id,
+                "role": rep.role,
+                "overallScore": rep.overall_score,
+                "passed": bool(rep.passed),
+                "createdAt": rep.created_at.isoformat() if rep.created_at else None,
+            }
+            for rep in reports
+        ],
+    }

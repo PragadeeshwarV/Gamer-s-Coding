@@ -9,6 +9,33 @@ import type {
 } from '@shared/types';
 
 const API_OVERRIDE_KEY = 'gamers_coding_api_url';
+const AUTH_TOKEN_KEY = 'gamers_coding_auth_token';
+
+export function getAuthToken(): string | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  return window.localStorage.getItem(AUTH_TOKEN_KEY);
+}
+
+export function setAuthToken(token: string | null): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+  else window.localStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+export function detectClientPlatform(): 'web' | 'desktop' | 'android' {
+  if (isNativeCapacitorApp()) return 'android';
+  if (typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent)) return 'desktop';
+  return 'web';
+}
+
+export function isNativeCapacitorApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  }).Capacitor;
+  if (!cap) return false;
+  return typeof cap.isNativePlatform === 'function' ? cap.isNativePlatform() : true;
+}
 
 export function getApiBase(): string {
   const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
@@ -17,8 +44,9 @@ export function getApiBase(): string {
     const saved = window.localStorage?.getItem(API_OVERRIDE_KEY)?.trim();
     if (saved && /^https?:\/\//i.test(saved)) {
       const isHttpsPage = window.location?.protocol === 'https:';
-      // Avoid Mixed Content ("Failed to fetch") when a stale http:// URL was saved before HTTPS deploy
-      if (!isHttpsPage || /^https:\/\//i.test(saved)) {
+      // Avoid Mixed Content ("Failed to fetch") when a stale http:// URL was saved before HTTPS deploy,
+      // while still allowing LAN http:// backend URLs inside the native Android Capacitor app.
+      if (!isHttpsPage || /^https:\/\//i.test(saved) || isNativeCapacitorApp()) {
         return saved.replace(/\/+$/, '');
       }
     }
@@ -89,11 +117,13 @@ async function parseJsonErrorMessage(res: Response): Promise<string> {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const base = getApiBase();
+  const authToken = getAuthToken();
   const fetchInit: RequestInit = {
     ...init,
     headers: {
       'Content-Type': 'application/json',
       'X-Session-Id': getClientSessionId(),
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       ...(init?.headers || {}),
     },
   };
@@ -154,6 +184,10 @@ function uploadFormWithProgress<T>(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${getApiBase()}${url}`);
     xhr.setRequestHeader('X-Session-Id', getClientSessionId());
+    const authToken = getAuthToken();
+    if (authToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
+    }
 
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable && onProgress) {
@@ -392,8 +426,10 @@ export const apiClient = {
     ),
 
   // Persistent Chat History APIs
-  listConversations: () =>
-    requestJson<{ sessionId: string; conversations: ConversationSummary[] }>('/api/conversations'),
+  listConversations: (q?: string) => {
+    const qs = q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+    return requestJson<{ sessionId: string; conversations: ConversationSummary[] }>(`/api/conversations${qs}`);
+  },
 
   createConversation: (payload?: { title?: string; contextType?: string; context?: Record<string, unknown> }) =>
     requestJson<ConversationDetail>('/api/conversations', {
@@ -479,11 +515,13 @@ export const apiClient = {
       signal?: AbortSignal;
     }
   ): Promise<void> => {
+    const authToken = getAuthToken();
     const res = await fetch(`${getApiBase()}/api/conversations/${conversationId}/messages/stream`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Session-Id': getClientSessionId(),
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       },
       body: JSON.stringify(payload),
       signal: callbacks.signal,
@@ -716,7 +754,759 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ action, ...(extra || {}) }),
     }),
+
+  // -------- Auth, Profile, Themes & Dashboard --------
+  getAuthConfig: () =>
+    requestJson<{
+      githubOAuthConfigured: boolean;
+      emailDeliveryConfigured: boolean;
+      requiredEnvForGitHub: string[];
+      requiredEnvForEmail: string[];
+      supportedThemes: string[];
+    }>('/api/auth/config'),
+
+  register: (payload: {
+    email: string;
+    password: string;
+    fullName: string;
+    platform?: string;
+    deviceLabel?: string;
+  }) =>
+    requestJson<{
+      token: string;
+      user: AuthenticatedUser;
+      emailVerificationSent: boolean;
+      emailVerificationNotice: string;
+    }>('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+
+  login: (payload: { email: string; password: string; platform?: string; deviceLabel?: string }) =>
+    requestJson<{ token: string; user: AuthenticatedUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  logout: () => requestJson<{ loggedOut: boolean }>('/api/auth/logout', { method: 'POST' }),
+  getMe: () => requestJson<{ user: AuthenticatedUser }>('/api/auth/me'),
+  listAuthSessions: () =>
+    requestJson<{
+      sessions: Array<{
+        id: string;
+        platform: string;
+        deviceLabel: string;
+        current: boolean;
+        createdAt: string | null;
+        expiresAt: string | null;
+      }>;
+    }>('/api/auth/sessions'),
+  revokeAuthSession: (prefix: string) =>
+    requestJson<{ revoked: boolean }>(`/api/auth/sessions/${prefix}`, { method: 'DELETE' }),
+  requestEmailVerification: () =>
+    requestJson<{ alreadyVerified: boolean; emailSent: boolean; notice: string }>(
+      '/api/auth/verify-email/request',
+      { method: 'POST' }
+    ),
+  confirmEmailVerification: (token: string) =>
+    requestJson<{ verified: boolean; email: string }>('/api/auth/verify-email/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }),
+  forgotPassword: (email: string) =>
+    requestJson<{ accepted: boolean; emailSent: boolean; notice: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (token: string, newPassword: string) =>
+    requestJson<{ reset: boolean }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    requestJson<{ changed: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  getGithubOAuthUrl: (redirectUri?: string) =>
+    requestJson<{ url: string; state: string }>(
+      `/api/auth/github/url${redirectUri ? `?redirectUri=${encodeURIComponent(redirectUri)}` : ''}`
+    ),
+  exchangeGithubCode: (payload: {
+    code: string;
+    redirectUri?: string;
+    platform?: string;
+    deviceLabel?: string;
+  }) =>
+    requestJson<{ token: string; user: AuthenticatedUser }>('/api/auth/github/exchange', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateProfile: (payload: Partial<UserProfileData> & { fullName?: string; avatarUrl?: string }) =>
+    requestJson<{ user: AuthenticatedUser }>('/api/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  updateTheme: (themeId: string) =>
+    requestJson<{ themeId: string; synced: boolean }>('/api/profile/theme', {
+      method: 'PUT',
+      body: JSON.stringify({ themeId }),
+    }),
+  updateMayuraCustomization: (payload: { accessory?: string; effect?: string; background?: string }) =>
+    requestJson<{ mayuraConfig: MayuraCustomizationConfig; synced: boolean }>('/api/profile/mayura', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getDashboard: () => requestJson<DashboardSummary>('/api/dashboard'),
+
+  // -------- Playground --------
+  runPlayground: (payload: {
+    programId?: string;
+    title?: string;
+    language: string;
+    code: string;
+    customInput?: string;
+    testCases?: Array<{ label: string; call: string; expected: string }>;
+  }) =>
+    requestJson<PlaygroundRunResult>('/api/playground/run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listPlaygroundPrograms: () =>
+    requestJson<{ programs: SavedProgramItem[] }>('/api/playground/programs'),
+  savePlaygroundProgram: (payload: {
+    title: string;
+    language: string;
+    code: string;
+    customInput?: string;
+    testCases?: Array<{ label: string; call: string; expected: string }>;
+    lastOutput?: string;
+    lastError?: string;
+  }) =>
+    requestJson<{ id: string; title: string; newlyUnlocked: string[] }>('/api/playground/programs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updatePlaygroundProgram: (
+    id: string,
+    payload: {
+      title: string;
+      language: string;
+      code: string;
+      customInput?: string;
+      testCases?: Array<{ label: string; call: string; expected: string }>;
+      lastOutput?: string;
+      lastError?: string;
+    }
+  ) =>
+    requestJson<{ id: string; title: string; updatedAt: string }>(`/api/playground/programs/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deletePlaygroundProgram: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/api/playground/programs/${id}`, { method: 'DELETE' }),
+  listPlaygroundRevisions: (programId?: string) =>
+    requestJson<{ revisions: CodeRevisionItem[] }>(
+      `/api/playground/revisions${programId ? `?programId=${encodeURIComponent(programId)}` : ''}`
+    ),
+
+  // -------- Roadmaps --------
+  getRoadmaps: () => requestJson<{ roadmaps: RoadmapItem[] }>('/api/roadmaps'),
+  updateRoadmapProgress: (
+    roadmapId: string,
+    payload: { lessonId: string; completed?: boolean; exerciseChoice?: number }
+  ) =>
+    requestJson<{
+      roadmapId: string;
+      completedLessonIds: string[];
+      exerciseResults: Record<string, boolean>;
+      exerciseCorrect: boolean | null;
+      explanation: string | null;
+      lastLessonId: string | null;
+      progressPercent: number;
+      newlyUnlocked: string[];
+    }>(`/api/roadmaps/${roadmapId}/progress`, { method: 'POST', body: JSON.stringify(payload) }),
+
+  // -------- Achievements, Battles, Offline, Feedback, Notifications --------
+  getAchievements: () => requestJson<AchievementsPayload>('/api/achievements'),
+  getBattleProblems: () => requestJson<{ problems: BattleProblem[] }>('/api/battles/problems'),
+  listBattles: () =>
+    requestJson<{
+      battles: CodingBattleItem[];
+      leaderboard: Array<{ participantName: string; totalScore: number; matches: number; bestScore: number }>;
+    }>('/api/battles'),
+  createBattle: (payload: {
+    problemId: string;
+    language: string;
+    opponentType: 'ai_practice' | 'open_invite';
+    participantName?: string;
+    durationSec?: number;
+  }) => requestJson<CodingBattleItem>('/api/battles', { method: 'POST', body: JSON.stringify(payload) }),
+  joinBattle: (inviteCode: string, participantName?: string) =>
+    requestJson<CodingBattleItem>(
+      `/api/battles/join/${encodeURIComponent(inviteCode)}?participantName=${encodeURIComponent(participantName || 'Challenger')}`,
+      { method: 'POST' }
+    ),
+  submitBattle: (battleId: string, payload: { code: string; language: string; participantName?: string }) =>
+    requestJson<{ submission: BattleSubmissionResult; battle: CodingBattleItem; newlyUnlocked: string[] }>(
+      `/api/battles/${battleId}/submit`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  getOfflinePacks: () =>
+    requestJson<{
+      packs: OfflinePackItem[];
+      offlineCapabilities: { supportedOffline: string[]; requiresBackend: string[] };
+    }>('/api/offline/packs'),
+  syncOfflineEvents: (
+    events: Array<{ packId: string; action: string; payload: Record<string, unknown>; clientUpdatedAt: string }>
+  ) =>
+    requestJson<{ syncedCount: number; deduplicatedCount: number; newlyUnlocked: string[] }>(
+      '/api/offline/sync',
+      { method: 'POST', body: JSON.stringify({ events }) }
+    ),
+
+  listFeedback: () => requestJson<{ feedback: FeedbackItem[] }>('/api/feedback'),
+  submitFeedback: (payload: {
+    category: 'app' | 'lesson' | 'mayura' | 'interview' | 'bug' | 'feature';
+    targetId?: string;
+    rating: number;
+    title: string;
+    comment: string;
+  }) => requestJson<FeedbackItem>('/api/feedback', { method: 'POST', body: JSON.stringify(payload) }),
+
+  listNotifications: () =>
+    requestJson<{ unreadCount: number; notifications: NotificationItem[] }>('/api/notifications'),
+  markNotificationRead: (id: string) =>
+    requestJson<{ read: boolean }>(`/api/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () =>
+    requestJson<{ readAll: boolean }>('/api/notifications/read-all', { method: 'POST' }),
+
+  // -------- Adaptive Multi-Round Interview Simulator & Prep Mode --------
+  getInterviewCatalog: () => requestJson<InterviewCatalog>('/api/interviews/catalog'),
+  listInterviews: () =>
+    requestJson<{
+      interviews: InterviewListSummary[];
+      reports: InterviewReportSummary[];
+      weakAreas: Array<{ category: string; avgScore: number; attempts: number }>;
+    }>('/api/interviews'),
+  startInterview: (payload: {
+    mode: 'simulation' | 'preparation';
+    role: string;
+    companyStyle: string;
+    domain: string;
+    experienceLevel: 'beginner' | 'fresher' | 'internship' | 'experienced';
+    difficulty: 'adaptive' | 'easy' | 'medium' | 'hard';
+    language: string;
+    jobDescription?: string;
+    skills?: string[];
+    includeGroupDiscussion?: boolean;
+    topicFocus?: string;
+  }) => requestJson<InterviewSessionDetail>('/api/interviews', { method: 'POST', body: JSON.stringify(payload) }),
+  getInterviewDetail: (id: string) => requestJson<InterviewSessionDetail>(`/api/interviews/${id}`),
+  submitInterviewAnswer: (
+    id: string,
+    payload: {
+      turnId?: string;
+      answer: string;
+      codeSubmission?: string;
+      codeLanguage?: string;
+      voiceTranscriptConsent?: boolean;
+      mcqSelectedIndex?: number;
+      timestampOffsetSec?: number;
+    }
+  ) =>
+    requestJson<{
+      evaluation: InterviewTurnEvaluation;
+      codeEvaluation: PlaygroundRunResult | null;
+      newlyUnlocked: string[];
+      interview: InterviewSessionDetail;
+    }>(`/api/interviews/${id}/answer`, { method: 'POST', body: JSON.stringify(payload) }),
+  clarifyInterviewQuestion: (
+    id: string,
+    payload: { turnId?: string; intent: 'clarify' | 'repeat'; utterance?: string }
+  ) =>
+    requestJson<{ reply: string; aiProvider: string; turnId: string }>(`/api/interviews/${id}/clarify`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  retakeInterviewRound: (id: string) =>
+    requestJson<InterviewSessionDetail>(`/api/interviews/${id}/retake-round`, { method: 'POST' }),
+  finishInterview: (id: string) =>
+    requestJson<{ report: InterviewReportDetail; newlyUnlocked: string[]; interview: InterviewSessionDetail }>(
+      `/api/interviews/${id}/finish`,
+      { method: 'POST' }
+    ),
+
+  // -------- Temporary Consented Video/Audio Interview Recordings (30-min Expiry) --------
+  listRecordings: (interviewId?: string) => {
+    const qs = interviewId ? `?interviewId=${encodeURIComponent(interviewId)}` : '';
+    return requestJson<{ retentionMinutes: number; recordings: InterviewRecordingItem[] }>(
+      `/api/interviews/recordings${qs}`
+    );
+  },
+  createRecordingSession: (payload: {
+    interviewId?: string | null;
+    mode: 'simulator' | 'preparation' | 'real_world';
+    title: string;
+    role: string;
+    mimeType?: string;
+    cameraConsented: boolean;
+    micConsented: boolean;
+    recordingConsented: boolean;
+    aiTrainingOptedIn?: boolean;
+    thirdPartyConsentConfirmed?: boolean;
+    consentStatement?: string;
+  }) =>
+    requestJson<{ recording: InterviewRecordingItem }>('/api/interviews/recordings/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getRecordingDetail: (recId: string) =>
+    requestJson<{ recording: InterviewRecordingItem }>(`/api/interviews/recordings/${recId}`),
+  uploadRecordingChunk: async (
+    recId: string,
+    chunkIndex: number,
+    blob: Blob,
+    durationSec: number,
+    timelineMarkers?: RecordingTimelineMarker[]
+  ) => {
+    const form = new FormData();
+    form.append('chunkIndex', String(chunkIndex));
+    form.append('durationSec', String(durationSec));
+    if (timelineMarkers) {
+      form.append('timelineMarkersJson', JSON.stringify(timelineMarkers));
+    }
+    form.append('file', blob, `chunk_${chunkIndex}.webm`);
+    const headers: Record<string, string> = { 'X-Session-Id': getClientSessionId() };
+    const authToken = getAuthToken();
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    const res = await fetch(`${getApiBase()}/api/interviews/recordings/${recId}/chunks`, {
+      method: 'POST',
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { detail?: string };
+      throw new Error(errData.detail || `Chunk upload failed (HTTP ${res.status})`);
+    }
+    return res.json() as Promise<{ accepted: boolean; chunkIndex: number; chunkCount: number; totalBytes: number }>;
+  },
+  updateRecordingMarkers: (recId: string, durationSec: number, timelineMarkers: RecordingTimelineMarker[]) =>
+    requestJson<{ recording: InterviewRecordingItem }>(`/api/interviews/recordings/${recId}/markers`, {
+      method: 'POST',
+      body: JSON.stringify({ durationSec, timelineMarkers }),
+    }),
+  finalizeRecording: (
+    recId: string,
+    payload: { durationSec: number; timelineMarkers: RecordingTimelineMarker[]; mimeType?: string }
+  ) =>
+    requestJson<{ recording: InterviewRecordingItem }>(`/api/interviews/recordings/${recId}/finalize`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  withdrawRecordingConsent: (recId: string, reason = 'Candidate withdrew recording consent') =>
+    requestJson<{ recording: InterviewRecordingItem }>(
+      `/api/interviews/recordings/${recId}/withdraw?reason=${encodeURIComponent(reason)}`,
+      { method: 'POST' }
+    ),
+  issueRecordingAccessToken: async (recId: string, purpose: 'stream' | 'download') => {
+    const res = await requestJson<{
+      token: string;
+      purpose: 'stream' | 'download';
+      tokenExpiresAt: string;
+      mediaPath: string;
+      recording: InterviewRecordingItem;
+    }>(`/api/interviews/recordings/${recId}/access-token`, {
+      method: 'POST',
+      body: JSON.stringify({ purpose }),
+    });
+    return {
+      ...res,
+      fullMediaUrl: `${getApiBase()}${res.mediaPath}`,
+    };
+  },
+  deleteRecording: (recId: string) =>
+    requestJson<{ deleted: boolean; recording: InterviewRecordingItem }>(`/api/interviews/recordings/${recId}`, {
+      method: 'DELETE',
+    }),
 };
+
+export interface MayuraCustomizationConfig {
+  accessory: string;
+  effect: string;
+  background: string;
+  unlocked: string[];
+}
+
+export interface UserProfileData {
+  bio: string;
+  education: string;
+  skills: string[];
+  experienceLevel: string;
+  experienceSummary: string;
+  careerInterests: string[];
+  preferredLanguages: string[];
+  themeId: string;
+  mayuraConfig: MayuraCustomizationConfig;
+  notificationPrefs: Record<string, boolean>;
+  privacySettings: Record<string, boolean>;
+}
+
+export interface AuthenticatedUser {
+  id: string;
+  email: string;
+  fullName: string;
+  avatarUrl: string;
+  emailVerified: boolean;
+  githubUsername: string | null;
+  createdAt: string | null;
+  profile: UserProfileData;
+}
+
+export interface AchievementsPayload {
+  badges: Array<{ id: string; title: string; description: string; category: string; mayuraUnlock: string | null; unlocked: boolean }>;
+  unlockedIds: string[];
+  unlockedMayuraItems: string[];
+  mayuraCatalog: Array<{ id: string; slot: string; label: string; requirement: string }>;
+}
+
+export interface DashboardSummary {
+  authenticated: boolean;
+  user: AuthenticatedUser | null;
+  progress: {
+    xp: number;
+    streakDays: number;
+    completedLessons: string[];
+    completedConcepts: string[];
+    quizzesPassed: number;
+    tracesRun: number;
+    questionsAnalyzed: number;
+    lastPosition: Record<string, unknown>;
+  };
+  roadmaps: Array<{ roadmapId: string; completedLessons: string[]; lastLessonId: string | null; progressPercent: number; updatedAt: string | null }>;
+  savedPrograms: Array<{ id: string; title: string; language: string; updatedAt: string | null }>;
+  counts: { notes: number; bookmarks: number; chats: number; interviews: number; reports: number; unreadNotifications: number; offlineSyncEvents: number };
+  achievements: AchievementsPayload;
+  recentReports: InterviewReportSummary[];
+}
+
+export interface PlaygroundRunResult {
+  success: boolean;
+  stdout: unknown[];
+  error: { errorType?: string; message?: string; line?: number; friendlyExplanation?: string; suggestedFix?: string } | null;
+  executionTimeMs: number;
+  trace: ExecutionTraceResponse;
+  testResults: Array<{ label: string; passed: boolean; actual: string; expected: string }>;
+  passedCount: number;
+  totalCount: number;
+  revisionId?: string;
+  newlyUnlocked?: string[];
+}
+
+export interface SavedProgramItem {
+  id: string;
+  title: string;
+  language: string;
+  code: string;
+  customInput: string;
+  testCases: Array<{ label: string; call: string; expected: string }>;
+  lastOutput: string;
+  lastError: string;
+  isProject: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface CodeRevisionItem {
+  id: string;
+  programId: string | null;
+  title: string;
+  language: string;
+  code: string;
+  customInput: string;
+  outputText: string;
+  errorText: string;
+  testResults: Array<{ label: string; passed: boolean; actual: string; expected: string }>;
+  passedCount: number;
+  totalCount: number;
+  executionTimeMs: number;
+  createdAt: string | null;
+}
+
+export interface RoadmapLessonItem {
+  id: string;
+  title: string;
+  summary: string;
+  explanation: string;
+  language: string;
+  code: string;
+  keyTakeaways: string[];
+  exercise: { question: string; options: string[]; correctIndex: number; explanation: string };
+  codingTask: string;
+}
+
+export interface RoadmapItem {
+  id: string;
+  title: string;
+  category: string;
+  level: string;
+  description: string;
+  estimatedHours: number;
+  lessonCount: number;
+  lessons: RoadmapLessonItem[];
+  completedLessonIds: string[];
+  exerciseResults: Record<string, boolean>;
+  lastLessonId: string | null;
+  progressPercent: number;
+}
+
+export interface BattleProblem {
+  id: string;
+  title: string;
+  difficulty: string;
+  description: string;
+  starterCode: Record<string, string>;
+  testCases: Array<{ label: string; call: string; expected: string }>;
+}
+
+export interface CodingBattleItem {
+  id: string;
+  inviteCode: string;
+  opponentType: 'ai_practice' | 'open_invite';
+  opponentLabel: string;
+  title: string;
+  problem: BattleProblem;
+  difficulty: string;
+  language: string;
+  status: string;
+  durationSec: number;
+  participants: Array<{ name: string; isAi: boolean }>;
+  submissions: Array<{
+    id: string;
+    participantName: string;
+    isAi: boolean;
+    language: string;
+    passedCount: number;
+    totalCount: number;
+    score: number;
+    executionTimeMs: number;
+    testResults: Array<{ label: string; passed: boolean; actual: string; expected: string }>;
+    createdAt: string | null;
+  }>;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface BattleSubmissionResult {
+  id: string;
+  passedCount: number;
+  totalCount: number;
+  score: number;
+  testResults: Array<{ label: string; passed: boolean; actual: string; expected: string }>;
+  error: unknown;
+}
+
+export interface OfflinePackItem {
+  id: string;
+  kind: 'roadmap' | 'glossary';
+  title: string;
+  description: string;
+  lessonCount: number;
+  data: unknown;
+  sizeBytes: number;
+}
+
+export interface FeedbackItem {
+  id: string;
+  category: 'app' | 'lesson' | 'mayura' | 'interview' | 'bug' | 'feature';
+  targetId: string | null;
+  rating: number;
+  title: string;
+  comment: string;
+  status: string;
+  responseText: string;
+  createdAt: string | null;
+}
+
+export interface NotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  linkView: string | null;
+  isRead: boolean;
+  metadata: Record<string, unknown>;
+  createdAt: string | null;
+}
+
+export interface InterviewPersona {
+  id: 'mayura' | 'lion' | 'owl' | 'fox' | 'elephant';
+  name: string;
+  title: string;
+  style: string;
+}
+
+export interface InterviewCatalog {
+  roles: string[];
+  companyStyles: Array<{ id: string; note: string }>;
+  experienceLevels: Array<'beginner' | 'fresher' | 'internship' | 'experienced'>;
+  difficulties: Array<'adaptive' | 'easy' | 'medium' | 'hard'>;
+  personas: InterviewPersona[];
+  prepTopics: string[];
+}
+
+export interface InterviewListSummary {
+  id: string;
+  mode: 'simulation' | 'preparation';
+  role: string;
+  companyStyle: string;
+  experienceLevel: string;
+  status: string;
+  overallScore: number;
+  latestRecording?: InterviewRecordingItem | null;
+  createdAt: string | null;
+}
+
+export interface RecordingTimelineMarker {
+  turnIndex?: number;
+  roundIndex?: number;
+  roundTitle?: string;
+  speakerName?: string;
+  category?: string;
+  questionText?: string;
+  offsetSec: number;
+  kind: 'round_start' | 'question' | 'answer' | 'mcq' | 'coding' | 'clarify' | 'gd' | 'note';
+}
+
+export interface RecordingAuditEntry {
+  id: string;
+  eventType: string;
+  detail: string;
+  createdAt: string | null;
+}
+
+export interface InterviewRecordingItem {
+  id: string;
+  interviewId: string | null;
+  mode: 'simulator' | 'preparation' | 'real_world';
+  title: string;
+  role: string;
+  status: 'consent_pending' | 'recording' | 'uploading' | 'finalized' | 'failed' | 'expired_pending_delete' | 'deleted' | 'deletion_failed';
+  mimeType: string;
+  chunkCount: number;
+  totalBytes: number;
+  durationSec: number;
+  cameraConsented: boolean;
+  micConsented: boolean;
+  recordingConsented: boolean;
+  aiTrainingOptedIn: boolean;
+  thirdPartyConsentConfirmed: boolean;
+  consentedAt: string | null;
+  withdrawnAt: string | null;
+  startedAt: string | null;
+  finalizedAt: string | null;
+  expiresAt: string | null;
+  remainingSeconds: number;
+  isExpired: boolean;
+  availableForReplay: boolean;
+  deletedAt: string | null;
+  deletionStatus: 'active' | 'deleted' | 'pending' | 'failed';
+  deletionError: string;
+  downloadCount: number;
+  timelineMarkers: RecordingTimelineMarker[];
+  errorMessage: string;
+  retentionPolicyMinutes: number;
+  audits: RecordingAuditEntry[];
+}
+
+export interface InterviewReportSummary {
+  id: string;
+  interviewId: string;
+  role: string;
+  overallScore: number;
+  passed: boolean;
+  createdAt: string | null;
+}
+
+export interface InterviewTurnEvaluation {
+  overallScore: number;
+  criteria: { technicalAccuracy: number; reasoning: number; clarity: number; practicalUnderstanding: number };
+  strengths: string[];
+  gaps: string[];
+  adaptiveMove?: string;
+  summary: string;
+  aiProvider: string;
+}
+
+export interface InterviewTurnItem {
+  id: string;
+  roundId: string;
+  turnIndex: number;
+  speaker: 'interviewer' | 'gd_participant';
+  speakerName: string;
+  category: string;
+  questionKind: 'open' | 'mcq' | 'coding' | 'gd';
+  mcqOptions: string[];
+  mcqCorrectIndex: number | null;
+  mcqSelectedIndex: number | null;
+  questionText: string;
+  whyAsked: string;
+  competencies: string[];
+  candidateAnswer: string;
+  codeSubmission: string;
+  codeLanguage: string;
+  executionResult: Partial<PlaygroundRunResult>;
+  voiceTranscriptConsent: boolean;
+  timestampOffsetSec: number;
+  interruptedByCandidate: boolean;
+  evaluation: Partial<InterviewTurnEvaluation>;
+  score: number;
+  createdAt: string | null;
+}
+
+export interface InterviewReportDetail {
+  interviewId: string;
+  mode: string;
+  role: string;
+  companyStyle: string;
+  domain: string;
+  experienceLevel: string;
+  difficulty: string;
+  overallScore: number;
+  passed: boolean;
+  disclaimer: string;
+  rounds: Array<{ id: string; roundIndex: number; title: string; roundType: string; interviewer: InterviewPersona; status: string; score: number; feedback: string }>;
+  transcript: Array<{ id: string; roundId: string; turnIndex: number; speaker: string; speakerName: string; category: string; questionKind?: string; mcqOptions?: string[]; mcqCorrectIndex?: number | null; mcqSelectedIndex?: number | null; questionText: string; whyAsked: string; candidateAnswer: string; codeSubmission: string; codeLanguage?: string; executionResult?: Record<string, unknown>; timestampOffsetSec?: number; score: number; evaluation: Partial<InterviewTurnEvaluation>; createdAt?: string | null }>;
+  strengths: string[];
+  weaknesses: string[];
+  technicalGaps: string[];
+  communicationFeedback: string[];
+  recommendedRoadmaps: string[];
+  generatedAt: string;
+}
+
+export interface InterviewSessionDetail {
+  id: string;
+  mode: 'simulation' | 'preparation';
+  role: string;
+  companyStyle: string;
+  companyStyleNotice: string;
+  domain: string;
+  experienceLevel: string;
+  difficulty: string;
+  language: string;
+  jobDescription: string;
+  skills: string[];
+  status: string;
+  currentRoundIndex: number;
+  overallScore: number;
+  codingProblem: BattleProblem | null;
+  latestRecording?: InterviewRecordingItem | null;
+  rounds: Array<{ id: string; roundIndex: number; roundType: string; interviewer: InterviewPersona; title: string; status: string; score: number; feedback: string }>;
+  turns: InterviewTurnItem[];
+  report: InterviewReportDetail | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
 
 export function getExplanationForLevel(
   expl: { beginner: string; intermediate: string; advanced: string } | undefined,

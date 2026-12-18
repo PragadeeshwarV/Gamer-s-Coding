@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -14,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .core.config import PROJECT_ROOT, settings
@@ -24,11 +26,19 @@ from .core.database import (
     ConversationModel,
     LearningSessionModel,
     NoteModel,
+    SessionLocal,
     UserProgressModel,
     check_db_health,
     get_db,
     init_db,
 )
+from .routers.auth_router import router as auth_router
+from .routers.interview_router import router as interview_router
+from .routers.platform_router import router as platform_router
+from .routers.recording_router import router as recording_router
+from .services.recording_service import purge_expired_recordings
+from .services.achievements_service import evaluate_and_unlock_achievements, get_or_create_progress
+from .services.auth_service import resolve_user_from_bearer
 from .services.ai_tutor import (
     TutorServiceError,
     ask_contextual_tutor,
@@ -57,10 +67,31 @@ ALLOWED_CODE_EXTENSIONS = {
 ALLOWED_UPLOAD_EXTENSIONS = ALLOWED_CODE_EXTENSIONS | IMAGE_EXTENSIONS | DOCUMENT_EXTENSIONS | {".zip"}
 
 
+async def _recording_expiry_loop():
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                purge_expired_recordings(db)
+            finally:
+                db.close()
+        except Exception:
+            pass
+        await asyncio.sleep(30)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    yield
+    task = asyncio.create_task(_recording_expiry_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -149,6 +180,22 @@ def _resolve_session_id(x_session_id: Optional[str]) -> str:
     return "default-session"
 
 
+def _resolve_user_and_sid(
+    authorization: Optional[str],
+    x_session_id: Optional[str],
+    db: Session,
+):
+    user = resolve_user_from_bearer(db, authorization)
+    sid = _resolve_session_id(x_session_id)
+    return (user.id if user else None), sid
+
+
+def _conv_owner_filter(uid: Optional[str], sid: str):
+    if uid:
+        return ConversationModel.user_id == uid
+    return ConversationModel.session_id == sid
+
+
 def _auto_title_from_message(text: str) -> str:
     cleaned = " ".join(text.strip().split())
     if not cleaned:
@@ -210,11 +257,15 @@ class TutorAskRequest(BaseModel):
 class ConversationCreateRequest(BaseModel):
     title: str = Field(default="New Chat", max_length=200)
     contextType: str = Field(default="general", max_length=40)
+    category: str = Field(default="general", max_length=64)
     context: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ConversationRenameRequest(BaseModel):
     title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    category: Optional[str] = Field(default=None, max_length=64)
+    notes: Optional[str] = Field(default=None, max_length=10000)
+    isPinned: Optional[bool] = None
     context: Optional[Dict[str, Any]] = None
 
 
@@ -503,25 +554,36 @@ async def learn_any_topic(req: TopicLearnRequest):
 
 @app.get("/api/conversations")
 def list_conversations(
+    q: Optional[str] = None,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     rows = (
         db.query(ConversationModel)
-        .filter(ConversationModel.session_id == sid)
-        .order_by(ConversationModel.updated_at.desc())
-        .limit(60)
+        .filter(_conv_owner_filter(uid, sid))
+        .order_by(ConversationModel.is_pinned.desc(), ConversationModel.updated_at.desc())
+        .limit(80)
         .all()
     )
+    needle = (q or "").strip().lower()
     items = []
     for c in rows:
+        if needle:
+            title_hit = needle in (c.title or "").lower() or needle in (c.notes or "").lower()
+            msg_hit = any(needle in (m.content or "").lower() for m in c.messages)
+            if not (title_hit or msg_hit):
+                continue
         msg_count = len(c.messages)
         last_msg = c.messages[-1].content[:90] if c.messages else ""
         items.append({
             "id": c.id,
             "sessionId": c.session_id,
             "title": c.title,
+            "category": c.category or "general",
+            "notes": c.notes or "",
+            "isPinned": bool(c.is_pinned),
             "contextType": c.context_type,
             "context": json.loads(c.context_json or "{}"),
             "messageCount": msg_count,
@@ -535,16 +597,19 @@ def list_conversations(
 @app.post("/api/conversations")
 def create_conversation(
     req: ConversationCreateRequest,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     cid = f"conv_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc)
     conv = ConversationModel(
         id=cid,
+        user_id=uid,
         session_id=sid,
         title=req.title.strip() or "New Chat",
+        category=(req.category or "general").strip(),
         context_type=req.contextType,
         context_json=json.dumps(req.context),
         created_at=now,
@@ -556,6 +621,9 @@ def create_conversation(
         "id": cid,
         "sessionId": sid,
         "title": conv.title,
+        "category": conv.category,
+        "notes": "",
+        "isPinned": False,
         "contextType": conv.context_type,
         "context": req.context,
         "messages": [],
@@ -567,13 +635,14 @@ def create_conversation(
 @app.get("/api/conversations/{conversation_id}")
 def get_conversation(
     conversation_id: str,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     conv = (
         db.query(ConversationModel)
-        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .filter(ConversationModel.id == conversation_id, _conv_owner_filter(uid, sid))
         .first()
     )
     if not conv:
@@ -588,6 +657,9 @@ def get_conversation(
         "id": conv.id,
         "sessionId": conv.session_id,
         "title": conv.title,
+        "category": conv.category or "general",
+        "notes": conv.notes or "",
+        "isPinned": bool(conv.is_pinned),
         "contextType": conv.context_type,
         "context": json.loads(conv.context_json or "{}"),
         "createdAt": conv.created_at.isoformat() if conv.created_at else None,
@@ -610,19 +682,26 @@ def get_conversation(
 def update_conversation(
     conversation_id: str,
     req: ConversationRenameRequest,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     conv = (
         db.query(ConversationModel)
-        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .filter(ConversationModel.id == conversation_id, _conv_owner_filter(uid, sid))
         .first()
     )
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found for this session.")
     if req.title is not None:
         conv.title = req.title.strip()
+    if req.category is not None:
+        conv.category = req.category.strip()
+    if req.notes is not None:
+        conv.notes = req.notes
+    if req.isPinned is not None:
+        conv.is_pinned = req.isPinned
     if req.context is not None:
         conv.context_json = json.dumps(req.context)
     conv.updated_at = datetime.now(timezone.utc)
@@ -630,6 +709,9 @@ def update_conversation(
     return {
         "id": conv.id,
         "title": conv.title,
+        "category": conv.category or "general",
+        "notes": conv.notes or "",
+        "isPinned": bool(conv.is_pinned),
         "context": json.loads(conv.context_json or "{}"),
         "updatedAt": conv.updated_at.isoformat(),
     }
@@ -638,13 +720,14 @@ def update_conversation(
 @app.delete("/api/conversations/{conversation_id}")
 def delete_conversation(
     conversation_id: str,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     conv = (
         db.query(ConversationModel)
-        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .filter(ConversationModel.id == conversation_id, _conv_owner_filter(uid, sid))
         .first()
     )
     if not conv:
@@ -774,13 +857,14 @@ def _persist_conversation_turn(
 @app.delete("/api/conversations/{conversation_id}/messages")
 def clear_conversation_messages(
     conversation_id: str,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     conv = (
         db.query(ConversationModel)
-        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .filter(ConversationModel.id == conversation_id, _conv_owner_filter(uid, sid))
         .first()
     )
     if not conv:
@@ -796,13 +880,14 @@ def clear_conversation_messages(
 async def send_conversation_message(
     conversation_id: str,
     req: ConversationMessageRequest,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     conv = (
         db.query(ConversationModel)
-        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .filter(ConversationModel.id == conversation_id, _conv_owner_filter(uid, sid))
         .first()
     )
     if not conv:
@@ -819,13 +904,14 @@ async def send_conversation_message(
 async def stream_conversation_message(
     conversation_id: str,
     req: ConversationMessageRequest,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     conv = (
         db.query(ConversationModel)
-        .filter(ConversationModel.id == conversation_id, ConversationModel.session_id == sid)
+        .filter(ConversationModel.id == conversation_id, _conv_owner_filter(uid, sid))
         .first()
     )
     if not conv:
@@ -1003,7 +1089,10 @@ def get_glossary(q: Optional[str] = None, topic: Optional[str] = None):
 # ----------------- Verified Multi-Platform Releases -----------------
 
 
+import zipfile
+
 RELEASE_DIR = PROJECT_ROOT / "release-builds"
+MIN_RELEASE_ARTIFACT_BYTES = 100 * 1024
 RELEASE_ARTIFACTS = {
     "windows": {
         "filename": "Gamers-Coding-Setup.exe",
@@ -1023,12 +1112,35 @@ RELEASE_ARTIFACTS = {
 }
 
 
+def _is_valid_release_artifact(platform_id: str, path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size < MIN_RELEASE_ARTIFACT_BYTES:
+        return False
+    try:
+        if platform_id == "windows":
+            with path.open("rb") as f:
+                return f.read(2) == b"MZ"
+        if platform_id == "android":
+            if not zipfile.is_zipfile(path):
+                return False
+            with zipfile.ZipFile(path, "r") as zf:
+                return "AndroidManifest.xml" in zf.namelist()
+        if platform_id == "android_aab":
+            if not zipfile.is_zipfile(path):
+                return False
+            with zipfile.ZipFile(path, "r") as zf:
+                names = set(zf.namelist())
+                return "BundleConfig.pb" in names or "base/manifest/AndroidManifest.xml" in names
+    except Exception:
+        return False
+    return False
+
+
 @app.get("/api/downloads")
 def list_verified_downloads():
     items: Dict[str, Any] = {}
     for key, spec in RELEASE_ARTIFACTS.items():
         path = RELEASE_DIR / spec["filename"]
-        exists = path.is_file() and path.stat().st_size > 1024
+        exists = _is_valid_release_artifact(key, path)
         items[key] = {
             "platform": key,
             "label": spec["label"],
@@ -1045,7 +1157,7 @@ def _serve_verified_artifact(platform_id: str, head_only: bool = False):
     if not spec:
         raise HTTPException(status_code=404, detail="Unknown download platform.")
     path = RELEASE_DIR / spec["filename"]
-    if not path.is_file() or path.stat().st_size <= 1024:
+    if not _is_valid_release_artifact(platform_id, path):
         raise HTTPException(
             status_code=404,
             detail=f"Verified build for '{platform_id}' is not currently available.",
@@ -1199,8 +1311,17 @@ def _serialize_note(r: NoteModel) -> Dict[str, Any]:
 
 
 @app.get("/api/notes")
-def list_notes(q: Optional[str] = None, topic: Optional[str] = None, db: Session = Depends(get_db)):
+def list_notes(
+    q: Optional[str] = None,
+    topic: Optional[str] = None,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
     query = db.query(NoteModel)
+    if uid:
+        query = query.filter(or_(NoteModel.user_id == uid, NoteModel.user_id.is_(None)))
     if topic and topic != "all":
         query = query.filter(NoteModel.concept_tag == topic)
     rows = query.order_by(NoteModel.created_at.desc()).all()
@@ -1218,11 +1339,19 @@ def list_notes(q: Optional[str] = None, topic: Optional[str] = None, db: Session
 
 
 @app.post("/api/notes")
-def create_note(req: NoteCreateRequest, db: Session = Depends(get_db)):
+def create_note(
+    req: NoteCreateRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
     nid = str(uuid.uuid4())[:10]
     now = datetime.now(timezone.utc)
     row = NoteModel(
         id=nid,
+        user_id=uid,
+        session_id=sid,
         title=req.title.strip(),
         body=req.body.strip(),
         concept_tag=(req.conceptTag or "general").strip(),
@@ -1267,11 +1396,13 @@ def delete_note(note_id: str, db: Session = Depends(get_db)):
 
 
 @app.get("/api/progress")
-def get_progress(db: Session = Depends(get_db)):
-    prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-    if not prog:
-        init_db()
-        prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
+def get_progress(
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    prog = get_or_create_progress(db, uid)
     return {
         "xp": prog.xp,
         "streakDays": prog.streak_days,
@@ -1290,11 +1421,14 @@ def get_progress(db: Session = Depends(get_db)):
 
 
 @app.post("/api/progress/event")
-def record_progress(req: ProgressEventRequest, db: Session = Depends(get_db)):
-    prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-    if not prog:
-        init_db()
-        prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
+def record_progress(
+    req: ProgressEventRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    prog = get_or_create_progress(db, uid)
 
     completed_concepts = json.loads(prog.completed_concepts_json or "[]")
     completed_lessons = json.loads(prog.completed_lessons_json or "[]")
@@ -1339,13 +1473,21 @@ def record_progress(req: ProgressEventRequest, db: Session = Depends(get_db)):
     prog.achievements_json = json.dumps(achievements)
     prog.updated_at = datetime.now(timezone.utc)
     db.commit()
+    evaluate_and_unlock_achievements(db, uid, sid)
+    prog = get_or_create_progress(db, uid)
     return {
         "xp": prog.xp,
         "completedConcepts": completed_concepts,
         "completedLessons": completed_lessons,
         "recentTopics": recent_topics,
-        "achievements": achievements,
+        "achievements": json.loads(prog.achievements_json or "[]"),
     }
+
+
+app.include_router(auth_router)
+app.include_router(platform_router)
+app.include_router(recording_router)
+app.include_router(interview_router)
 
 
 # ----------------- Standalone Production SPA Serving -----------------

@@ -20,6 +20,51 @@
     --ink-secondary: #94A3B8;
   }
 
+  html[data-theme="monokai"] {
+    --bg-canvas: #1E1F1C;
+    --bg-surface: #272822;
+    --bg-muted: #32332C;
+    --border-hairline: #49483E;
+    --ink-primary: #F8F8F2;
+    --ink-secondary: #A6E22E;
+  }
+
+  html[data-theme="dracula"] {
+    --bg-canvas: #1E1F29;
+    --bg-surface: #282A36;
+    --bg-muted: #343746;
+    --border-hairline: #44475A;
+    --ink-primary: #F8F8F2;
+    --ink-secondary: #BD93F9;
+  }
+
+  html[data-theme="nord"] {
+    --bg-canvas: #242933;
+    --bg-surface: #2E3440;
+    --bg-muted: #3B4252;
+    --border-hairline: #4C566A;
+    --ink-primary: #ECEFF4;
+    --ink-secondary: #88C0D0;
+  }
+
+  html[data-theme="solarized"] {
+    --bg-canvas: #FDF6E3;
+    --bg-surface: #FFFBF0;
+    --bg-muted: #EEE8D5;
+    --border-hairline: #DDD6C1;
+    --ink-primary: #073642;
+    --ink-secondary: #586E75;
+  }
+
+  html[data-theme="oceanic"] {
+    --bg-canvas: #091520;
+    --bg-surface: #102030;
+    --bg-muted: #172C40;
+    --border-hairline: #24405B;
+    --ink-primary: #E2F1F8;
+    --ink-secondary: #5EEAD4;
+  }
+
   html, body {
     max-width: 100%;
     overflow-x: clip;

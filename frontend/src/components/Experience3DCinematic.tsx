@@ -27,6 +27,16 @@ interface Props {
 
 const FADE_DURATION_MS = 650;
 
+type CinematicViewportMode = 'desktop' | 'tablet' | 'mobile_portrait' | 'mobile_landscape';
+
+function getCinematicViewportMode(w: number, h: number): CinematicViewportMode {
+  const aspect = w / Math.max(1, h);
+  if (w >= 1024 && aspect >= 1.15) return 'desktop';
+  if (h < 520 && aspect >= 1.15) return 'mobile_landscape';
+  if (w < 640 && aspect < 1.0) return 'mobile_portrait';
+  return 'tablet';
+}
+
 function isWebGLSupported(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   try {
@@ -620,12 +630,67 @@ export const Experience3DCinematic: React.FC<Props> = ({
 
     const gc = buildArchitecturalGC();
     const isRareCenterGala = sequence.mayuraMotion === 'center_gala_fan';
-    gc.root.position.set(isRareCenterGala ? -1.15 : -1.02, 0, isRareCenterGala ? -0.35 : 0.05);
-    scene.add(gc.root);
+    const gcBaseX = isRareCenterGala ? -1.15 : -1.02;
+    const gcBaseZ = isRareCenterGala ? -0.35 : 0.05;
+    gc.root.position.set(gcBaseX, 0, gcBaseZ);
+    const gcStage = new THREE.Group();
+    gcStage.add(gc.root);
+    scene.add(gcStage);
 
     const mayura = buildAnatomicalMayura();
     mayura.root.position.set(1.05, 0, 0.15);
-    scene.add(mayura.root);
+    const mayuraStage = new THREE.Group();
+    mayuraStage.add(mayura.root);
+    scene.add(mayuraStage);
+
+    const viewportState = {
+      width,
+      height,
+      aspect: width / Math.max(1, height),
+      mode: getCinematicViewportMode(width, height),
+    };
+
+    const applyStageForViewport = () => {
+      const { mode } = viewportState;
+      if (mode === 'desktop') {
+        camera.fov = 38;
+        gcStage.position.set(0, 0, 0);
+        gcStage.scale.setScalar(1);
+        gc.root.position.x = gcBaseX;
+        gc.root.position.z = gcBaseZ;
+        mayuraStage.position.set(0, 0, 0);
+        mayuraStage.scale.setScalar(1);
+      } else if (mode === 'mobile_portrait') {
+        camera.fov = 42;
+        gcStage.position.set(0, isRareCenterGala ? 1.94 : 1.88, -0.25);
+        gcStage.scale.setScalar(0.78);
+        gc.root.position.x = 0;
+        gc.root.position.z = 0;
+        mayuraStage.position.set(0, 0, 0.3);
+        mayuraStage.scale.setScalar(0.86);
+      } else if (mode === 'mobile_landscape') {
+        camera.fov = 40;
+        gcStage.position.set(0, 0.2, 0);
+        gcStage.scale.setScalar(0.84);
+        gc.root.position.x = gcBaseX;
+        gc.root.position.z = gcBaseZ;
+        mayuraStage.position.set(0, 0.2, 0);
+        mayuraStage.scale.setScalar(0.84);
+      } else {
+        // Tablet proportional composition
+        camera.fov = 40;
+        gcStage.position.set(isRareCenterGala ? 0.22 : 0.16, 0.14, 0);
+        gcStage.scale.setScalar(0.86);
+        gc.root.position.x = gcBaseX;
+        gc.root.position.z = gcBaseZ;
+        mayuraStage.position.set(isRareCenterGala ? -0.04 : -0.16, 0.08, 0);
+        mayuraStage.scale.setScalar(0.88);
+      }
+      camera.aspect = viewportState.aspect;
+      camera.updateProjectionMatrix();
+    };
+
+    applyStageForViewport();
 
     let elapsed = 0;
     let lastTs = performance.now();
@@ -650,39 +715,87 @@ export const Experience3DCinematic: React.FC<Props> = ({
       // 1. Dynamic Camera Choreography
       const norm = Math.min(1, elapsed / dur);
       const camEase = easeInOutCubic(norm);
-      switch (sequence.cameraPath) {
-        case 'overhead_crane_descent':
-          camera.position.set(-0.2 + camEase * 0.25, 3.85 - camEase * 2.55, 4.1 + camEase * 0.95);
-          camera.lookAt(0, 0.82 + camEase * 0.12, 0);
-          break;
-        case 'lateral_steadicam':
-          camera.position.set(-1.95 + camEase * 2.1, 1.32, 5.15 - camEase * 0.25);
-          camera.lookAt(-0.35 + camEase * 0.4, 0.92, 0);
-          break;
-        case 'low_hero_ascent':
-          camera.position.set(-0.35 + camEase * 0.35, 0.46 + camEase * 0.82, 5.45 - camEase * 0.55);
-          camera.lookAt(0, 0.72 + camEase * 0.22, 0);
-          break;
-        case 'orbital_studio_arc': {
-          const theta = -0.58 + camEase * 0.76;
-          const r = 5.15;
-          camera.position.set(Math.sin(theta) * r, 1.35 - camEase * 0.1, Math.cos(theta) * r);
-          camera.lookAt(0, 0.9, 0);
-          break;
+      const vpMode = viewportState.mode;
+      if (vpMode === 'mobile_portrait') {
+        const baseDist = Math.max(6.0, 3.25 / Math.max(0.38, viewportState.aspect));
+        switch (sequence.cameraPath) {
+          case 'overhead_crane_descent':
+            camera.position.set(-0.08 + camEase * 0.08, 2.35 - camEase * 0.9, baseDist * (0.94 + camEase * 0.08));
+            camera.lookAt(0, 0.88 + camEase * 0.06, 0);
+            break;
+          case 'lateral_steadicam':
+            camera.position.set(-0.42 + camEase * 0.46, 1.38, baseDist * (1.02 - camEase * 0.04));
+            camera.lookAt(-0.08 + camEase * 0.08, 0.92, 0);
+            break;
+          case 'low_hero_ascent':
+            camera.position.set(-0.1 + camEase * 0.1, 0.72 + camEase * 0.68, baseDist * (1.04 - camEase * 0.06));
+            camera.lookAt(0, 0.82 + camEase * 0.1, 0);
+            break;
+          case 'orbital_studio_arc': {
+            const theta = -0.24 + camEase * 0.34;
+            camera.position.set(Math.sin(theta) * baseDist, 1.4 - camEase * 0.08, Math.cos(theta) * baseDist);
+            camera.lookAt(0, 0.92, 0);
+            break;
+          }
+          case 'macro_pullback':
+            camera.position.set(-0.18 * (1 - camEase), 1.2 + camEase * 0.2, baseDist * (0.86 + camEase * 0.16));
+            camera.lookAt(0, 0.92, 0);
+            break;
+          case 'twilight_retreat':
+            camera.position.set(Math.sin(elapsed * 0.3) * 0.1, 1.36 + camEase * 0.22, baseDist * (0.96 + camEase * 0.14));
+            camera.lookAt(0, 0.92, 0);
+            break;
+          case 'dolly_center_reveal':
+          default:
+            camera.position.set(-0.18 + camEase * 0.18, 1.48 - camEase * 0.14, baseDist * (1.1 - camEase * 0.12));
+            camera.lookAt(0, 0.92, 0);
+            break;
         }
-        case 'macro_pullback':
-          camera.position.set(-0.95 * (1 - camEase), 1.05 + camEase * 0.26, 2.55 + camEase * 2.45);
-          camera.lookAt(-0.75 * (1 - camEase), 0.92, 0);
-          break;
-        case 'twilight_retreat':
-          camera.position.set(Math.sin(elapsed * 0.3) * 0.16, 1.28 + camEase * 0.3, 4.85 + camEase * 1.15);
-          camera.lookAt(0, 0.9, 0);
-          break;
-        case 'dolly_center_reveal':
-        default:
-          camera.position.set(-0.65 + camEase * 0.7, 1.5 - camEase * 0.2, 6.1 - camEase * 1.15);
-          camera.lookAt(0, 0.92, 0);
-          break;
+      } else {
+        switch (sequence.cameraPath) {
+          case 'overhead_crane_descent':
+            camera.position.set(-0.2 + camEase * 0.25, 3.85 - camEase * 2.55, 4.1 + camEase * 0.95);
+            camera.lookAt(0, 0.82 + camEase * 0.12, 0);
+            break;
+          case 'lateral_steadicam':
+            camera.position.set(-1.95 + camEase * 2.1, 1.32, 5.15 - camEase * 0.25);
+            camera.lookAt(-0.35 + camEase * 0.4, 0.92, 0);
+            break;
+          case 'low_hero_ascent':
+            camera.position.set(-0.35 + camEase * 0.35, 0.46 + camEase * 0.82, 5.45 - camEase * 0.55);
+            camera.lookAt(0, 0.72 + camEase * 0.22, 0);
+            break;
+          case 'orbital_studio_arc': {
+            const theta = -0.58 + camEase * 0.76;
+            const r = 5.15;
+            camera.position.set(Math.sin(theta) * r, 1.35 - camEase * 0.1, Math.cos(theta) * r);
+            camera.lookAt(0, 0.9, 0);
+            break;
+          }
+          case 'macro_pullback':
+            camera.position.set(-0.95 * (1 - camEase), 1.05 + camEase * 0.26, 2.55 + camEase * 2.45);
+            camera.lookAt(-0.75 * (1 - camEase), 0.92, 0);
+            break;
+          case 'twilight_retreat':
+            camera.position.set(Math.sin(elapsed * 0.3) * 0.16, 1.28 + camEase * 0.3, 4.85 + camEase * 1.15);
+            camera.lookAt(0, 0.9, 0);
+            break;
+          case 'dolly_center_reveal':
+          default:
+            camera.position.set(-0.65 + camEase * 0.7, 1.5 - camEase * 0.2, 6.1 - camEase * 1.15);
+            camera.lookAt(0, 0.92, 0);
+            break;
+        }
+
+        if (vpMode === 'tablet') {
+          const distScale = Math.min(1.65, Math.max(1.22, 1.05 / Math.max(0.55, viewportState.aspect)));
+          camera.position.x *= 0.55;
+          camera.position.z = Math.max(camera.position.z * distScale, 4.8);
+          camera.lookAt(0, 0.62, 0);
+        } else if (vpMode === 'mobile_landscape') {
+          camera.position.z *= 1.16;
+          camera.lookAt(0, 0.56, 0);
+        }
       }
 
       // 2. Dynamic Lighting Sweep
@@ -725,11 +838,13 @@ export const Experience3DCinematic: React.FC<Props> = ({
 
       // 4. Anatomical Mayura Choreography
       const galaBoost = sequence.fullFeatherGala ? 1.24 : 1.0;
+      const isPortraitMobile = vpMode === 'mobile_portrait';
+      const settleX = isPortraitMobile ? 0.04 : 1.05;
 
       if (sequence.mayuraMotion === 'graceful_bow_farewell') {
         const bow = Math.sin(Math.min(Math.PI, Math.max(0, elapsed - 0.45) * 1.35));
         const foldP = easeInOutCubic((elapsed - 1.5) / 2.6);
-        mayura.root.position.set(1.05, 0, 0.15);
+        mayura.root.position.set(settleX, 0, 0.15);
         mayura.root.rotation.y = -0.32 - foldP * 0.34;
         mayura.hipPivot.rotation.x = Math.max(0, bow) * 0.22;
         mayura.neckLower.rotation.x = Math.max(0, bow) * 0.24;
@@ -744,7 +859,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
       } else if (sequence.mayuraMotion === 'crest_turn_farewell') {
         const turnP = easeInOutCubic(elapsed / 2.8);
         const bow = Math.sin(Math.min(Math.PI, Math.max(0, elapsed - 1.1) * 1.5));
-        mayura.root.position.set(1.05, 0, 0.15);
+        mayura.root.position.set(settleX, 0, 0.15);
         mayura.root.rotation.y = -0.25 - turnP * 0.72;
         mayura.hipPivot.rotation.x = bow * 0.16;
         mayura.neckLower.rotation.x = bow * 0.18;
@@ -759,7 +874,9 @@ export const Experience3DCinematic: React.FC<Props> = ({
       } else if (sequence.mayuraMotion === 'center_gala_fan') {
         // Rare Full-Feather Peacock Gala Showcase
         const walkP = easeInOutCubic((elapsed - 0.5) / 1.9);
-        mayura.root.position.set(2.4 + (0.25 - 2.4) * walkP, 0, 0.55);
+        const galaStartX = isPortraitMobile ? 1.25 : 2.4;
+        const galaEndX = isPortraitMobile ? 0.02 : 0.25;
+        mayura.root.position.set(galaStartX + (galaEndX - galaStartX) * walkP, 0, 0.55);
         const isWalking = elapsed > 0.5 && elapsed < 2.4;
         const wW = isWalking ? Math.sin(((elapsed - 0.5) / 1.9) * Math.PI) : 0;
         const stride = (elapsed - 0.5) * 6.8;
@@ -784,7 +901,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
           pivot.rotation.x = -0.78 + fanP * (0.84 + rowTilt);
         });
       } else if (sequence.mayuraMotion === 'turn_from_emblem') {
-        mayura.root.position.set(1.05, 0, 0.15);
+        mayura.root.position.set(settleX, 0, 0.15);
         const turnP = easeInOutCubic((elapsed - 0.8) / 2.1);
         mayura.root.rotation.y = 1.05 - turnP * 1.35;
         const wingGrace = elapsed > 2.2 && elapsed < 3.9 ? Math.sin(((elapsed - 2.2) / 1.7) * Math.PI) * 0.22 : 0;
@@ -797,7 +914,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
           pivot.rotation.x = -0.72 + fanP * (0.72 + rowTilt);
         });
       } else if (sequence.mayuraMotion === 'wing_cadence_settle') {
-        mayura.root.position.set(1.05, 0, 0.15);
+        mayura.root.position.set(settleX, 0, 0.15);
         mayura.root.rotation.y = -0.28;
         const stretch = elapsed > 0.7 && elapsed < 3.2 ? Math.sin(((elapsed - 0.7) / 2.5) * Math.PI) * 0.42 : 0;
         mayura.wingL.rotation.z = 0.06 + stretch;
@@ -811,7 +928,8 @@ export const Experience3DCinematic: React.FC<Props> = ({
         });
       } else if (sequence.mayuraMotion === 'observer_strides') {
         const walkP = easeInOutCubic((elapsed - 0.5) / 2.4);
-        mayura.root.position.set(1.75 - 0.7 * walkP, 0, -1.75 + 1.9 * walkP);
+        const obsStartX = isPortraitMobile ? 0.78 : 1.75;
+        mayura.root.position.set(obsStartX + (settleX - obsStartX) * walkP, 0, -1.75 + 1.9 * walkP);
         const wW = elapsed > 0.5 && elapsed < 2.9 ? Math.sin(((elapsed - 0.5) / 2.4) * Math.PI) : 0;
         const stride = (elapsed - 0.5) * 6.5;
         mayura.legL.rotation.x = Math.sin(stride) * 0.36 * wW;
@@ -827,8 +945,12 @@ export const Experience3DCinematic: React.FC<Props> = ({
       } else {
         // 'walk_diagonal_greet' & 'profile_silhouette_step'
         const walkP = easeInOutCubic((elapsed - 0.8) / 2.15);
-        const startX = sequence.mayuraMotion === 'profile_silhouette_step' ? 2.6 : 3.15;
-        mayura.root.position.set(startX + (1.05 - startX) * walkP, 0, 0.38 - 0.22 * walkP);
+        const startX = isPortraitMobile
+          ? 1.32
+          : sequence.mayuraMotion === 'profile_silhouette_step'
+          ? 2.6
+          : 3.15;
+        mayura.root.position.set(startX + (settleX - startX) * walkP, 0, 0.38 - 0.22 * walkP);
         const wW = elapsed > 0.8 && elapsed < 2.95 ? Math.sin(((elapsed - 0.8) / 2.15) * Math.PI) : 0;
         const stride = (elapsed - 0.8) * 7.2;
         mayura.legL.rotation.x = Math.sin(stride) * 0.38 * wW;
@@ -864,8 +986,11 @@ export const Experience3DCinematic: React.FC<Props> = ({
       if (!containerRef.current) return;
       const w = containerRef.current.clientWidth || window.innerWidth;
       const h = containerRef.current.clientHeight || window.innerHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      viewportState.width = w;
+      viewportState.height = h;
+      viewportState.aspect = w / Math.max(1, h);
+      viewportState.mode = getCinematicViewportMode(w, h);
+      applyStageForViewport();
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
@@ -895,9 +1020,9 @@ export const Experience3DCinematic: React.FC<Props> = ({
       {!use2DFallback ? (
         <div ref={containerRef} className="absolute inset-0 h-full w-full" />
       ) : (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#0B1220] px-6">
-          <div className="flex flex-col items-center gap-8 sm:flex-row">
-            <GCLogo size={92} inverted />
+        <div className="absolute inset-0 flex items-center justify-center bg-[#0B1220] px-6 pb-48 sm:pb-36 lg:pb-0">
+          <div className="flex flex-col items-center gap-5 sm:flex-row sm:gap-8">
+            <GCLogo size={84} inverted className="sm:h-[92px] sm:w-[92px]" />
             <MayuraMascot
               state={sequence.fullFeatherGala || sequence.mode === 'opening' ? 'welcome' : 'lesson_complete'}
               size="lg"
@@ -909,7 +1034,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
       )}
 
       {/* Subtle Discreet Skip Option (Opening Only) */}
-      <div className="relative z-10 flex items-center justify-between px-6 pt-5">
+      <div className="relative z-10 flex items-center justify-between px-4 pt-4 sm:px-6 sm:pt-5">
         {sequence.isRare ? (
           <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#FBBF24]">
             Special Mayura Gala Entrance
@@ -936,22 +1061,22 @@ export const Experience3DCinematic: React.FC<Props> = ({
 
       {/* Unified Wordmark + Motivational Message + Optional Daily Challenge */}
       <div
-        className={`relative z-10 mx-auto mb-9 max-w-2xl px-6 text-center transition-all duration-700 ${
+        className={`relative z-10 mx-auto mb-5 w-full max-w-2xl bg-gradient-to-t from-[#0B1220]/90 via-[#0B1220]/55 to-transparent px-4 pt-6 text-center transition-all duration-700 sm:mb-9 sm:w-auto sm:bg-none sm:px-6 sm:pt-0 [@media(max-height:500px)]:mb-3 [@media(max-height:500px)]:pt-2 ${
           quoteVisible ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0'
         }`}
       >
-        <div className="mb-3 flex justify-center">
+        <div className="mb-2 flex justify-center sm:mb-3">
           <GCWordmark subtitle={sequence.subtitle} compact inverted />
         </div>
-        <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#5EEAD4]">
+        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#5EEAD4] sm:text-[11px]">
           {quote.label}
         </div>
-        <p className="mt-2 font-display text-lg font-medium leading-relaxed text-[#F8FAFC] sm:text-xl">
+        <p className="mt-1.5 font-display text-base font-medium leading-snug text-[#F8FAFC] sm:mt-2 sm:text-xl sm:leading-relaxed [@media(max-height:500px)]:text-sm">
           &ldquo;{quote.text}&rdquo;
         </p>
 
         {sequence.mode === 'opening' && dailyChallenge && (
-          <p className="mt-2.5 text-xs text-white/65">
+          <p className="mt-2 text-[11px] text-white/65 sm:mt-2.5 sm:text-xs [@media(max-height:500px)]:hidden">
             <span className="font-semibold uppercase tracking-wider text-[#FBBF24]">Optional Daily Challenge: </span>
             {dailyChallenge.text}
           </p>
@@ -959,13 +1084,13 @@ export const Experience3DCinematic: React.FC<Props> = ({
 
         {/* Concise Animated Feature Micro-Preview */}
         {sequence.mode === 'opening' && previewStep >= 0 && (
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 transition-opacity duration-500">
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 transition-opacity duration-500 sm:mt-4 sm:gap-2 [@media(max-height:460px)]:hidden">
             {ANIMATED_FEATURE_PREVIEWS.map((item, idx) => {
               const active = idx === previewStep;
               return (
                 <div
                   key={item.label}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-all duration-300 ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9.5px] font-semibold transition-all duration-300 sm:px-2.5 sm:py-1 sm:text-[10px] ${
                     active
                       ? 'scale-105 border-[#2DD4BF] bg-[#0F766E]/45 text-white'
                       : idx < previewStep

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, session, shell } = require('electron');
 const { spawn } = require('child_process');
 const http = require('http');
 const net = require('net');
@@ -94,6 +94,21 @@ async function createWindow() {
   const port = await findFreePort();
   startBackend(port);
   await waitForHealth(port);
+
+  const allowedOriginPrefix = `http://127.0.0.1:${port}`;
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+    if ((permission === 'media' || permission === 'audioCapture' || permission === 'videoCapture') &&
+        requestingOrigin && requestingOrigin.startsWith(allowedOriginPrefix)) {
+      return true;
+    }
+    return false;
+  });
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    const reqUrl = webContents?.getURL() || '';
+    const isAppOrigin = reqUrl.startsWith(allowedOriginPrefix);
+    const isMediaPerm = permission === 'media' || permission === 'audioCapture' || permission === 'videoCapture';
+    callback(Boolean(isAppOrigin && isMediaPerm));
+  });
 
   mainWindow = new BrowserWindow({
     title: "Gamer's Coding",

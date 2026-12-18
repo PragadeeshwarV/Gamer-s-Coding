@@ -89,6 +89,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [chatSearch, setChatSearch] = useState('');
 
   // AI provider & voice controls (no API keys stored or exposed in browser)
   const [showSettings, setShowSettings] = useState(false);
@@ -103,10 +104,10 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
   const abortRef = useRef<AbortController | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
 
-  const loadConversations = async () => {
+  const loadConversations = async (q = chatSearch) => {
     setLoadingList(true);
     try {
-      const res = await apiClient.listConversations();
+      const res = await apiClient.listConversations(q);
       setConversations(res.conversations);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load chat history.');
@@ -403,6 +404,18 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
             <RefreshCw className="h-3 w-3" />
           </button>
         </div>
+
+        <input
+          value={chatSearch}
+          onChange={(e) => {
+            const val = e.target.value;
+            setChatSearch(val);
+            void loadConversations(val);
+          }}
+          placeholder="Search chat history..."
+          aria-label="Search chat history"
+          className="mt-2 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
+        />
 
         <div className="mt-2 flex-1 space-y-1.5 overflow-y-auto pr-1">
           {loadingList && (

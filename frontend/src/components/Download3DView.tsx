@@ -11,6 +11,7 @@ import {
 import {
   apiClient,
   getApiBase,
+  isNativeCapacitorApp,
   setCustomApiBase,
   type DownloadArtifactInfo,
 } from '../services/api';
@@ -38,11 +39,19 @@ function getConfiguredWebApiBase(): string {
 
 function resolveWebDownloadUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
-  if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+  if (
+    typeof window !== 'undefined' &&
+    /^https?:$/i.test(window.location.protocol) &&
+    !isNativeCapacitorApp()
+  ) {
     const envBase = getConfiguredWebApiBase();
     return envBase ? `${envBase}${path}` : path;
   }
   return `${getApiBase()}${path}`;
+}
+
+function isArtifactDownloadable(artifact?: DownloadArtifactInfo | null): artifact is DownloadArtifactInfo {
+  return Boolean(artifact && artifact.available && artifact.downloadUrl && artifact.sizeBytes > 1024);
 }
 
 const WindowsIcon: React.FC<{ className?: string }> = ({ className = 'h-6 w-6' }) => (
@@ -70,14 +79,31 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
   const [testingConnection, setTestingConnection] = useState(false);
   const [connectionResult, setConnectionResult] = useState<{ ok: boolean; text: string } | null>(null);
 
-  useEffect(() => {
+  const loadVerifiedDownloads = () => {
     setLoadingBuilds(true);
-    const isHttpOrigin =
-      typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol);
-    const downloadsEndpoint = `${getConfiguredWebApiBase()}/api/downloads`;
-    const fetchDownloads = isHttpOrigin
+    const nativeCap = isNativeCapacitorApp();
+    const isWebHttpOrigin =
+      typeof window !== 'undefined' &&
+      /^https?:$/i.test(window.location.protocol) &&
+      !nativeCap;
+
+    if (nativeCap && !getApiBase()) {
+      setDownloads({});
+      setLoadingBuilds(false);
+      return;
+    }
+
+    const downloadsEndpoint = isWebHttpOrigin
+      ? `${getConfiguredWebApiBase()}/api/downloads`
+      : `${getApiBase()}/api/downloads`;
+
+    const fetchDownloads = isWebHttpOrigin || nativeCap
       ? fetch(downloadsEndpoint).then(async (res) => {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const ct = res.headers.get('content-type') || '';
+          if (!ct.toLowerCase().includes('application/json')) {
+            throw new Error('Unexpected non-JSON downloads response');
+          }
           return (await res.json()) as { downloads?: Record<string, DownloadArtifactInfo> };
         })
       : apiClient.getDownloads();
@@ -88,6 +114,10 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
         setDownloads({});
       })
       .finally(() => setLoadingBuilds(false));
+  };
+
+  useEffect(() => {
+    loadVerifiedDownloads();
   }, []);
 
   const downloadVerifiedArtifact = async (artifact: DownloadArtifactInfo) => {
@@ -96,8 +126,12 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
     setStatusMessage(null);
     setActiveDownload({ label: artifact.filename, percent: 0 });
     try {
-      const res = await fetch(`${getApiBase()}${artifact.downloadUrl}`);
+      const res = await fetch(resolveWebDownloadUrl(artifact.downloadUrl));
       if (!res.ok) throw new Error(`Download failed (HTTP ${res.status})`);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) {
+        throw new Error('Download endpoint returned HTML instead of installer binary.');
+      }
       const total = Number(res.headers.get('content-length') || artifact.sizeBytes || 0);
       const reader = res.body?.getReader();
       if (!reader) {
@@ -152,6 +186,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
       ok: true,
       text: cleaned ? `Saved backend URL: ${cleaned}` : 'Reset to default same-origin backend.',
     });
+    loadVerifiedDownloads();
   };
 
   const handleTestConnection = async () => {
@@ -185,8 +220,8 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
     }
   };
 
-  const windowsBuild = downloads.windows?.available ? downloads.windows : null;
-  const androidBuild = downloads.android?.available ? downloads.android : null;
+  const windowsBuild = isArtifactDownloadable(downloads.windows) ? downloads.windows : null;
+  const androidBuild = isArtifactDownloadable(downloads.android) ? downloads.android : null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">

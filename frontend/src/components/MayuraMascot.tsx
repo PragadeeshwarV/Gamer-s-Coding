@@ -12,7 +12,8 @@ export type MayuraState =
   | 'surprise'
   | 'confused'
   | 'lesson_complete'
-  | 'speaking';
+  | 'speaking'
+  | 'listening';
 
 interface Props {
   state?: MayuraState;
@@ -23,6 +24,11 @@ interface Props {
   interactive?: boolean;
   onActionClick?: () => void;
   actionLabel?: string;
+  customization?: {
+    accessory?: string;
+    effect?: string;
+    background?: string;
+  };
 }
 
 const MAYURA_TIPS = [
@@ -43,8 +49,12 @@ export const MayuraMascot: React.FC<Props> = ({
   interactive = true,
   onActionClick,
   actionLabel,
+  customization,
 }) => {
   const [tipIdx, setTipIdx] = useState<number | null>(null);
+  const accessory = customization?.accessory || 'none';
+  const effect = customization?.effect || 'none';
+  const bgStyle = customization?.background || 'default';
 
   const dims =
     size === 'xs'
@@ -61,6 +71,7 @@ export const MayuraMascot: React.FC<Props> = ({
   const isConfused = state === 'confused';
   const isSurprise = state === 'surprise';
   const isSpeaking = state === 'speaking' || state === 'explaining';
+  const isListening = state === 'listening';
   const isWideFan =
     state === 'welcome' ||
     state === 'correct_celebration' ||
@@ -76,6 +87,8 @@ export const MayuraMascot: React.FC<Props> = ({
     ? { y: [0, -4, 0, -2, 0], rotate: [0, -3, 3, 0] }
     : isConfused
     ? { rotate: [0, -8, -6, -8] }
+    : isListening
+    ? { rotate: [0, 3, 0, -2, 0], y: [0, -1, 0] }
     : isThinking
     ? { rotate: [0, 4, 0], y: [0, -1.5, 0] }
     : isEncouraging
@@ -167,6 +180,22 @@ export const MayuraMascot: React.FC<Props> = ({
         )}
 
         <svg viewBox="0 0 120 120" className="h-full w-full overflow-visible">
+          {bgStyle === 'starlight_backdrop' && (
+            <circle cx="60" cy="64" r="52" fill="#0F766E" opacity="0.14" stroke="#2DD4BF" strokeDasharray="4 4" strokeWidth="1.2" />
+          )}
+          {effect === 'emerald_aura' && (
+            <motion.circle
+              cx="60"
+              cy="64"
+              r="46"
+              fill="none"
+              stroke="#14B8A6"
+              strokeWidth="1.6"
+              animate={reducedMotion ? undefined : { opacity: [0.25, 0.75, 0.25], scale: [0.97, 1.03, 0.97] }}
+              style={{ transformOrigin: '60px 64px' }}
+              transition={{ duration: 2.4, repeat: Infinity }}
+            />
+          )}
           {/* Architectural Peacock Tail Fan */}
           <g style={{ transformOrigin: '60px 84px' }}>
             {FEATHER_ANGLES.map((deg, idx) => {
@@ -310,6 +339,34 @@ export const MayuraMascot: React.FC<Props> = ({
             {/* Perch Feet */}
             <path d="M 53 102 V 109 M 50 109 H 56" stroke="#D97706" strokeWidth="2.1" strokeLinecap="round" />
             <path d="M 67 102 V 109 M 64 109 H 70" stroke="#D97706" strokeWidth="2.1" strokeLinecap="round" />
+
+            {/* Unlockable Mayura Customizations (Preserving Default When 'none') */}
+            {accessory === 'scholar_glasses' && (
+              <g>
+                <circle cx="52.8" cy="45.5" r="5.1" fill="none" stroke="#FBBF24" strokeWidth="1.4" />
+                <circle cx="67.2" cy="45.5" r="5.1" fill="none" stroke="#FBBF24" strokeWidth="1.4" />
+                <line x1="57.9" y1="45.5" x2="62.1" y2="45.5" stroke="#FBBF24" strokeWidth="1.4" />
+              </g>
+            )}
+            {accessory === 'interview_bowtie' && (
+              <g>
+                <polygon points="53,61 60,64.5 53,68" fill="#D97706" stroke="#0F172A" strokeWidth="0.9" />
+                <polygon points="67,61 60,64.5 67,68" fill="#D97706" stroke="#0F172A" strokeWidth="0.9" />
+                <circle cx="60" cy="64.5" r="2" fill="#FBBF24" stroke="#0F172A" strokeWidth="0.8" />
+              </g>
+            )}
+            {accessory === 'golden_crest' && (
+              <circle cx="60" cy="36.5" r="2.6" fill="#FBBF24" stroke="#0F172A" strokeWidth="0.9" />
+            )}
+            {accessory === 'champion_crown' && (
+              <polygon
+                points="51,34 54,26 60,30 66,26 69,34"
+                fill="#FBBF24"
+                stroke="#0F172A"
+                strokeWidth="1.1"
+                strokeLinejoin="round"
+              />
+            )}
           </motion.g>
         </svg>
       </motion.button>
