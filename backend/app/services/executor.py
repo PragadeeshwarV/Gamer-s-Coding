@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Any, Dict
+import tempfile
+import time
+from typing import Any, Dict, List
 
 from ..core.config import EXECUTION_ENGINE_DIR, settings
 
@@ -31,6 +34,12 @@ LANGUAGE_ALIASES = {
     "csharp": "csharp",
     "c#": "csharp",
     "cs": "csharp",
+    "ruby": "ruby",
+    "rb": "ruby",
+    "kotlin": "kotlin",
+    "kt": "kotlin",
+    "kts": "kotlin",
+    "swift": "swift",
     "sql": "sql",
     "html": "html",
     "htm": "html",
@@ -38,6 +47,198 @@ LANGUAGE_ALIASES = {
 }
 
 POLYGLOT_LANGUAGES = {"c", "cpp", "csharp", "go", "rust", "php", "dart"}
+HOST_BINARY_LANGUAGES = {
+    "ruby": ("ruby", ".rb"),
+    "kotlin": ("kotlinc", ".kt"),
+    "swift": ("swift", ".swift"),
+}
+
+
+def get_language_runtime_catalog() -> List[Dict[str, Any]]:
+    has_node = bool(shutil.which("node"))
+    has_javac = bool(shutil.which("javac") and shutil.which("java"))
+    has_gcc = bool(shutil.which("gcc"))
+    has_gpp = bool(shutil.which("g++"))
+    has_go = bool(shutil.which("go"))
+    has_rust = bool(shutil.which("rustc"))
+    has_php = bool(shutil.which("php"))
+    has_dart = bool(shutil.which("dart"))
+    has_dotnet = bool(shutil.which("dotnet"))
+    has_ruby = bool(shutil.which("ruby"))
+    has_kotlin = bool(shutil.which("kotlinc") and shutil.which("java"))
+    has_swift = bool(shutil.which("swift"))
+
+    return [
+        {"id": "python", "label": "Python 3", "category": "executable", "executionSupported": True, "mode": "native_vm", "runtimeLabel": "Python 3 AST Sandbox"},
+        {"id": "javascript", "label": "JavaScript", "category": "executable", "executionSupported": has_node, "mode": "native_vm" if has_node else "runtime_unavailable", "runtimeLabel": "Node.js VM" if has_node else "Node.js Missing"},
+        {"id": "typescript", "label": "TypeScript", "category": "executable", "executionSupported": has_node, "mode": "native_vm" if has_node else "runtime_unavailable", "runtimeLabel": "TS + Node.js VM" if has_node else "Node.js Missing"},
+        {"id": "java", "label": "Java", "category": "executable", "executionSupported": True, "mode": "native_compiler" if has_javac else "educational_interpreter", "runtimeLabel": "JDK javac Sandbox" if has_javac else "Core Java Tracer"},
+        {"id": "c", "label": "C", "category": "executable", "executionSupported": True, "mode": "native_compiler" if has_gcc else "educational_interpreter", "runtimeLabel": "GCC Sandbox" if has_gcc else "Core C Tracer (Subset)"},
+        {"id": "cpp", "label": "C++", "category": "executable", "executionSupported": True, "mode": "native_compiler" if has_gpp else "educational_interpreter", "runtimeLabel": "G++ Sandbox" if has_gpp else "Core C++ Tracer (Subset)"},
+        {"id": "csharp", "label": "C#", "category": "executable", "executionSupported": True, "mode": "educational_interpreter", "runtimeLabel": ".NET Host + Core Tracer" if has_dotnet else "Core C# Tracer (Subset)"},
+        {"id": "go", "label": "Go", "category": "executable", "executionSupported": True, "mode": "educational_interpreter", "runtimeLabel": "Go Toolchain / Core Tracer" if has_go else "Core Go Tracer (Subset)"},
+        {"id": "rust", "label": "Rust", "category": "executable", "executionSupported": True, "mode": "educational_interpreter", "runtimeLabel": "Rustc / Core Tracer" if has_rust else "Core Rust Tracer (Subset)"},
+        {"id": "php", "label": "PHP", "category": "executable", "executionSupported": True, "mode": "educational_interpreter", "runtimeLabel": "PHP CLI / Core Tracer" if has_php else "Core PHP Tracer (Subset)"},
+        {"id": "dart", "label": "Dart", "category": "executable", "executionSupported": True, "mode": "educational_interpreter", "runtimeLabel": "Dart SDK / Core Tracer" if has_dart else "Core Dart Tracer (Subset)"},
+        {"id": "ruby", "label": "Ruby", "category": "executable", "executionSupported": has_ruby, "mode": "native_vm" if has_ruby else "runtime_unavailable", "runtimeLabel": "Ruby MRI Sandbox" if has_ruby else "Runtime Not Installed"},
+        {"id": "kotlin", "label": "Kotlin", "category": "executable", "executionSupported": has_kotlin, "mode": "native_compiler" if has_kotlin else "runtime_unavailable", "runtimeLabel": "kotlinc JVM Sandbox" if has_kotlin else "Runtime Not Installed"},
+        {"id": "swift", "label": "Swift", "category": "executable", "executionSupported": has_swift, "mode": "native_compiler" if has_swift else "runtime_unavailable", "runtimeLabel": "Swift CLI Sandbox" if has_swift else "Runtime Not Installed"},
+        {"id": "sql", "label": "SQL (SQLite Practice DB)", "category": "query", "executionSupported": True, "mode": "sqlite_memory", "runtimeLabel": "In-Memory SQLite DB"},
+        {"id": "html", "label": "HTML", "category": "markup_style", "executionSupported": True, "mode": "dom_preview", "runtimeLabel": "DOM Tree + Live Preview"},
+        {"id": "css", "label": "CSS", "category": "markup_style", "executionSupported": True, "mode": "dom_preview", "runtimeLabel": "Box Model + Live Preview"},
+    ]
+
+
+def _run_host_binary_isolated(lang: str, binary_name: str, ext: str, code: str, timeout_sec: float) -> Dict[str, Any]:
+    binary_path = shutil.which(binary_name)
+    if not binary_path or (lang == "kotlin" and not shutil.which("java")):
+        return {
+            "success": False,
+            "language": lang,
+            "totalSteps": 0,
+            "events": [],
+            "callGraph": {"nodes": [], "edges": []},
+            "complexityEstimate": {"time": "N/A", "space": "N/A", "rationale": f"{binary_name} runtime unavailable."},
+            "detectedConcepts": [],
+            "error": {
+                "errorType": "RuntimeUnavailable",
+                "message": f"Execution runtime for '{lang.title()}' ({binary_name}) is not installed on this server.",
+                "line": 1,
+                "friendlyExplanation": f"Editing, syntax highlighting, and saving {lang.title()} code works, but executing requires '{binary_name}' on the host.",
+                "suggestedFix": "Switch to Python, JavaScript, TypeScript, Java, C, C++, SQL, HTML, or CSS for live execution here.",
+            },
+            "executionTimeMs": 0.0,
+        }
+
+    safe_env = {
+        "PATH": os.environ.get("PATH", ""),
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        "TEMP": os.environ.get("TEMP", ""),
+        "TMP": os.environ.get("TMP", ""),
+        "TMPDIR": os.environ.get("TMPDIR", "/tmp" if os.name != "nt" else os.environ.get("TEMP", "")),
+    }
+    t0 = time.perf_counter()
+    with tempfile.TemporaryDirectory(prefix="gc_iso_") as tmpdir:
+        src = Path(tmpdir) / f"Main{ext}"
+        src.write_text(code, encoding="utf-8")
+        try:
+            if lang == "kotlin":
+                jar_path = Path(tmpdir) / "main.jar"
+                comp = subprocess.run(
+                    [binary_path, str(src), "-include-runtime", "-d", str(jar_path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=max(timeout_sec, 10.0),
+                    env=safe_env,
+                    cwd=tmpdir,
+                )
+                if comp.returncode != 0:
+                    return {
+                        "success": False,
+                        "language": lang,
+                        "totalSteps": 0,
+                        "events": [],
+                        "callGraph": {"nodes": [], "edges": []},
+                        "complexityEstimate": {"time": "N/A", "space": "N/A", "rationale": "Compilation failed."},
+                        "detectedConcepts": [],
+                        "error": {
+                            "errorType": "CompileError",
+                            "message": (comp.stderr or comp.stdout or "Kotlin compile error.").strip(),
+                            "line": 1,
+                            "friendlyExplanation": "Kotlin compiler reported a syntax or type issue.",
+                            "suggestedFix": "Review the compiler diagnostic above.",
+                        },
+                        "executionTimeMs": round((time.perf_counter() - t0) * 1000, 2),
+                    }
+                proc = subprocess.run(
+                    [shutil.which("java") or "java", "-jar", str(jar_path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_sec,
+                    env=safe_env,
+                    cwd=tmpdir,
+                )
+            else:
+                proc = subprocess.run(
+                    [binary_path, str(src)],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_sec,
+                    env=safe_env,
+                    cwd=tmpdir,
+                )
+        except subprocess.TimeoutExpired:
+            return {
+                "success": False,
+                "language": lang,
+                "totalSteps": 0,
+                "events": [],
+                "callGraph": {"nodes": [], "edges": []},
+                "complexityEstimate": {"time": "Timeout", "space": "N/A", "rationale": "Execution timed out."},
+                "detectedConcepts": [],
+                "error": {
+                    "errorType": "TimeoutError",
+                    "message": f"Execution stopped after {timeout_sec}s timeout.",
+                    "line": 1,
+                    "friendlyExplanation": "Your program exceeded the sandbox time limit.",
+                    "suggestedFix": "Check for infinite loops or long-running computations.",
+                },
+                "executionTimeMs": round(timeout_sec * 1000, 2),
+            }
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        out_lines = proc.stdout.splitlines() if proc.stdout else []
+        if proc.returncode != 0:
+            return {
+                "success": False,
+                "language": lang,
+                "totalSteps": 0,
+                "events": [],
+                "callGraph": {"nodes": [], "edges": []},
+                "complexityEstimate": {"time": "N/A", "space": "N/A", "rationale": "Runtime error."},
+                "detectedConcepts": [],
+                "error": {
+                    "errorType": "RuntimeError",
+                    "message": (proc.stderr or proc.stdout or f"Process exited with code {proc.returncode}").strip(),
+                    "line": 1,
+                    "friendlyExplanation": f"The {lang.title()} runtime exited with an error.",
+                    "suggestedFix": "Inspect the error message above.",
+                },
+                "executionTimeMs": elapsed_ms,
+            }
+
+        return {
+            "success": True,
+            "language": lang,
+            "executionMode": "native_compiler" if lang in ("kotlin", "swift") else "native_vm",
+            "capabilityNote": f"Isolated {lang.title()} Host Runtime",
+            "totalSteps": 1,
+            "events": [
+                {
+                    "stepIndex": 0,
+                    "eventType": "print_output",
+                    "line": 1,
+                    "codeLine": code.splitlines()[0] if code.splitlines() else "",
+                    "timestampMs": elapsed_ms,
+                    "explanation": {
+                        "beginner": f"Executed {lang.title()} program cleanly in an isolated temporary directory.",
+                        "intermediate": f"{lang.title()} stdout captured.",
+                        "advanced": f"{binary_name} exited 0 in {elapsed_ms} ms.",
+                    },
+                    "conceptTag": "output",
+                    "stack": [],
+                    "heap": [],
+                    "linkedLists": [],
+                    "stdout": out_lines,
+                    "changedVariables": [],
+                    "animationMetadata": {"durationMs": 500, "emphasis": "none", "soundCue": "tick"},
+                }
+            ],
+            "callGraph": {"nodes": [], "edges": []},
+            "complexityEstimate": {"time": "Measured", "space": "Measured", "rationale": f"Executed via {binary_name}."},
+            "detectedConcepts": [],
+            "executionTimeMs": elapsed_ms,
+        }
 
 
 def execute_visual_trace(code: str, language: str = "python") -> Dict[str, Any]:
@@ -122,6 +323,9 @@ def execute_visual_trace(code: str, language: str = "python") -> Dict[str, Any]:
         cmd = _py_cmd("java_tracer.py", isolated=False)
     elif lang in POLYGLOT_LANGUAGES:
         cmd = _py_cmd("polyglot_tracer.py", isolated=True)
+    elif lang in HOST_BINARY_LANGUAGES:
+        bin_name, ext = HOST_BINARY_LANGUAGES[lang]
+        return _run_host_binary_isolated(lang, bin_name, ext, code, settings.execution_timeout_sec)
     else:
         return {
             "success": False,
@@ -135,8 +339,8 @@ def execute_visual_trace(code: str, language: str = "python") -> Dict[str, Any]:
                 "errorType": "UnsupportedLanguage",
                 "message": f"Language '{language}' is not supported.",
                 "line": 1,
-                "friendlyExplanation": "Pick one of the 14 supported languages from the dropdown.",
-                "suggestedFix": "Choose Python, C, C++, Java, JS, TS, Dart, Go, Rust, PHP, C#, SQL, HTML, or CSS.",
+                "friendlyExplanation": "Pick one of the supported languages from the searchable selector.",
+                "suggestedFix": "Choose Python, C, C++, Java, JavaScript, TypeScript, C#, Go, Rust, PHP, Ruby, Kotlin, Swift, Dart, SQL, HTML, or CSS.",
             },
             "executionTimeMs": 0.0,
         }

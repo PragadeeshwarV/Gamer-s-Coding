@@ -41,14 +41,17 @@ describe('Timeline Controller, Voice, Language Architecture & DSA Curriculum', (
     expect(spoken).toContain('x equals 10');
   });
 
-  it('supports all 14 languages and file detection', () => {
-    expect(SUPPORTED_LANGUAGES.length).toBe(14);
+  it('supports all 17 languages and file detection', () => {
+    expect(SUPPORTED_LANGUAGES.length).toBe(17);
     expect(detectLanguageFromFilename('main.cpp')).toBe('cpp');
     expect(detectLanguageFromFilename('app.ts')).toBe('typescript');
     expect(detectLanguageFromFilename('query.sql')).toBe('sql');
     expect(detectLanguageFromFilename('style.css')).toBe('css');
     expect(detectLanguageFromFilename('Main.java')).toBe('java');
     expect(detectLanguageFromFilename('lib.rs')).toBe('rust');
+    expect(detectLanguageFromFilename('app.rb')).toBe('ruby');
+    expect(detectLanguageFromFilename('Main.kt')).toBe('kotlin');
+    expect(detectLanguageFromFilename('main.swift')).toBe('swift');
   });
 
   it('includes complete 33-topic DSA curriculum with Binary Trees, Graphs, DP & Backtracking', () => {

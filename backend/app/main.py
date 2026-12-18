@@ -62,6 +62,7 @@ ALLOWED_CODE_EXTENSIONS = {
     ".py", ".js", ".jsx", ".mjs", ".ts", ".tsx",
     ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp",
     ".java", ".dart", ".go", ".rs", ".php", ".cs",
+    ".rb", ".kt", ".kts", ".swift",
     ".sql", ".html", ".htm", ".css", ".txt", ".md", ".json",
 }
 ALLOWED_UPLOAD_EXTENSIONS = ALLOWED_CODE_EXTENSIONS | IMAGE_EXTENSIONS | DOCUMENT_EXTENSIONS | {".zip"}
@@ -1089,27 +1090,87 @@ def get_glossary(q: Optional[str] = None, topic: Optional[str] = None):
 # ----------------- Verified Multi-Platform Releases -----------------
 
 
+import hashlib
+import urllib.request
 import zipfile
 
+APP_RELEASE_VERSION = "1.0.0"
 RELEASE_DIR = PROJECT_ROOT / "release-builds"
 MIN_RELEASE_ARTIFACT_BYTES = 100 * 1024
+_SHA256_CACHE: Dict[str, tuple[float, int, str]] = {}
+_REMOTE_PROBE_CACHE: Dict[str, tuple[float, bool, int]] = {}
+
 RELEASE_ARTIFACTS = {
     "windows": {
         "filename": "Gamers-Coding-Setup.exe",
         "label": "Windows Installer (.exe)",
         "mime": "application/vnd.microsoft.portable-executable",
+        "version": APP_RELEASE_VERSION,
+        "osRequirement": "Windows 10 / 11 (64-bit x64)",
+        "packageId": "com.gamerscoding.desktop",
+        "envUrlKey": "WINDOWS_INSTALLER_URL",
     },
     "android": {
         "filename": "gamers-coding-android.apk",
         "label": "Android Application (.apk)",
         "mime": "application/vnd.android.package-archive",
+        "version": APP_RELEASE_VERSION,
+        "osRequirement": "Android 8.0+ (API 26+) · Portrait & Landscape",
+        "packageId": "com.gamerscoding.app",
+        "envUrlKey": "ANDROID_APK_URL",
     },
     "android_aab": {
         "filename": "gamers-coding-android.aab",
         "label": "Android App Bundle (.aab)",
         "mime": "application/octet-stream",
+        "version": APP_RELEASE_VERSION,
+        "osRequirement": "Google Play App Bundle",
+        "packageId": "com.gamerscoding.app",
+        "envUrlKey": "ANDROID_AAB_URL",
     },
 }
+
+
+def _cached_sha256(path: Path) -> str:
+    st = path.stat()
+    key = str(path)
+    prev = _SHA256_CACHE.get(key)
+    if prev and prev[0] == st.st_mtime and prev[1] == st.st_size:
+        return prev[2]
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    digest = h.hexdigest()
+    _SHA256_CACHE[key] = (st.st_mtime, st.st_size, digest)
+    return digest
+
+
+def _probe_remote_artifact(url: str) -> tuple[bool, int]:
+    now = time.time()
+    cached = _REMOTE_PROBE_CACHE.get(url)
+    if cached and (now - cached[0]) < 120:
+        return cached[1], cached[2]
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "GamersCodingReleaseCheck/1.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            cl = int(resp.headers.get("Content-Length") or "0")
+            ok = resp.status == 200 and (cl == 0 or cl >= MIN_RELEASE_ARTIFACT_BYTES)
+            _REMOTE_PROBE_CACHE[url] = (now, ok, cl)
+            return ok, cl
+    except Exception:
+        _REMOTE_PROBE_CACHE[url] = (now, False, 0)
+        return False, 0
+
+
+def _resolve_remote_artifact_url(spec: Dict[str, Any]) -> Optional[str]:
+    explicit = _os.getenv(spec["envUrlKey"], "").strip()
+    if explicit and explicit.startswith(("https://", "http://")):
+        return explicit
+    base = _os.getenv("RELEASE_ARTIFACTS_BASE_URL", "").strip().rstrip("/")
+    if base and base.startswith(("https://", "http://")):
+        return f"{base}/{spec['filename']}"
+    return None
 
 
 def _is_valid_release_artifact(platform_id: str, path: Path) -> bool:
@@ -1141,15 +1202,40 @@ def list_verified_downloads():
     for key, spec in RELEASE_ARTIFACTS.items():
         path = RELEASE_DIR / spec["filename"]
         exists = _is_valid_release_artifact(key, path)
-        items[key] = {
-            "platform": key,
-            "label": spec["label"],
-            "filename": spec["filename"],
-            "available": exists,
-            "sizeBytes": path.stat().st_size if exists else 0,
-            "downloadUrl": f"/api/downloads/{key}" if exists else None,
-        }
-    return {"downloads": items}
+        if exists:
+            st = path.stat()
+            items[key] = {
+                "platform": key,
+                "label": spec["label"],
+                "filename": spec["filename"],
+                "version": spec["version"],
+                "osRequirement": spec["osRequirement"],
+                "packageId": spec["packageId"],
+                "available": True,
+                "sizeBytes": st.st_size,
+                "sha256": _cached_sha256(path),
+                "updatedAt": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
+                "source": "local_release",
+                "downloadUrl": f"/api/downloads/{key}",
+            }
+        else:
+            remote_url = _resolve_remote_artifact_url(spec)
+            remote_ok, remote_size = _probe_remote_artifact(remote_url) if remote_url else (False, 0)
+            items[key] = {
+                "platform": key,
+                "label": spec["label"],
+                "filename": spec["filename"],
+                "version": spec["version"],
+                "osRequirement": spec["osRequirement"],
+                "packageId": spec["packageId"],
+                "available": remote_ok,
+                "sizeBytes": remote_size if remote_ok else 0,
+                "sha256": None,
+                "updatedAt": None,
+                "source": "remote_release" if remote_ok else "unavailable",
+                "downloadUrl": remote_url if remote_ok else None,
+            }
+    return {"version": APP_RELEASE_VERSION, "downloads": items}
 
 
 def _serve_verified_artifact(platform_id: str, head_only: bool = False):

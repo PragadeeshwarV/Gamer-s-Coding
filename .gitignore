@@ -36,6 +36,8 @@ mobile/dist/
 # Local databases, caches & temporary files
 database/*.db
 database/*.sqlite*
+database/private_recordings/
+backend/database/
 *.db
 *.sqlite*
 *.db-wal

@@ -4,6 +4,8 @@ import {
   Download,
   Globe,
   Loader2,
+  RefreshCw,
+  ShieldCheck,
   Sparkles,
   Wifi,
   WifiOff,
@@ -226,20 +228,29 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-7 shadow-xs space-y-6">
-        {/* Clean Header with Subtle Mayura Presence */}
+        {/* Clean Header with Subtle Mayura Presence + Refresh Release Check */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
           <div className="space-y-1.5 min-w-0">
             <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--ink-primary)]">
-              Get Gamer&apos;s Coding Everywhere
+              Download Applications &amp; Sync Across Platforms
             </h2>
             <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-              Use Gamer&apos;s Coding directly in your browser, install the Windows desktop software, or run the Android APK on mobile.
+              Run Gamer&apos;s Coding on Web, install the Windows Desktop software, or install the Android APK (<code className="font-mono">com.gamerscoding.app</code>). Your account, chats, code, and interview history synchronize automatically.
             </p>
+            <button
+              type="button"
+              onClick={loadVerifiedDownloads}
+              disabled={loadingBuilds}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-primary)] hover:border-[#0F766E] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3 w-3 text-[#0F766E] ${loadingBuilds ? 'animate-spin' : ''}`} />
+              {loadingBuilds ? 'Verifying Builds...' : 'Verify Latest Release Builds'}
+            </button>
           </div>
           <div className="shrink-0">
             <MayuraMascot
               state="welcome"
-              message="Pick your platform!"
+              message="Same account on Web, Desktop & Android!"
               size="xs"
               reducedMotion={reducedMotion}
             />
@@ -351,48 +362,74 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
                   {loadingBuilds
                     ? 'Checking...'
                     : windowsBuild
-                    ? `Available · v${APP_VERSION}`
-                    : 'Coming Soon'}
+                    ? `Verified · v${windowsBuild.version || APP_VERSION}`
+                    : 'Not Hosted Here'}
                 </span>
               </div>
 
               <div>
                 <h3 className="font-display text-lg font-bold text-[var(--ink-primary)]">Windows Desktop</h3>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  Installable Windows desktop studio with bundled standalone backend, local database persistence, and uninstaller support.
+                  Standalone Windows 10 / 11 (64-bit x64) desktop software with bundled Python backend, local SQLite persistence, camera/microphone interview support, and standard uninstaller.
                 </p>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[11px] text-[var(--ink-secondary)]">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2.5 text-[11px] text-[var(--ink-secondary)] space-y-1">
                 {windowsBuild ? (
-                  <span className="font-medium text-[var(--ink-primary)]">
-                    Installer: <code className="font-mono">{windowsBuild.filename}</code> ({formatBytes(windowsBuild.sizeBytes)}) · x64
-                  </span>
+                  <>
+                    <div className="font-semibold text-[var(--ink-primary)]">
+                      <code className="font-mono">{windowsBuild.filename}</code> · {formatBytes(windowsBuild.sizeBytes)} · v{windowsBuild.version || APP_VERSION}
+                    </div>
+                    <div>OS: {windowsBuild.osRequirement || 'Windows 10 / 11 (64-bit x64)'}</div>
+                    {windowsBuild.sha256 && (
+                      <div className="font-mono text-[10px] truncate" title={windowsBuild.sha256}>
+                        SHA-256: {windowsBuild.sha256.slice(0, 20)}...
+                      </div>
+                    )}
+                    <div className="text-[10px] text-[#0F766E] font-semibold">
+                      Install: Run the .exe installer, choose install folder, then launch Gamer&apos;s Coding from Desktop/Start Menu.
+                    </div>
+                  </>
                 ) : (
-                  <span>No verified Windows installer is published on this server yet.</span>
+                  <span>No verified Windows installer binary is mounted on this host yet (`Gamers-Coding-Setup.exe` must be hosted or configured via `WINDOWS_INSTALLER_URL`).</span>
                 )}
               </div>
             </div>
 
             <div className="pt-2 border-t border-[var(--border-hairline)]">
               {windowsBuild ? (
-                <button
-                  type="button"
-                  onClick={() => void downloadVerifiedArtifact(windowsBuild)}
-                  disabled={activeDownload !== null}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#1D4ED8] transition-colors disabled:opacity-50"
-                >
-                  <Download className="h-4 w-4 shrink-0" />
-                  Download for Windows
-                </button>
+                /^https?:\/\//i.test(windowsBuild.downloadUrl || '') ? (
+                  <a
+                    href={windowsBuild.downloadUrl || '#'}
+                    download={windowsBuild.filename}
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setStatusMessage(
+                        `Downloading ${windowsBuild.filename} (${formatBytes(windowsBuild.sizeBytes)})... Run the installer after download completes.`
+                      );
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#1D4ED8] transition-colors no-underline"
+                  >
+                    <Download className="h-4 w-4 shrink-0" />
+                    Download for Windows ({formatBytes(windowsBuild.sizeBytes)})
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void downloadVerifiedArtifact(windowsBuild)}
+                    disabled={activeDownload !== null}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#1D4ED8] transition-colors disabled:opacity-50"
+                  >
+                    <Download className="h-4 w-4 shrink-0" />
+                    Download for Windows ({formatBytes(windowsBuild.sizeBytes)})
+                  </button>
+                )
               ) : (
-                <button
-                  type="button"
-                  disabled
-                  className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2.5 text-xs font-bold text-[var(--ink-secondary)] opacity-75"
-                >
-                  Coming Soon
-                </button>
+                <div className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2.5 text-xs font-semibold text-[var(--ink-secondary)]">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                  Installer Artifact Not Attached on Server
+                </div>
               )}
             </div>
           </article>
@@ -416,17 +453,33 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
                   {loadingBuilds
                     ? 'Checking...'
                     : androidBuild
-                    ? `APK Ready · ${formatBytes(androidBuild.sizeBytes)}`
-                    : 'Coming Soon'}
+                    ? `APK v${androidBuild.version || APP_VERSION} · ${formatBytes(androidBuild.sizeBytes)}`
+                    : 'Not Hosted Here'}
                 </span>
               </div>
 
               <div>
                 <h3 className="font-display text-lg font-bold text-[var(--ink-primary)]">Android APK</h3>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  Install the Android app (<code className="font-mono">com.gamerscoding.app</code>) for phones and tablets in portrait or landscape.
+                  Install <code className="font-mono">com.gamerscoding.app</code> (Android 8.0+ / API 26+) for portrait &amp; landscape coding, voice/video interviews, and synced offline lessons.
                 </p>
               </div>
+
+              {androidBuild && (
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[11px] text-[var(--ink-secondary)] space-y-1">
+                  <div className="font-semibold text-[var(--ink-primary)]">
+                    <code className="font-mono">{androidBuild.filename}</code> · {formatBytes(androidBuild.sizeBytes)}
+                  </div>
+                  {androidBuild.sha256 && (
+                    <div className="font-mono text-[10px] truncate" title={androidBuild.sha256}>
+                      SHA-256: {androidBuild.sha256.slice(0, 20)}...
+                    </div>
+                  )}
+                  <div className="text-[10px] text-[#059669] font-semibold">
+                    Install: Open the APK on Android, allow package install if prompted, then sign in or set Backend Server URL below.
+                  </div>
+                </div>
+              )}
 
               <div>
                 {androidBuild && androidBuild.downloadUrl ? (
@@ -442,16 +495,13 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#059669] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#047857] transition-colors no-underline"
                   >
                     <Download className="h-4 w-4 shrink-0" />
-                    Download APK
+                    Download APK ({formatBytes(androidBuild.sizeBytes)})
                   </a>
                 ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2.5 text-xs font-bold text-[var(--ink-secondary)] opacity-75"
-                  >
-                    Coming Soon
-                  </button>
+                  <div className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2.5 text-xs font-semibold text-[var(--ink-secondary)]">
+                    <ShieldCheck className="h-4 w-4 shrink-0" />
+                    APK Artifact Not Attached on Server
+                  </div>
                 )}
               </div>
             </div>

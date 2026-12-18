@@ -25,32 +25,32 @@ INTERVIEWER_PERSONAS: Dict[str, Dict[str, str]] = {
     "mayura": {
         "id": "mayura",
         "name": "Mayura",
-        "title": "AI Interview Coordinator",
-        "style": "Warm, structured, encourages clarity and guides round transitions.",
+        "title": "AI Interview Coordinator (Simulation Guide)",
+        "style": "Guides rounds, explains the practice process, clarifies prompts, and helps you review your performance — never represents a real employer.",
     },
     "lion": {
         "id": "lion",
         "name": "Lion",
-        "title": "AI Principal Technical Interviewer",
-        "style": "Direct, rigorous, probes assumptions, edge cases, and production reliability.",
+        "title": "AI Technical Simulation Persona",
+        "style": "Simulates technical depth, edge-case probing, and architecture follow-up questions for practice.",
     },
     "owl": {
         "id": "owl",
         "name": "Owl",
-        "title": "AI Analytical & Conceptual Interviewer",
-        "style": "Methodical, calm, evaluates reasoning, trade-offs, and conceptual depth.",
+        "title": "AI Analytical & Conceptual Simulation Persona",
+        "style": "Simulates analytical reasoning, conceptual trade-offs, and diagnostic follow-up questions.",
     },
     "fox": {
         "id": "fox",
         "name": "Fox",
-        "title": "AI Problem-Solving & Coding Interviewer",
-        "style": "Practical, agile, tests debugging, algorithmic thinking, and clean execution.",
+        "title": "AI Coding & Problem-Solving Simulation Persona",
+        "style": "Simulates practical coding exercises, debugging walkthroughs, and algorithmic thinking.",
     },
     "elephant": {
         "id": "elephant",
         "name": "Elephant",
-        "title": "AI Managerial & HR Panelist",
-        "style": "Composed, thoughtful, assesses ownership, teamwork, communication, and judgment.",
+        "title": "AI Managerial & Workplace Simulation Persona",
+        "style": "Simulates ownership, teamwork, communication, and workplace scenario questions.",
     },
 }
 
@@ -891,12 +891,37 @@ def pick_unique_question_for_category(
             }
 
     # Dynamic unseen synthesis when seed variants were already seen in history
+    salt_idx = len(existing_questions) + 1
+    if category in ("aptitude", "logical"):
+        base_rpm = 120 + (salt_idx % 5) * 60
+        peak_rpm = base_rpm * 2
+        per_worker = 60
+        exact_needed = peak_rpm // per_worker
+        wrong_low = max(1, base_rpm // per_worker)
+        wrong_high = exact_needed * 3
+        return {
+            "question": (
+                f"[Aptitude #{salt_idx}] A {role} service averages {base_rpm} req/min and spikes 2x during campaigns "
+                f"({peak_rpm} req/min peak). If each worker handles {per_worker} req/min safely, what capacity plan fits best?"
+            ),
+            "whyAsked": "Synthesizes a fresh unseen quantitative capacity estimation problem.",
+            "competencies": ["Quantitative reasoning", "Capacity awareness"],
+            "category": category,
+            "questionKind": "mcq",
+            "mcqOptions": [
+                f"{wrong_low} workers (average traffic only)",
+                f"{exact_needed} workers baseline + 1–2 headroom workers ({exact_needed + 1}–{exact_needed + 2} total)",
+                f"{wrong_high} workers statically with zero autoscaling",
+                "1 worker regardless of throughput",
+            ],
+            "mcqCorrectIndex": 1,
+        }
+
     focus_hint = ""
     if job_description.strip():
         jd_tokens = sorted(normalize_question_tokens(job_description))[:4]
         if jd_tokens:
             focus_hint = f" focusing on {', '.join(jd_tokens)}"
-    salt_idx = len(existing_questions) + 1
     synthesized = (
         f"[Scenario #{salt_idx}] As a {experience_level} {role}{focus_hint}, imagine a critical workflow degrades silently "
         f"without throwing a visible crash. How do you detect it early, isolate the cause across layers, and prove your fix holds?"

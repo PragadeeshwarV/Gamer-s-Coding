@@ -34,6 +34,7 @@ from ..services.battles_service import (
     evaluate_sandbox_test_cases,
     get_battle_problem,
 )
+from ..services.executor import get_language_runtime_catalog
 from ..services.glossary_service import query_glossary
 from ..services.roadmaps_catalog import get_roadmap_by_id, list_roadmaps_summary
 
@@ -81,6 +82,11 @@ class ProgramSaveRequest(BaseModel):
     lastOutput: str = Field(default="")
     lastError: str = Field(default="")
     isProject: bool = Field(default=False)
+
+
+@router.get("/playground/languages")
+def list_playground_languages():
+    return {"languages": get_language_runtime_catalog()}
 
 
 @router.post("/playground/run")

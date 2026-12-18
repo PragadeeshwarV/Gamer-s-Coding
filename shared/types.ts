@@ -10,6 +10,9 @@ export type ProgrammingLanguage =
   | 'rust'
   | 'php'
   | 'csharp'
+  | 'ruby'
+  | 'kotlin'
+  | 'swift'
   | 'sql'
   | 'html'
   | 'css';
@@ -21,17 +24,20 @@ export type ExecutionMode =
   | 'native_compiler'
   | 'sqlite_memory'
   | 'dom_preview'
-  | 'educational_interpreter';
+  | 'educational_interpreter'
+  | 'runtime_unavailable';
 
 export interface LanguageDefinition {
   id: ProgrammingLanguage;
   label: string;
   shortLabel: string;
+  category: 'executable' | 'query' | 'markup_style';
   monacoLanguage: string;
   extensions: string[];
   executionMode: ExecutionMode;
   badgeText: string;
   summary: string;
+  defaultTemplate: string;
   limitations?: string;
 }
 

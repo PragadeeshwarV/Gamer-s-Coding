@@ -16,11 +16,14 @@ import {
   apiClient,
   type CodeRevisionItem,
   type PlaygroundRunResult,
+  type RuntimeLanguageInfo,
   type SavedProgramItem,
 } from '../services/api';
-import { CodeEditorPane } from './CodeEditorPane';
-import { MayuraMascot } from './MayuraMascot';
+import { LANGUAGE_MAP } from '@shared/languages';
 import type { ProgrammingLanguage } from '@shared/types';
+import { CodeEditorPane } from './CodeEditorPane';
+import { LanguageSelector } from './LanguageSelector';
+import { MayuraMascot } from './MayuraMascot';
 
 interface Props {
   reducedMotion: boolean;
@@ -31,14 +34,6 @@ interface Props {
   onRefreshNotifications?: () => void;
 }
 
-const PLAYGROUND_TEMPLATES: Record<string, string> = {
-  python: "name = input()\ndef greet(who):\n    return f'Hello, {who}!'\n\nprint(greet(name or 'Coder'))\n",
-  javascript: "function add(a, b) {\n  return a + b;\n}\nconsole.log('Sum =', add(4, 6));\n",
-  c: '#include <stdio.h>\nint main() {\n    int total = 0;\n    for (int i = 1; i <= 5; i++) total += i;\n    printf("Total = %d\\n", total);\n    return 0;\n}\n',
-  cpp: '#include <iostream>\n#include <vector>\nusing namespace std;\nint main() {\n    vector<int> nums = {2, 4, 6};\n    cout << "Count = " << nums.size() << endl;\n    return 0;\n}\n',
-  java: 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Java Playground Ready!");\n    }\n}\n',
-};
-
 export const PlaygroundView: React.FC<Props> = ({
   reducedMotion,
   themeMode,
@@ -47,11 +42,12 @@ export const PlaygroundView: React.FC<Props> = ({
   initialLanguage,
   onRefreshNotifications,
 }) => {
-  const [language, setLanguage] = useState<'python' | 'c' | 'cpp' | 'java' | 'javascript'>(
-    (initialLanguage as 'python' | 'c' | 'cpp' | 'java' | 'javascript') || 'python'
+  const [language, setLanguage] = useState<ProgrammingLanguage>(
+    (initialLanguage as ProgrammingLanguage) || 'python'
   );
+  const [runtimeCatalog, setRuntimeCatalog] = useState<RuntimeLanguageInfo[]>([]);
   const [title, setTitle] = useState('My Playground Program');
-  const [code, setCode] = useState(initialCode || PLAYGROUND_TEMPLATES.python);
+  const [code, setCode] = useState(initialCode || LANGUAGE_MAP.python.defaultTemplate);
   const [customInput, setCustomInput] = useState('Mayura');
   const [testCases, setTestCases] = useState<Array<{ label: string; call: string; expected: string }>>([
     { label: 'Sample check', call: "greet('Mayura')", expected: "'Hello, Mayura!'" },
@@ -67,12 +63,16 @@ export const PlaygroundView: React.FC<Props> = ({
 
   const loadSavedAndHistory = async (programId?: string | null) => {
     try {
-      const [pRes, rRes] = await Promise.all([
+      const [pRes, rRes, lRes] = await Promise.all([
         apiClient.listPlaygroundPrograms(),
         apiClient.listPlaygroundRevisions(programId || undefined),
+        apiClient.getPlaygroundLanguages().catch(() => ({ languages: [] })),
       ]);
       setPrograms(pRes.programs);
       setRevisions(rRes.revisions);
+      if (lRes.languages?.length) {
+        setRuntimeCatalog(lRes.languages);
+      }
       if (initialProgramId) {
         const match = pRes.programs.find((p) => p.id === initialProgramId);
         if (match) {
@@ -92,22 +92,25 @@ export const PlaygroundView: React.FC<Props> = ({
   const openProgram = (p: SavedProgramItem) => {
     setActiveProgramId(p.id);
     setTitle(p.title);
-    setLanguage((p.language as typeof language) || 'python');
+    setLanguage((p.language as ProgrammingLanguage) || 'python');
     setCode(p.code);
     setCustomInput(p.customInput || '');
     setTestCases(p.testCases || []);
     setStatusMsg(`Loaded "${p.title}".`);
   };
 
-  const handleLanguageChange = (nextLang: typeof language) => {
+  const handleLanguageChange = (nextLang: ProgrammingLanguage) => {
     setLanguage(nextLang);
+    setRunResult(null);
     if (!activeProgramId) {
-      setCode(PLAYGROUND_TEMPLATES[nextLang] || '');
+      setCode(LANGUAGE_MAP[nextLang]?.defaultTemplate || '');
       setTestCases(
         nextLang === 'python'
           ? [{ label: 'Sample check', call: "greet('Mayura')", expected: "'Hello, Mayura!'" }]
           : nextLang === 'javascript'
           ? [{ label: 'Add check', call: 'add(4, 6)', expected: '10' }]
+          : nextLang === 'typescript'
+          ? [{ label: 'Square check', call: 'square(5)', expected: '25' }]
           : []
       );
     }
@@ -188,7 +191,7 @@ export const PlaygroundView: React.FC<Props> = ({
               Code Playground
             </h1>
             <p className="text-xs text-[var(--ink-secondary)]">
-              Run Python, C, C++, Java &amp; JavaScript in an isolated sandbox with custom input, test cases, and saved revisions.
+              Run 17 languages — executable code, SQLite practice queries, and sandboxed HTML/CSS previews — with custom input, tests, and persistent revisions.
             </p>
           </div>
           <MayuraMascot
@@ -209,18 +212,12 @@ export const PlaygroundView: React.FC<Props> = ({
             className="min-w-[180px] flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)]"
           />
 
-          <select
+          <LanguageSelector
             value={language}
-            onChange={(e) => handleLanguageChange(e.target.value as typeof language)}
-            aria-label="Playground language"
-            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)]"
-          >
-            <option value="python">Python</option>
-            <option value="javascript">JavaScript</option>
-            <option value="java">Java</option>
-            <option value="c">C</option>
-            <option value="cpp">C++</option>
-          </select>
+            onChange={handleLanguageChange}
+            runtimeCatalog={runtimeCatalog}
+            ariaLabel="Playground language"
+          />
 
           <button
             type="button"
@@ -229,7 +226,13 @@ export const PlaygroundView: React.FC<Props> = ({
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
           >
             <Play className="h-3.5 w-3.5" />
-            {running ? 'Running...' : 'Run Code'}
+            {running
+              ? 'Running...'
+              : LANGUAGE_MAP[language]?.category === 'markup_style'
+              ? 'Render Preview'
+              : LANGUAGE_MAP[language]?.category === 'query'
+              ? 'Run SQL Query'
+              : 'Run Code'}
           </button>
 
           <button
@@ -246,7 +249,7 @@ export const PlaygroundView: React.FC<Props> = ({
             type="button"
             onClick={() => {
               setActiveProgramId(null);
-              setCode(PLAYGROUND_TEMPLATES[language] || '');
+              setCode(LANGUAGE_MAP[language]?.defaultTemplate || '');
               setRunResult(null);
             }}
             className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-xs font-semibold text-[var(--ink-secondary)]"
@@ -271,6 +274,24 @@ export const PlaygroundView: React.FC<Props> = ({
             {statusMsg}
           </div>
         )}
+
+        {(() => {
+          const langDef = LANGUAGE_MAP[language];
+          const rt = runtimeCatalog.find((r) => r.id === language);
+          if (!langDef) return null;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px] text-[var(--ink-secondary)]">
+              <span>
+                <strong className="text-[var(--ink-primary)]">{langDef.label}</strong> ({langDef.category.replace('_', ' / ')}) — {langDef.summary}
+              </span>
+              {rt && !rt.executionSupported && (
+                <span className="rounded-full bg-[#FFFBEB] px-2.5 py-0.5 font-bold text-[#B45309]">
+                  Host Runtime Unavailable ({rt.runtimeLabel}) — Editor &amp; Save Active
+                </span>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Split Editor + Output / Saved / Revisions */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -366,18 +387,70 @@ export const PlaygroundView: React.FC<Props> = ({
 
             {rightTab === 'output' && (
               <motion.div initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} className="space-y-3 text-xs">
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
-                    Standard Output
-                  </div>
-                  <pre className="mt-1 max-h-40 overflow-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 font-mono text-xs text-[var(--ink-primary)]">
-                    {runResult
-                      ? runResult.stdout.length > 0
-                        ? runResult.stdout.map(String).join('\n')
-                        : '(no stdout)'
-                      : 'Click "Run Code" to execute in the sandbox.'}
-                  </pre>
-                </div>
+                {(() => {
+                  const evts = (runResult?.trace as { events?: Array<{ webDetail?: { htmlDocument?: string }; sqlDetail?: { tables?: Array<{ name: string; columns: string[]; rows: unknown[][] }> } }> } | undefined)?.events || [];
+                  const lastEvt = evts[evts.length - 1];
+                  const htmlDoc = lastEvt?.webDetail?.htmlDocument;
+                  const sqlTables = lastEvt?.sqlDetail?.tables;
+
+                  return (
+                    <>
+                      {htmlDoc && (
+                        <div className="space-y-1">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">
+                            Sandboxed {language.toUpperCase()} Live Preview
+                          </div>
+                          <iframe
+                            title="Sandboxed Web Preview"
+                            sandbox=""
+                            srcDoc={htmlDoc}
+                            className="h-52 w-full rounded-xl border border-[var(--border-hairline)] bg-white"
+                          />
+                        </div>
+                      )}
+
+                      {sqlTables && sqlTables.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
+                            In-Memory SQLite Practice Database Tables
+                          </div>
+                          {sqlTables.map((tbl) => (
+                            <div key={tbl.name} className="overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                              <div className="mb-1 text-[11px] font-bold text-[var(--ink-primary)]">{tbl.name}</div>
+                              <table className="w-full text-left text-[11px] font-mono">
+                                <thead>
+                                  <tr className="border-b border-[var(--border-hairline)] text-[var(--ink-secondary)]">
+                                    {tbl.columns.map((c) => <th key={c} className="px-2 py-1">{c}</th>)}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {tbl.rows.map((row, ri) => (
+                                    <tr key={ri} className="border-b border-[var(--border-hairline)]/40">
+                                      {row.map((cell, ci) => <td key={ci} className="px-2 py-1">{String(cell)}</td>)}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+                          Standard Output
+                        </div>
+                        <pre className="mt-1 max-h-40 overflow-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 font-mono text-xs text-[var(--ink-primary)]">
+                          {runResult
+                            ? runResult.stdout.length > 0
+                              ? runResult.stdout.map(String).join('\n')
+                              : '(no stdout)'
+                            : 'Click "Run Code" to execute in the sandbox.'}
+                        </pre>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {runResult?.error && (
                   <div className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs text-[#7F1D1D] space-y-1">

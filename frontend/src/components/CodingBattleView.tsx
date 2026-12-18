@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock, Play, Plus, Swords, Trophy, Users } from 'lucide-react';
 import type { ProgrammingLanguage } from '@shared/types';
+import { LANGUAGE_MAP } from '@shared/languages';
 import {
   apiClient,
   type BattleProblem,
   type BattleSubmissionResult,
   type CodingBattleItem,
+  type RuntimeLanguageInfo,
 } from '../services/api';
 import { CodeEditorPane } from './CodeEditorPane';
+import { LanguageSelector } from './LanguageSelector';
 import { MayuraMascot } from './MayuraMascot';
 
 interface Props {
@@ -28,7 +31,8 @@ export const CodingBattleView: React.FC<Props> = ({
   >([]);
   const [selectedProblemId, setSelectedProblemId] = useState('battle-two-sum');
   const [opponentType, setOpponentType] = useState<'ai_practice' | 'open_invite'>('ai_practice');
-  const [language, setLanguage] = useState<'python' | 'javascript'>('python');
+  const [language, setLanguage] = useState<ProgrammingLanguage>('python');
+  const [runtimeCatalog, setRuntimeCatalog] = useState<RuntimeLanguageInfo[]>([]);
   const [inviteJoinCode, setInviteJoinCode] = useState('');
   const [activeBattle, setActiveBattle] = useState<CodingBattleItem | null>(null);
   const [code, setCode] = useState('');
@@ -39,10 +43,15 @@ export const CodingBattleView: React.FC<Props> = ({
 
   const loadData = async () => {
     try {
-      const [pRes, bRes] = await Promise.all([apiClient.getBattleProblems(), apiClient.listBattles()]);
+      const [pRes, bRes, lRes] = await Promise.all([
+        apiClient.getBattleProblems(),
+        apiClient.listBattles(),
+        apiClient.getPlaygroundLanguages().catch(() => ({ languages: [] })),
+      ]);
       setProblems(pRes.problems);
       setBattles(bRes.battles);
       setLeaderboard(bRes.leaderboard);
+      if (lRes.languages?.length) setRuntimeCatalog(lRes.languages);
     } catch {
       // ignore offline
     }
@@ -69,7 +78,7 @@ export const CodingBattleView: React.FC<Props> = ({
         durationSec: 600,
       });
       setActiveBattle(bat);
-      setCode(bat.problem.starterCode[language] || bat.problem.starterCode.python || '');
+      setCode(bat.problem.starterCode[language] || LANGUAGE_MAP[language]?.defaultTemplate || bat.problem.starterCode.python || '');
       setRemainingSec(bat.durationSec);
       onRefreshNotifications?.();
       await loadData();
@@ -85,8 +94,9 @@ export const CodingBattleView: React.FC<Props> = ({
     try {
       const bat = await apiClient.joinBattle(inviteJoinCode.trim());
       setActiveBattle(bat);
-      setLanguage((bat.language as 'python' | 'javascript') || 'python');
-      setCode(bat.problem.starterCode[bat.language] || bat.problem.starterCode.python || '');
+      const nextLang = (bat.language as ProgrammingLanguage) || 'python';
+      setLanguage(nextLang);
+      setCode(bat.problem.starterCode[bat.language] || LANGUAGE_MAP[nextLang]?.defaultTemplate || bat.problem.starterCode.python || '');
       setRemainingSec(bat.durationSec);
       await loadData();
     } catch (err) {
@@ -163,14 +173,13 @@ export const CodingBattleView: React.FC<Props> = ({
                   <option value="open_invite">Open Invite Match (Share Code)</option>
                 </select>
 
-                <select
+                <LanguageSelector
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value as 'python' | 'javascript')}
-                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--ink-primary)]"
-                >
-                  <option value="python">Python</option>
-                  <option value="javascript">JavaScript</option>
-                </select>
+                  onChange={setLanguage}
+                  runtimeCatalog={runtimeCatalog}
+                  allowedCategories={['executable']}
+                  ariaLabel="Battle coding language"
+                />
               </div>
 
               <button

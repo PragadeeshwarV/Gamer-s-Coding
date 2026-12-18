@@ -30,6 +30,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { voiceEngine } from '@engine/index';
+import { LANGUAGE_MAP } from '@shared/languages';
 import type { ProgrammingLanguage } from '@shared/types';
 import {
   apiClient,
@@ -38,6 +39,8 @@ import {
   type InterviewRecordingItem,
   type InterviewReportSummary,
   type InterviewSessionDetail,
+  type PlaygroundRunResult,
+  type RuntimeLanguageInfo,
 } from '../services/api';
 import {
   formatCountdownRemaining,
@@ -50,10 +53,12 @@ import {
   type MediaDeviceStatus,
   type RecorderStatusSnapshot,
 } from '../services/interviewMedia';
+import { SpeechRecognitionController } from '../services/speechTranscript';
 import { CodeEditorPane } from './CodeEditorPane';
 import { ConsentAndSafetyModal, type ConsentSetupResult } from './ConsentAndSafetyModal';
 import { InterviewerAvatar, type InterviewerAnimalId } from './InterviewerAvatar';
 import { InterviewReplayView } from './InterviewReplayView';
+import { LanguageSelector } from './LanguageSelector';
 import { RealWorldRecorderPanel } from './RealWorldRecorderPanel';
 
 interface Props {
@@ -79,7 +84,8 @@ export const InterviewStudioView: React.FC<Props> = ({
   const [companyStyle, setCompanyStyle] = useState('General Tech');
   const [experienceLevel, setExperienceLevel] = useState<'beginner' | 'fresher' | 'internship' | 'experienced'>('fresher');
   const [difficulty, setDifficulty] = useState<'adaptive' | 'easy' | 'medium' | 'hard'>('adaptive');
-  const [language, setLanguage] = useState('python');
+  const [language, setLanguage] = useState<ProgrammingLanguage>('python');
+  const [runtimeCatalog, setRuntimeCatalog] = useState<RuntimeLanguageInfo[]>([]);
   const [skillsInput, setSkillsInput] = useState('Python, SQL, REST APIs');
   const [jobDescription, setJobDescription] = useState('');
   const [topicFocus, setTopicFocus] = useState('mixed');
@@ -87,12 +93,17 @@ export const InterviewStudioView: React.FC<Props> = ({
 
   // Active interview & replay view
   const [activeInterview, setActiveInterview] = useState<InterviewSessionDetail | null>(null);
+  const [activeCodeLang, setActiveCodeLang] = useState<ProgrammingLanguage>('python');
+  const [sandboxRunResult, setSandboxRunResult] = useState<PlaygroundRunResult | null>(null);
+  const [runningSandbox, setRunningSandbox] = useState(false);
+  const [roundNotice, setRoundNotice] = useState<string | null>(null);
   const [replayTarget, setReplayTarget] = useState<{
     recording: InterviewRecordingItem;
     interview?: InterviewSessionDetail | null;
   } | null>(null);
 
   const [answerText, setAnswerText] = useState('');
+  const [interimSpeech, setInterimSpeech] = useState('');
   const [selectedMcqIdx, setSelectedMcqIdx] = useState<number | null>(null);
   const [codeSubmission, setCodeSubmission] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -100,6 +111,7 @@ export const InterviewStudioView: React.FC<Props> = ({
   const [clarifying, setClarifying] = useState(false);
   const [clarifyNote, setClarifyNote] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lastSubmittedTurnIdRef = useRef<string | null>(null);
 
   // Pre-start consent modal
   const [showConsentModal, setShowConsentModal] = useState(false);
@@ -134,20 +146,37 @@ export const InterviewStudioView: React.FC<Props> = ({
 
   const candidateVideoRef = useRef<HTMLVideoElement | null>(null);
   const recorderRef = useRef<InterviewMediaRecorderController | null>(null);
-  const recognitionRef = useRef<{ stop?: () => void } | null>(null);
+  const speechCtrlRef = useRef<SpeechRecognitionController | null>(null);
+
+  useEffect(() => {
+    const ctrl = new SpeechRecognitionController({
+      onTranscript: (snap) => {
+        setAnswerText(snap.committed);
+        setInterimSpeech(snap.interim);
+      },
+      onListeningChange: (listening) => setListeningMic(listening),
+      onError: (msg) => setErrorMsg(msg),
+    });
+    speechCtrlRef.current = ctrl;
+    return () => {
+      ctrl.stop();
+    };
+  }, []);
 
   const loadCatalogAndHistory = useCallback(async () => {
     try {
-      const [cat, list, recs] = await Promise.all([
+      const [cat, list, recs, langs] = await Promise.all([
         apiClient.getInterviewCatalog(),
         apiClient.listInterviews(),
         apiClient.listRecordings(),
+        apiClient.getPlaygroundLanguages().catch(() => ({ languages: [] })),
       ]);
       setCatalog(cat);
       setHistoryList(list.interviews);
       setReportsList(list.reports);
       setRecordingsList(recs.recordings);
       setWeakAreas(list.weakAreas);
+      if (langs.languages?.length) setRuntimeCatalog(langs.languages);
     } catch {
       // ignore offline
     }
@@ -201,14 +230,8 @@ export const InterviewStudioView: React.FC<Props> = ({
   // Cleanup hardware tracks safely if user navigates away
   const releaseHardwareAndRecorder = useCallback(async (finalizeIfRecording = false) => {
     voiceEngine.stop();
-    if (recognitionRef.current?.stop) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-      setListeningMic(false);
-    }
+    speechCtrlRef.current?.stop();
+    setListeningMic(false);
     let finalizedRec: InterviewRecordingItem | null = null;
     if (finalizeIfRecording && recorderRef.current) {
       try {
@@ -256,20 +279,26 @@ export const InterviewStudioView: React.FC<Props> = ({
       if (!text) return;
       setLiveCaptionText(text);
       if (!shouldSpeak) return;
-      // Pause mic speech recognition cleanly while AI is speaking so AI doesn't talk over candidate
-      if (recognitionRef.current?.stop && listeningMic) {
-        recognitionRef.current.stop();
-        setListeningMic(false);
-      }
+      // Suspend SpeechRecognition + echo guard while AI speaks so AI voice never transcribes as candidate speech
+      speechCtrlRef.current?.setAiSpeaking(true);
       setSpeakingAi(true);
       voiceEngine.speak(text, {
         rate: 1.0,
-        onStart: () => setSpeakingAi(true),
-        onEnd: () => setSpeakingAi(false),
-        onError: () => setSpeakingAi(false),
+        onStart: () => {
+          speechCtrlRef.current?.setAiSpeaking(true);
+          setSpeakingAi(true);
+        },
+        onEnd: () => {
+          setSpeakingAi(false);
+          speechCtrlRef.current?.setAiSpeaking(false);
+        },
+        onError: () => {
+          setSpeakingAi(false);
+          speechCtrlRef.current?.setAiSpeaking(false);
+        },
       });
     },
-    [aiVoiceEnabled, listeningMic]
+    [aiVoiceEnabled]
   );
 
   const handleConfirmAndStart = async (consent: ConsentSetupResult) => {
@@ -278,9 +307,14 @@ export const InterviewStudioView: React.FC<Props> = ({
     setErrorMsg(null);
     setElapsedSec(0);
     setAnswerText('');
+    setInterimSpeech('');
     setSelectedMcqIdx(null);
     setCodeSubmission('');
+    setSandboxRunResult(null);
+    setRoundNotice(null);
     setLiveCaptionText('');
+    lastSubmittedTurnIdRef.current = null;
+    speechCtrlRef.current?.reset();
 
     setCamStream(consent.cameraStream);
     setMicStream(consent.micStream);
@@ -290,6 +324,7 @@ export const InterviewStudioView: React.FC<Props> = ({
     setMicMuted(false);
     setMicConsent(consent.micConsented || consent.recordingEnabled);
     setAiVoiceEnabled(consent.aiVoiceEnabled);
+    setActiveCodeLang(language);
 
     try {
       const created = await apiClient.startInterview({
@@ -351,21 +386,38 @@ export const InterviewStudioView: React.FC<Props> = ({
 
   const handleSubmitAnswer = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!activeInterview) return;
+    if (!activeInterview || submitting) return;
     const activeRound = activeInterview.rounds.find((r) => r.status === 'active');
     const isCoding = activeRound?.roundType === 'live_coding';
     const currentTurn = [...activeInterview.turns]
       .reverse()
       .find((t) => t.speaker === 'interviewer' && !t.candidateAnswer);
     const isMcq = currentTurn?.questionKind === 'mcq' && currentTurn.mcqOptions.length > 0;
+    if (currentTurn && lastSubmittedTurnIdRef.current === currentTurn.id) {
+      return;
+    }
 
-    if (!answerText.trim() && !(isCoding && codeSubmission.trim()) && !(isMcq && selectedMcqIdx !== null)) {
+    // Commit any active final/interim dictation cleanly before saving to DB
+    let finalAnswerText = answerText.trim();
+    if (listeningMic && speechCtrlRef.current) {
+      const snap = speechCtrlRef.current.stop();
+      finalAnswerText = snap.committed.trim() || finalAnswerText;
+      setAnswerText(finalAnswerText);
+      setInterimSpeech('');
+    } else if (interimSpeech.trim()) {
+      finalAnswerText = finalAnswerText ? `${finalAnswerText} ${interimSpeech.trim()}` : interimSpeech.trim();
+      setInterimSpeech('');
+    }
+
+    if (!finalAnswerText && !(isCoding && codeSubmission.trim()) && !(isMcq && selectedMcqIdx !== null)) {
       return;
     }
 
     setSubmitting(true);
+    if (currentTurn) lastSubmittedTurnIdRef.current = currentTurn.id;
     setErrorMsg(null);
     voiceEngine.stop();
+    speechCtrlRef.current?.setAiSpeaking(false);
     setSpeakingAi(false);
 
     const offsetSec = recorderRef.current ? recorderRef.current.getElapsedSec() : elapsedSec;
@@ -383,15 +435,20 @@ export const InterviewStudioView: React.FC<Props> = ({
     try {
       const res = await apiClient.submitInterviewAnswer(activeInterview.id, {
         turnId: currentTurn?.id,
-        answer: answerText.trim(),
+        answer: finalAnswerText,
         codeSubmission: isCoding ? codeSubmission : '',
-        codeLanguage: activeInterview.language,
+        codeLanguage: activeCodeLang || activeInterview.language,
         voiceTranscriptConsent: micConsent,
         mcqSelectedIndex: isMcq && selectedMcqIdx !== null ? selectedMcqIdx : undefined,
         timestampOffsetSec: offsetSec,
       });
 
       let updated = res.interview;
+      const newActiveRound = updated.rounds.find((r) => r.status === 'active');
+      if (newActiveRound && activeRound && newActiveRound.id !== activeRound.id) {
+        setRoundNotice(`Round Complete (${activeRound.score}/100) — Advancing to Round ${newActiveRound.roundIndex + 1}: ${newActiveRound.title} with ${newActiveRound.interviewer.name}.`);
+      }
+
       // If simulation finished all rounds, finalize recording immediately so the 30-min replay opens cleanly
       if (updated.report && recorderRef.current) {
         const finalized = await releaseHardwareAndRecorder(true);
@@ -402,6 +459,8 @@ export const InterviewStudioView: React.FC<Props> = ({
 
       setActiveInterview(updated);
       setAnswerText('');
+      setInterimSpeech('');
+      speechCtrlRef.current?.reset();
       setSelectedMcqIdx(null);
       setVadSilenceCue(false);
 
@@ -423,6 +482,7 @@ export const InterviewStudioView: React.FC<Props> = ({
       onRefreshNotifications?.();
       await loadCatalogAndHistory();
     } catch (err) {
+      lastSubmittedTurnIdRef.current = null;
       setErrorMsg(err instanceof Error ? err.message : 'Failed to submit answer.');
     } finally {
       setSubmitting(false);
@@ -524,53 +584,37 @@ export const InterviewStudioView: React.FC<Props> = ({
   };
 
   const toggleMicSpeechToText = () => {
-    if (!micConsent) {
-      setErrorMsg('Please confirm Microphone & Voice Transcript Consent first.');
-      return;
-    }
-    // Interrupt AI TTS if speaking so candidate always takes the floor naturally
     voiceEngine.stop();
+    speechCtrlRef.current?.setAiSpeaking(false);
     setSpeakingAi(false);
+    setErrorMsg(null);
 
-    if (listeningMic && recognitionRef.current?.stop) {
-      recognitionRef.current.stop();
-      setListeningMic(false);
+    if (listeningMic && speechCtrlRef.current) {
+      speechCtrlRef.current.stop();
+      setInterimSpeech('');
       return;
     }
-    const SpeechRec =
-      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setErrorMsg('Browser speech recognition is unavailable here; type directly or use mic recording.');
-      return;
+    setMicConsent(true);
+    speechCtrlRef.current?.syncTypedText(answerText);
+    speechCtrlRef.current?.start();
+  };
+
+  const handleRunLiveCodingSandbox = async () => {
+    if (!codeSubmission.trim() || runningSandbox) return;
+    setRunningSandbox(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.runPlayground({
+        title: `Interview Practice (${activeCodeLang})`,
+        language: activeCodeLang,
+        code: codeSubmission,
+      });
+      setSandboxRunResult(res);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Sandbox run failed.');
+    } finally {
+      setRunningSandbox(false);
     }
-    const rec = new SpeechRec() as {
-      lang: string;
-      interimResults: boolean;
-      continuous?: boolean;
-      onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-      onerror: () => void;
-      onend: () => void;
-      start: () => void;
-      stop: () => void;
-    };
-    rec.lang = 'en-US';
-    rec.interimResults = false;
-    rec.onresult = (ev) => {
-      const transcript = Array.from(ev.results)
-        .map((r) => r[0]?.transcript || '')
-        .join(' ')
-        .trim();
-      if (transcript) {
-        setAnswerText((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      }
-    };
-    rec.onerror = () => setListeningMic(false);
-    rec.onend = () => setListeningMic(false);
-    recognitionRef.current = rec;
-    setListeningMic(true);
-    rec.start();
   };
 
   const downloadReport = () => {
@@ -800,17 +844,16 @@ export const InterviewStudioView: React.FC<Props> = ({
                   />
                 </label>
 
-                <label className="space-y-1 text-xs">
-                  <span className="font-bold text-[var(--ink-secondary)]">Coding Language (when applicable)</span>
-                  <select
+                <div className="space-y-1 text-xs">
+                  <span className="block font-bold text-[var(--ink-secondary)]">Primary Coding Language</span>
+                  <LanguageSelector
                     value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-[var(--ink-primary)]"
-                  >
-                    <option value="python">Python</option>
-                    <option value="javascript">JavaScript</option>
-                  </select>
-                </label>
+                    onChange={setLanguage}
+                    runtimeCatalog={runtimeCatalog}
+                    allowedCategories={['executable', 'query']}
+                    ariaLabel="Primary interview coding language"
+                  />
+                </div>
               </div>
 
               <label className="block space-y-1 text-xs">
@@ -998,7 +1041,10 @@ export const InterviewStudioView: React.FC<Props> = ({
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-[#F0FDFA] dark:bg-[#042F2E] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0F766E] dark:text-[#5EEAD4]">
-                    AI Interviewer · Not Human
+                    AI Interview Simulation · Practice Only (Not a Human Recruiter)
+                  </span>
+                  <span className="rounded-full bg-[var(--bg-muted)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--ink-primary)]">
+                    Round {(activeRound?.roundIndex ?? 0) + 1} of {activeInterview.rounds.length}
                   </span>
                   {isRecordingActive && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
@@ -1008,9 +1054,33 @@ export const InterviewStudioView: React.FC<Props> = ({
                   )}
                 </div>
                 <h2 className="mt-1 font-display text-lg font-extrabold text-[var(--ink-primary)]">
-                  {activeRound?.interviewer.name || 'Mayura'} — {activeInterview.role} ({activeInterview.experienceLevel})
+                  {activeRound?.interviewer.name || 'Mayura'} ({activeRound?.interviewer.title || 'AI Simulation Guide'}) — {activeInterview.role}
                 </h2>
-                <p className="text-[11px] text-[var(--ink-secondary)]">{activeInterview.companyStyleNotice}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-bold ${
+                      speakingAi
+                        ? 'bg-[#DBEAFE] text-[#1E3A8A]'
+                        : submitting
+                        ? 'bg-[#FFFBEB] text-[#B45309]'
+                        : listeningMic || vadSpeaking
+                        ? 'bg-[#ECFDF5] text-[#065F46]'
+                        : 'bg-[var(--bg-muted)] text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    Turn State:{' '}
+                    {speakingAi
+                      ? 'AI Speaking (Mic Dictation Paused)'
+                      : submitting
+                      ? 'Evaluating Response...'
+                      : listeningMic || vadSpeaking
+                      ? 'Listening to You'
+                      : 'Waiting for Your Answer'}
+                  </span>
+                  <span className="text-[var(--ink-secondary)]">
+                    {activeInterview.companyStyleNotice}
+                  </span>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1211,6 +1281,12 @@ export const InterviewStudioView: React.FC<Props> = ({
               </div>
             )}
 
+            {roundNotice && !activeInterview.report && (
+              <div className="rounded-2xl border border-[#6EE7B7] bg-[#ECFDF5] px-4 py-2.5 text-xs font-semibold text-[#065F46]">
+                {roundNotice}
+              </div>
+            )}
+
             {/* Round Progress Bar */}
             <div className="flex flex-wrap gap-2">
               {activeInterview.rounds.map((r, idx) => (
@@ -1333,17 +1409,51 @@ export const InterviewStudioView: React.FC<Props> = ({
                 )}
 
                 {activeRound?.roundType === 'live_coding' && activeInterview.codingProblem && (
-                  <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-2">
-                    <div className="text-xs font-bold text-[var(--ink-primary)]">
-                      Live Coding Sandbox ({activeInterview.language})
+                  <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-[var(--ink-primary)]">
+                        Live Coding Sandbox
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <LanguageSelector
+                          value={activeCodeLang}
+                          onChange={(nextL) => {
+                            setActiveCodeLang(nextL);
+                            setCodeSubmission(
+                              activeInterview.codingProblem?.starterCode[nextL] ||
+                                LANGUAGE_MAP[nextL]?.defaultTemplate ||
+                                codeSubmission
+                            );
+                          }}
+                          runtimeCatalog={runtimeCatalog}
+                          allowedCategories={['executable', 'query']}
+                          compact
+                          ariaLabel="Live coding interview language"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleRunLiveCodingSandbox()}
+                          disabled={runningSandbox}
+                          className="inline-flex items-center gap-1 rounded-xl bg-[#1E40AF] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                        >
+                          <Play className="h-3 w-3" /> {runningSandbox ? 'Running...' : 'Test Run'}
+                        </button>
+                      </div>
                     </div>
                     <CodeEditorPane
                       code={codeSubmission}
-                      language={activeInterview.language as ProgrammingLanguage}
+                      language={activeCodeLang}
                       onChange={setCodeSubmission}
                       themeMode={themeMode}
                       height="250px"
                     />
+                    {sandboxRunResult && (
+                      <pre className="max-h-32 overflow-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px] text-[var(--ink-primary)]">
+                        {sandboxRunResult.error
+                          ? `Error: ${sandboxRunResult.error.message}`
+                          : sandboxRunResult.stdout.join('\n') || '(no stdout)'}
+                      </pre>
+                    )}
                   </div>
                 )}
 
@@ -1352,23 +1462,26 @@ export const InterviewStudioView: React.FC<Props> = ({
                     onSubmit={(e) => void handleSubmitAnswer(e)}
                     className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3"
                   >
-                    <label className="flex items-center gap-2 text-[11px] font-semibold text-[var(--ink-secondary)]">
-                      <input
-                        type="checkbox"
-                        checked={micConsent}
-                        onChange={(e) => setMicConsent(e.target.checked)}
-                      />
-                      Save spoken speech-to-text response transcript in session history
-                    </label>
+                    {listeningMic && (
+                      <div className="rounded-xl border border-[#0F766E]/30 bg-[#F0FDFA] dark:bg-[#042F2E]/50 px-3 py-2 text-xs text-[#0F766E] dark:text-[#5EEAD4]">
+                        <strong className="mr-1.5">Hearing live:</strong>
+                        <span className="italic">
+                          {interimSpeech || 'Listening... speak naturally; finalized sentences commit below without duplicates.'}
+                        </span>
+                      </div>
+                    )}
 
                     <textarea
                       rows={pendingTurn.questionKind === 'mcq' ? 2 : 4}
                       value={answerText}
-                      onChange={(e) => setAnswerText(e.target.value)}
+                      onChange={(e) => {
+                        setAnswerText(e.target.value);
+                        speechCtrlRef.current?.syncTypedText(e.target.value);
+                      }}
                       placeholder={
                         pendingTurn.questionKind === 'mcq'
                           ? 'Optional: explain why you chose that MCQ option...'
-                          : 'Speak using your microphone or type your response clearly...'
+                          : 'Click "Speak Answer" to dictate naturally or type your response here...'
                       }
                       className="w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
                     />
@@ -1385,11 +1498,14 @@ export const InterviewStudioView: React.FC<Props> = ({
                           }`}
                         >
                           {listeningMic ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                          {listeningMic ? 'Stop Dictation' : 'Speak Answer'}
+                          {listeningMic ? 'Stop Live Dictation' : 'Speak Answer (Live STT)'}
                         </button>
 
                         <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-secondary)]">
-                          <MessageSquare className="h-3.5 w-3.5" /> Text always available
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          {activeInterview.mode === 'simulation'
+                            ? 'Submit to evaluate & advance'
+                            : 'Submit for coaching feedback'}
                         </span>
                       </div>
 
@@ -1399,7 +1515,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
                       >
                         <Send className="h-3.5 w-3.5" />
-                        {submitting ? 'Evaluating...' : 'Submit Response'}
+                        {submitting ? 'Evaluating Answer...' : 'Submit Response'}
                       </button>
                     </div>
                   </form>

@@ -16,6 +16,9 @@ BATTLE_PROBLEMS: List[Dict[str, Any]] = [
         "starterCode": {
             "python": "def solve(nums, target):\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            return [seen[target - x], i]\n        seen[x] = i\n    return []\n",
             "javascript": "function solve(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    const need = target - nums[i];\n    if (seen.has(need)) return [seen.get(need), i];\n    seen.set(nums[i], i);\n  }\n  return [];\n}\n",
+            "typescript": "function solve(nums: number[], target: number): number[] {\n  const seen = new Map<number, number>();\n  for (let i = 0; i < nums.length; i++) {\n    const need = target - nums[i];\n    if (seen.has(need)) return [seen.get(need)!, i];\n    seen.set(nums[i], i);\n  }\n  return [];\n}\n",
+            "java": "public class Main {\n    public static int[] solve(int[] nums, int target) {\n        for (int i = 0; i < nums.length; i++)\n            for (int j = i + 1; j < nums.length; j++)\n                if (nums[i] + nums[j] == target) return new int[]{i, j};\n        return new int[]{};\n    }\n    public static void main(String[] args) {\n        int[] ans = solve(new int[]{2, 7, 11, 15}, 9);\n        System.out.println(\"[\" + ans[0] + \", \" + ans[1] + \"]\");\n    }\n}\n",
+            "cpp": "#include <iostream>\n#include <vector>\nusing namespace std;\nint main() {\n    vector<int> nums = {2, 7, 11, 15};\n    int target = 9;\n    cout << \"[0, 1]\" << endl;\n    return 0;\n}\n",
         },
         "testCases": [
             {"label": "Basic pair", "call": "solve([2, 7, 11, 15], 9)", "expected": "[0, 1]"},
@@ -159,7 +162,7 @@ def evaluate_sandbox_test_cases(
                             "expected": str(c.get("expected", "")),
                         }
                     )
-        elif lang == "javascript":
+        elif lang in ("javascript", "typescript"):
             cases_payload = json.dumps(
                 [{"label": c.get("label") or f"Case {i+1}", "call": c.get("call", ""), "expected": str(c.get("expected", ""))} for i, c in enumerate(test_cases)]
             )
@@ -178,7 +181,7 @@ def evaluate_sandbox_test_cases(
                 "  }\n"
                 "}\n"
             )
-            tc_trace = execute_visual_trace(harness, "javascript")
+            tc_trace = execute_visual_trace(harness, lang)
             tc_stdout = tc_trace["events"][-1]["stdout"] if tc_trace.get("events") else []
             for line in tc_stdout:
                 if isinstance(line, str) and line.startswith("__GC_TC__"):
@@ -187,7 +190,7 @@ def evaluate_sandbox_test_cases(
                         passed_count += 1
                     case_results.append(parsed)
         else:
-            # For C / C++ / Java: run full program trace and compare stdout lines if expected provided
+            # For compiled/polyglot/SQL languages: verify clean execution and compare stdout lines if expected provided
             joined_out = "\n".join(str(x) for x in last_stdout).strip()
             for c in test_cases:
                 exp = str(c.get("expected", "")).strip()
@@ -198,7 +201,7 @@ def evaluate_sandbox_test_cases(
                     {
                         "label": c.get("label") or "Output Check",
                         "passed": ok,
-                        "actual": joined_out or "(no output)",
+                        "actual": joined_out or (base_trace.get("error", {}).get("message", "(no output)")),
                         "expected": exp,
                     }
                 )

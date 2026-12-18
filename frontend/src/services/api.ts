@@ -261,9 +261,24 @@ export interface DownloadArtifactInfo {
   platform: string;
   label: string;
   filename: string;
+  version?: string;
+  osRequirement?: string;
+  packageId?: string;
+  sha256?: string | null;
+  updatedAt?: string | null;
+  source?: string;
   available: boolean;
   sizeBytes: number;
   downloadUrl: string | null;
+}
+
+export interface RuntimeLanguageInfo {
+  id: string;
+  label: string;
+  category: 'executable' | 'query' | 'markup_style';
+  executionSupported: boolean;
+  mode: string;
+  runtimeLabel: string;
 }
 
 export interface ConversationSummary {
@@ -858,6 +873,8 @@ export const apiClient = {
   getDashboard: () => requestJson<DashboardSummary>('/api/dashboard'),
 
   // -------- Playground --------
+  getPlaygroundLanguages: () =>
+    requestJson<{ languages: RuntimeLanguageInfo[] }>('/api/playground/languages'),
   runPlayground: (payload: {
     programId?: string;
     title?: string;
