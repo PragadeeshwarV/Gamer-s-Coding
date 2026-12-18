@@ -262,6 +262,7 @@ class ProgressEventRequest(BaseModel):
 
 
 @app.get("/api/health")
+@app.get("/health")
 def health_check():
     status = get_tutor_status()
     return {
@@ -1011,8 +1012,7 @@ def list_verified_downloads():
     return {"downloads": items}
 
 
-@app.api_route("/api/downloads/{platform_id}", methods=["GET", "HEAD"])
-def download_verified_artifact(platform_id: str, request: Request):
+def _serve_verified_artifact(platform_id: str, head_only: bool = False):
     spec = RELEASE_ARTIFACTS.get(platform_id)
     if not spec:
         raise HTTPException(status_code=404, detail="Unknown download platform.")
@@ -1030,7 +1030,7 @@ def download_verified_artifact(platform_id: str, request: Request):
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store",
     }
-    if request.method == "HEAD":
+    if head_only:
         return Response(status_code=200, media_type=spec["mime"], headers=headers)
     return FileResponse(
         path=path,
@@ -1041,6 +1041,16 @@ def download_verified_artifact(platform_id: str, request: Request):
             "Cache-Control": "no-store",
         },
     )
+
+
+@app.get("/api/downloads/{platform_id}")
+def download_verified_artifact(platform_id: str):
+    return _serve_verified_artifact(platform_id, head_only=False)
+
+
+@app.head("/api/downloads/{platform_id}", include_in_schema=False)
+def head_verified_artifact(platform_id: str):
+    return _serve_verified_artifact(platform_id, head_only=True)
 
 
 # ----------------- Persistence: Sessions, Bookmarks, Notes, Progress -----------------
@@ -1327,3 +1337,13 @@ if (FRONTEND_DIST_DIR / "index.html").is_file():
         if full_path and candidate.is_file() and FRONTEND_DIST_DIR.resolve() in candidate.parents:
             return FileResponse(candidate)
         return FileResponse(FRONTEND_DIST_DIR / "index.html")
+else:
+    @app.get("/", include_in_schema=False)
+    def root_status():
+        return {
+            "status": "ok",
+            "service": settings.app_name,
+            "environment": settings.environment,
+            "health": "/api/health",
+            "docs": "/docs",
+        }
