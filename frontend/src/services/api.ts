@@ -43,6 +43,31 @@ export function getClientSessionId(): string {
   return existing;
 }
 
+async function parseJsonErrorMessage(res: Response): Promise<string> {
+  const errText = (await res.text()).trim();
+  if (!errText) {
+    return `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''} (empty response from server)`;
+  }
+  try {
+    const parsed = JSON.parse(errText) as { detail?: unknown; message?: unknown; error?: unknown };
+    if (parsed?.detail !== undefined) {
+      return typeof parsed.detail === 'string' ? parsed.detail : JSON.stringify(parsed.detail);
+    }
+    if (parsed?.message !== undefined) {
+      return String(parsed.message);
+    }
+    if (parsed?.error !== undefined) {
+      return String(parsed.error);
+    }
+  } catch {
+    // Plain-text or HTML error payload — handled cleanly below
+  }
+  if (/^<!doctype html|^<html/i.test(errText)) {
+    return `Backend returned HTML instead of JSON (HTTP ${res.status}). Check your Backend Server URL or VITE_API_URL configuration.`;
+  }
+  return errText;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const base = getApiBase();
   let res: Response;
@@ -62,18 +87,24 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     );
   }
   if (!res.ok) {
-    const errText = await res.text();
-    try {
-      const parsed = JSON.parse(errText);
-      if (parsed?.detail) throw new Error(String(parsed.detail));
-    } catch (e) {
-      if (e instanceof Error && e.message !== errText && !errText.startsWith('{')) {
-        throw e;
-      }
-    }
-    throw new Error(errText || `HTTP ${res.status}`);
+    throw new Error(await parseJsonErrorMessage(res));
   }
-  return res.json() as Promise<T>;
+  const rawText = (await res.text()).trim();
+  if (!rawText) {
+    throw new Error(
+      `Backend returned an empty response (HTTP ${res.status}) for ${url}. Verify the backend server is reachable.`
+    );
+  }
+  try {
+    return JSON.parse(rawText) as T;
+  } catch {
+    if (/^<!doctype html|^<html/i.test(rawText)) {
+      throw new Error(
+        `Backend returned HTML instead of JSON for ${url}. Check your Backend Server URL or VITE_API_URL configuration.`
+      );
+    }
+    throw new Error(`Invalid JSON response from server (HTTP ${res.status}).`);
+  }
 }
 
 function uploadFormWithProgress<T>(

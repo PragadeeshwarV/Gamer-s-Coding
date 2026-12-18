@@ -82,6 +82,14 @@ async def tutor_service_exception_handler(_request: Request, exc: TutorServiceEr
         },
     )
 
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, _exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error."},
+    )
+
 origins = [o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()]
 for extra_origin in settings.frontend_url.split(","):
     cleaned_origin = extra_origin.strip().rstrip("/")
@@ -111,7 +119,10 @@ async def rate_limit_middleware(request: Request, call_next):
         while bucket and now - bucket[0] > 60:
             bucket.popleft()
         if len(bucket) >= settings.rate_limit_per_minute:
-            raise HTTPException(status_code=429, detail="Rate limit exceeded. Please pause a moment.")
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Rate limit exceeded. Please pause a moment."},
+            )
         bucket.append(now)
     return await call_next(request)
 
@@ -278,19 +289,22 @@ def health_check():
 @app.post("/api/execute/trace")
 def run_trace(req: ExecuteTraceRequest, db: Session = Depends(get_db)):
     result = execute_visual_trace(req.code, req.language)
-    prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-    if prog:
-        prog.traces_run += 1
-        prog.xp += 10
-        achievements = json.loads(prog.achievements_json or "[]")
-        if prog.traces_run >= 1 and "first_trace" not in achievements:
-            achievements.append("first_trace")
-        if "linked_list" in result.get("detectedConcepts", []) and "pointer_explorer" not in achievements:
-            achievements.append("pointer_explorer")
-        if "recursion" in result.get("detectedConcepts", []) and "recursion_climber" not in achievements:
-            achievements.append("recursion_climber")
-        prog.achievements_json = json.dumps(achievements)
-        db.commit()
+    try:
+        prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
+        if prog:
+            prog.traces_run += 1
+            prog.xp += 10
+            achievements = json.loads(prog.achievements_json or "[]")
+            if prog.traces_run >= 1 and "first_trace" not in achievements:
+                achievements.append("first_trace")
+            if "linked_list" in result.get("detectedConcepts", []) and "pointer_explorer" not in achievements:
+                achievements.append("pointer_explorer")
+            if "recursion" in result.get("detectedConcepts", []) and "recursion_climber" not in achievements:
+                achievements.append("recursion_climber")
+            prog.achievements_json = json.dumps(achievements)
+            db.commit()
+    except Exception:
+        db.rollback()
     return result
 
 

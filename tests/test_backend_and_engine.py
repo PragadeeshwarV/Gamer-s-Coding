@@ -656,6 +656,33 @@ def test_x_downloads_inventory():
     assert "windows" in data and "android" in data
 
 
+def test_y_tracer_json_and_rate_limit_responses():
+    from app.core.config import settings
+    from app.main import _rate_buckets
+
+    # Non-finite floats must still produce valid JSON (never 500 plain-text ValueError)
+    res = client.post("/api/execute/trace", json={"code": "x = float('inf')\nprint(x)", "language": "python"})
+    assert res.status_code == 200
+    assert res.headers.get("content-type", "").startswith("application/json")
+    body = res.json()
+    assert body["success"] is True
+
+    # Rate limit middleware must return valid 429 JSON, never 500 plain text
+    _rate_buckets.clear()
+    orig_limit = settings.rate_limit_per_minute
+    settings.rate_limit_per_minute = 1
+    try:
+        ok_resp = client.post("/api/execute/trace", json={"code": "a = 1", "language": "python"})
+        assert ok_resp.status_code == 200
+        limited = client.post("/api/execute/trace", json={"code": "a = 1", "language": "python"})
+        assert limited.status_code == 429
+        assert limited.headers.get("content-type", "").startswith("application/json")
+        assert "Rate limit" in limited.json()["detail"]
+    finally:
+        settings.rate_limit_per_minute = orig_limit
+        _rate_buckets.clear()
+
+
 
 
 

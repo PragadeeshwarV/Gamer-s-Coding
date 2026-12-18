@@ -201,7 +201,7 @@ def execute_visual_trace(code: str, language: str = "python") -> Dict[str, Any]:
         }
 
     try:
-        return json.loads(proc.stdout)
+        return json.loads(proc.stdout, parse_constant=str)
     except json.JSONDecodeError:
         return {
             "success": False,
