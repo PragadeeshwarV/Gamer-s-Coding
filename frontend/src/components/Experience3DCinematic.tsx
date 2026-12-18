@@ -464,7 +464,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
   const triggerSmoothExit = (userSkipped = false) => {
     if (closingStartedRef.current) return;
     closingStartedRef.current = true;
-    if (userSkipped) {
+    if (userSkipped || sequence.mode === 'opening') {
       cinematicAudio.cancelPendingIntro();
       cinematicAudio.clearUnlockListener();
     }

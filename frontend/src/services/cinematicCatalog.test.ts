@@ -211,4 +211,114 @@ describe('Dynamic Cinematic Welcome & Exit Rotation System', () => {
       cinematicAudio.resetIntroPeacockGuardForTest();
     }
   });
+
+  it('handles mobile touch sequences without calling load() repeatedly and primes early taps cleanly', async () => {
+    cinematicAudio.resetIntroPeacockGuardForTest();
+    let loadCalls = 0;
+    let playAttempts = 0;
+    let unmutedPlays = 0;
+    let shouldBlockNext = false;
+    const listeners = new Map<string, Set<(ev?: Event) => void>>();
+    const origWindow = globalThis.window;
+    const origAudio = (globalThis as { Audio?: unknown }).Audio;
+
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (type: string, fn: (ev?: Event) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (ev?: Event) => void) => {
+        listeners.get(type)?.delete(fn);
+      },
+      clearInterval,
+      clearTimeout,
+      setInterval,
+      setTimeout,
+    };
+    (globalThis as { Audio?: unknown }).Audio = class FakeAudio {
+      public volume = 1;
+      public playbackRate = 1;
+      public preload = 'auto';
+      public currentTime = 0;
+      public muted = false;
+      public paused = true;
+      addEventListener() {}
+      load() {
+        loadCalls += 1;
+      }
+      pause() {
+        this.paused = true;
+      }
+      play() {
+        playAttempts += 1;
+        if (shouldBlockNext) {
+          shouldBlockNext = false;
+          const err = new Error('NotAllowedError');
+          err.name = 'NotAllowedError';
+          return Promise.reject(err);
+        }
+        if (!this.muted && this.volume > 0) {
+          unmutedPlays += 1;
+        }
+        this.paused = false;
+        return Promise.resolve();
+      }
+    };
+
+    try {
+      // Scenario A: Mobile tap after autoplay rejection
+      cinematicAudio.prepareAutoplayUnlock();
+      expect(loadCalls).toBe(1);
+      shouldBlockNext = true;
+      cinematicAudio.triggerStageCue('warm_horizon', 'mayura_display', 'opening');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(loadCalls).toBe(1);
+      expect(playAttempts).toBe(1);
+      expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(false);
+
+      // pointerdown (touch) + touchstart should NOT fire play() or load()
+      listeners.get('pointerdown')?.forEach((fn) => fn({ type: 'pointerdown', pointerType: 'touch' } as unknown as Event));
+      listeners.get('touchstart')?.forEach((fn) => fn({ type: 'touchstart' } as unknown as Event));
+      expect(playAttempts).toBe(1);
+      expect(loadCalls).toBe(1);
+
+      // touchend fires the queued intro sound cleanly
+      listeners.get('touchend')?.forEach((fn) => fn({ type: 'touchend' } as unknown as Event));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unmutedPlays).toBe(1);
+      expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(true);
+
+      // Scenario B: Early tap BEFORE mayura_display unlocks/primes cleanly without prematurely playing
+      cinematicAudio.resetIntroPeacockGuardForTest();
+      playAttempts = 0;
+      unmutedPlays = 0;
+      loadCalls = 0;
+
+      cinematicAudio.prepareAutoplayUnlock();
+      listeners.get('pointerdown')?.forEach((fn) => fn({ type: 'pointerdown', pointerType: 'touch' } as unknown as Event));
+      listeners.get('touchstart')?.forEach((fn) => fn({ type: 'touchstart' } as unknown as Event));
+      // Early pointerdown/touchstart must NOT remove touchend!
+      expect(listeners.get('touchend')?.size).toBe(1);
+
+      listeners.get('touchend')?.forEach((fn) => fn({ type: 'touchend' } as unknown as Event));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(playAttempts).toBe(1);
+      expect(unmutedPlays).toBe(0);
+      expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(false);
+
+      // Now scheduled mayura_display plays audibly once
+      cinematicAudio.triggerStageCue('warm_horizon', 'mayura_display', 'opening');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unmutedPlays).toBe(1);
+      expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(true);
+    } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+      (globalThis as { Audio?: unknown }).Audio = origAudio;
+      cinematicAudio.resetIntroPeacockGuardForTest();
+    }
+  });
 });
