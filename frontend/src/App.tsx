@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { cinematicAudio } from '@engine/cinematicAudio';
 import {
   LogOut,
   Menu,
@@ -78,6 +79,8 @@ export function App() {
   const [openingChallenge] = useState<RotatedQuote>(() => getDailyChallenge());
 
   const openClosingCinematic = () => {
+    cinematicAudio.unlockOnUserGesture();
+    cinematicAudio.beginClosingSequence();
     setActiveCinematicSeq(selectClosingCinematic());
     setActiveCinematicQuote(getClosingQuote());
     setMobileMenuOpen(false);

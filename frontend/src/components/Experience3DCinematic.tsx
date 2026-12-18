@@ -461,10 +461,13 @@ export const Experience3DCinematic: React.FC<Props> = ({
   const webglReady = useMemo(() => isWebGLSupported(), []);
   const use2DFallback = !webglReady || reducedMotion || webglFailed;
 
-  const triggerSmoothExit = () => {
+  const triggerSmoothExit = (userSkipped = false) => {
     if (closingStartedRef.current) return;
     closingStartedRef.current = true;
-    cinematicAudio.clearUnlockListener();
+    if (userSkipped) {
+      cinematicAudio.cancelPendingIntro();
+      cinematicAudio.clearUnlockListener();
+    }
     cinematicAudio.fadeOutAll(FADE_DURATION_MS);
     setFadingOut(true);
     window.setTimeout(() => {
@@ -474,7 +477,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') triggerSmoothExit();
+      if (e.key === 'Escape') triggerSmoothExit(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -484,6 +487,9 @@ export const Experience3DCinematic: React.FC<Props> = ({
   // Safe audio lifecycle respecting browser autoplay restrictions
   useEffect(() => {
     if (reducedMotion) return;
+    if (sequence.mode === 'opening') {
+      cinematicAudio.beginOpeningSequence();
+    }
     const firedCues = new Set<string>();
     const fireOnce = (cue: 'scene_start' | 'logo_lock' | 'mayura_display' | 'farewell_bow') => {
       if (firedCues.has(cue)) return;
@@ -508,7 +514,9 @@ export const Experience3DCinematic: React.FC<Props> = ({
     return () => {
       window.clearTimeout(t1);
       if (t2 !== null) window.clearTimeout(t2);
-      cleanupUnlock();
+      if (sequence.mode === 'closing') {
+        cleanupUnlock();
+      }
     };
   }, [sequence, reducedMotion]);
 
@@ -532,7 +540,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
   useEffect(() => {
     if (!use2DFallback) return;
     setQuoteVisible(true);
-    const t = window.setTimeout(triggerSmoothExit, Math.min(4600, sequence.durationSec * 750));
+    const t = window.setTimeout(() => triggerSmoothExit(false), Math.min(4600, sequence.durationSec * 750));
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [use2DFallback, sequence.id]);
@@ -917,7 +925,8 @@ export const Experience3DCinematic: React.FC<Props> = ({
         {sequence.mode === 'opening' && (
           <button
             type="button"
-            onClick={triggerSmoothExit}
+            data-skip-intro="true"
+            onClick={() => triggerSmoothExit(true)}
             className="text-xs font-medium tracking-wide text-white/60 transition-colors hover:text-white"
           >
             Skip Intro &rarr;

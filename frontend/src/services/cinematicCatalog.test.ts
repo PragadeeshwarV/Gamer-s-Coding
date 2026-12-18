@@ -67,41 +67,83 @@ describe('Dynamic Cinematic Welcome & Exit Rotation System', () => {
     expect(() => cinematicAudio.fadeOutAll(200)).not.toThrow();
   });
 
-  it('plays the peacock intro cue at most once per load and ignores closing or duplicate cues', () => {
+  it('plays Mayura peacock call once in intro, once on exit, and recovers after autoplay block on first interaction', async () => {
     cinematicAudio.resetIntroPeacockGuardForTest();
-    let createdCount = 0;
+    let playAttempts = 0;
+    let shouldBlockNext = false;
+    const listeners = new Map<string, Set<(ev?: Event) => void>>();
     const origWindow = globalThis.window;
     const origAudio = (globalThis as { Audio?: unknown }).Audio;
-    (globalThis as { window?: unknown }).window = {};
+
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (type: string, fn: (ev?: Event) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (ev?: Event) => void) => {
+        listeners.get(type)?.delete(fn);
+      },
+      clearInterval,
+      clearTimeout,
+      setInterval,
+      setTimeout,
+    };
     (globalThis as { Audio?: unknown }).Audio = class FakeAudio {
       public volume = 1;
       public playbackRate = 1;
       public preload = 'auto';
       public currentTime = 0;
-      constructor() {
-        createdCount += 1;
-      }
+      public muted = false;
+      public paused = true;
       addEventListener() {}
-      pause() {}
+      pause() {
+        this.paused = true;
+      }
       play() {
+        playAttempts += 1;
+        if (shouldBlockNext) {
+          shouldBlockNext = false;
+          const err = new Error('play() failed because the user did not interact with the document first.');
+          err.name = 'NotAllowedError';
+          return Promise.reject(err);
+        }
+        this.paused = false;
         return Promise.resolve();
       }
     };
 
     try {
-      // Closing mode never triggers the peacock recording
-      cinematicAudio.triggerStageCue('serene_farewell', 'mayura_display', 'closing');
-      expect(createdCount).toBe(0);
+      // 1. Blocked intro playback queues recovery for first interaction without falsely marking played
+      shouldBlockNext = true;
+      cinematicAudio.triggerStageCue('warm_horizon', 'mayura_display', 'opening');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(playAttempts).toBe(1);
       expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(false);
 
-      // Opening intro plays it exactly once
-      cinematicAudio.triggerStageCue('warm_horizon', 'mayura_display', 'opening');
-      expect(createdCount).toBe(1);
+      // Simulate user's first tap/pointerdown interaction -> triggers the blocked intro peacock call once
+      const firstTapHandlers = Array.from(listeners.get('pointerdown') || []);
+      expect(firstTapHandlers.length).toBeGreaterThan(0);
+      firstTapHandlers.forEach((fn) => fn());
+      await Promise.resolve();
+      expect(playAttempts).toBe(2);
       expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(true);
 
-      // Any subsequent call during the session cannot restart or overlap it
+      // Subsequent duplicate opening cue in same session does not replay
       cinematicAudio.triggerStageCue('grand_plume_fanfare', 'mayura_display', 'opening');
-      expect(createdCount).toBe(1);
+      expect(playAttempts).toBe(2);
+
+      // 2. Exit (closing + farewell_bow) plays Mayura's exit peacock call once per exit
+      cinematicAudio.resetIntroPeacockGuardForTest();
+      playAttempts = 0;
+      cinematicAudio.beginClosingSequence();
+      cinematicAudio.triggerStageCue('serene_farewell', 'farewell_bow', 'closing');
+      expect(playAttempts).toBe(1);
+      expect(cinematicAudio.hasPlayedClosingPeacock()).toBe(true);
+
+      // Duplicate farewell cue in the same closing sequence does not replay
+      cinematicAudio.triggerStageCue('serene_farewell', 'farewell_bow', 'closing');
+      expect(playAttempts).toBe(1);
     } finally {
       (globalThis as { window?: unknown }).window = origWindow;
       (globalThis as { Audio?: unknown }).Audio = origAudio;

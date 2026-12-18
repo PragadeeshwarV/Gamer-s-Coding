@@ -31,8 +31,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept or fake backend API / downloads / WebSockets
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) {
+  // Never intercept or fake backend API / downloads / WebSockets or media Range requests
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/') || req.headers.has('range')) {
     return;
   }
 

@@ -1,10 +1,11 @@
 /**
  * Signature Mayura Peacock & Studio Audio Manager for Gamer's Coding.
  * - Plays the trimmed 2.000s real peacock recording (/audio/mayura-peacock-signature.wav)
- *   strictly ONCE during the initial opening intro animation.
- * - Kept completely decoupled from all button click / navigation / lesson events.
- * - Strictly prevents overlapping or restarting audio, respects mute preferences and
- *   autoplay policies, and fades audio smoothly on exit/skip.
+ *   once when Mayura appears in the opening intro, and once when Mayura exits.
+ * - Kept completely decoupled from unrelated UI / navigation / lesson button clicks.
+ * - Supports desktop & mobile browsers (Web Audio decoded AudioBuffer + primed HTMLAudioElement
+ *   fallback) and recovers from browser autoplay blocks on the user's first interaction.
+ * - Prevents duplicate or overlapping playback and fades audio smoothly on exit/skip.
  */
 
 export type CinematicSoundProfile =
@@ -22,15 +23,39 @@ export type CinematicSoundProfile =
 export type CinematicStageCue = 'scene_start' | 'logo_lock' | 'mayura_display' | 'farewell_bow';
 
 const MUTE_STORAGE_KEY = 'gamers_coding_audio_muted';
-const SIGNATURE_CLIP_URL = '/audio/mayura-peacock-signature.wav';
+
+function resolveSignatureClipUrl(): string {
+  const base =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+    '/';
+  const normalized = base.endsWith('/') ? base : `${base}/`;
+  return `${normalized}audio/mayura-peacock-signature.wav`;
+}
+
+interface PendingPeacockCue {
+  mode: 'opening' | 'closing';
+  volume: number;
+  playbackRate: number;
+}
 
 class CinematicAudioEngine {
   private ctx: AudioContext | null = null;
+  private decodedBuffer: AudioBuffer | null = null;
+  private decodedBufferPromise: Promise<AudioBuffer | null> | null = null;
   private unlockCleanup: (() => void) | null = null;
   private activeElement: HTMLAudioElement | null = null;
+  private sharedElement: HTMLAudioElement | null = null;
+  private activeBufferSource: AudioBufferSourceNode | null = null;
+  private activeGainNode: GainNode | null = null;
   private fadeTimer: number | null = null;
   private trimTimer: number | null = null;
+  private isPlayingPeacock = false;
   private introPeacockPlayed = false;
+  private closingPeacockPlayed = false;
+  private introSkipped = false;
+  private pendingPeacockCue: PendingPeacockCue | null = null;
+  private userUnlocked = false;
 
   public isMuted(): boolean {
     if (typeof window === 'undefined' || !window.localStorage) return false;
@@ -50,6 +75,7 @@ class CinematicAudioEngine {
       }
     }
     if (muted) {
+      this.pendingPeacockCue = null;
       this.fadeOutAll(180);
     }
   }
@@ -73,7 +99,48 @@ class CinematicAudioEngine {
     }
   }
 
-  private stopActiveElementImmediately(): void {
+  private preloadSignatureBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+    if (this.decodedBuffer) {
+      return Promise.resolve(this.decodedBuffer);
+    }
+    if (this.decodedBufferPromise) {
+      return this.decodedBufferPromise;
+    }
+    if (typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') {
+      return Promise.resolve(null);
+    }
+    const url = resolveSignatureClipUrl();
+    this.decodedBufferPromise = fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((arr) => ctx.decodeAudioData(arr))
+      .then((buf) => {
+        this.decodedBuffer = buf;
+        return buf;
+      })
+      .catch(() => {
+        this.decodedBufferPromise = null;
+        return null;
+      });
+    return this.decodedBufferPromise;
+  }
+
+  private getOrCreateAudioElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    const url = resolveSignatureClipUrl();
+    if (!this.sharedElement) {
+      const audio = new Audio(url);
+      audio.preload = 'auto';
+      (audio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+      this.sharedElement = audio;
+      return audio;
+    }
+    return this.sharedElement;
+  }
+
+  private stopActivePeacockImmediately(): void {
     if (this.fadeTimer !== null && typeof window !== 'undefined') {
       window.clearInterval(this.fadeTimer);
       this.fadeTimer = null;
@@ -81,6 +148,24 @@ class CinematicAudioEngine {
     if (this.trimTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.trimTimer);
       this.trimTimer = null;
+    }
+    if (this.activeBufferSource) {
+      try {
+        this.activeBufferSource.onended = null;
+        this.activeBufferSource.stop();
+        this.activeBufferSource.disconnect();
+      } catch {
+        // ignore already-stopped node
+      }
+      this.activeBufferSource = null;
+    }
+    if (this.activeGainNode) {
+      try {
+        this.activeGainNode.disconnect();
+      } catch {
+        // ignore
+      }
+      this.activeGainNode = null;
     }
     if (this.activeElement) {
       try {
@@ -91,11 +176,30 @@ class CinematicAudioEngine {
       }
       this.activeElement = null;
     }
+    this.isPlayingPeacock = false;
   }
 
   public fadeOutAll(durationMs = 550): void {
-    if (typeof window === 'undefined' || !this.activeElement) {
-      this.stopActiveElementImmediately();
+    if (typeof window === 'undefined') {
+      this.stopActivePeacockImmediately();
+      return;
+    }
+    if (this.activeGainNode && this.ctx && this.ctx.state === 'running') {
+      const gain = this.activeGainNode.gain;
+      const now = this.ctx.currentTime;
+      try {
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(Math.max(0.0001, gain.value), now);
+        gain.linearRampToValueAtTime(0.0001, now + Math.max(0.05, durationMs / 1000));
+      } catch {
+        // ignore
+      }
+      if (this.trimTimer !== null) window.clearTimeout(this.trimTimer);
+      this.trimTimer = window.setTimeout(() => this.stopActivePeacockImmediately(), durationMs + 40);
+      return;
+    }
+    if (!this.activeElement) {
+      this.stopActivePeacockImmediately();
       return;
     }
     const el = this.activeElement;
@@ -105,7 +209,7 @@ class CinematicAudioEngine {
     }
     const startVol = el.volume;
     if (startVol <= 0.01 || durationMs <= 40) {
-      this.stopActiveElementImmediately();
+      this.stopActivePeacockImmediately();
       return;
     }
     const steps = Math.max(4, Math.round(durationMs / 40));
@@ -119,57 +223,202 @@ class CinematicAudioEngine {
         // ignore
       }
       if (cur >= steps) {
-        this.stopActiveElementImmediately();
+        this.stopActivePeacockImmediately();
       }
     }, 40);
   }
 
-  /**
-   * Plays Mayura's real 2.0s natural peacock recording strictly once for the initial intro.
-   * Never replays, overlaps, or restarts on subsequent UI or navigation interactions.
-   */
-  private playRealPeacockCallOnce(volume: number, playbackRate = 1.0): void {
-    if (
-      this.introPeacockPlayed ||
-      this.activeElement ||
-      this.isMuted() ||
-      typeof window === 'undefined' ||
-      typeof Audio === 'undefined'
-    ) {
+  private playViaBufferSource(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    mode: 'opening' | 'closing',
+    volume: number,
+    playbackRate: number
+  ): boolean {
+    if (ctx.state !== 'running' || this.isPlayingPeacock || this.isMuted()) {
+      return false;
+    }
+    try {
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      const targetVol = Math.min(0.45, Math.max(0.05, volume));
+      const clipDuration = Math.min(2.0, buffer.duration || 2.0) / Math.max(0.5, playbackRate);
+      const now = ctx.currentTime;
+
+      source.buffer = buffer;
+      source.playbackRate.value = playbackRate;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(targetVol, now + 0.04);
+      if (clipDuration > 0.25) {
+        gain.gain.setValueAtTime(targetVol, now + clipDuration - 0.16);
+        gain.gain.linearRampToValueAtTime(0.0001, now + clipDuration);
+      }
+
+      source.connect(gain);
+      gain.connect(ctx.destination);
+
+      this.activeBufferSource = source;
+      this.activeGainNode = gain;
+      this.isPlayingPeacock = true;
+      this.pendingPeacockCue = null;
+      if (mode === 'opening') this.introPeacockPlayed = true;
+      else this.closingPeacockPlayed = true;
+
+      source.onended = () => {
+        if (this.activeBufferSource === source) {
+          this.stopActivePeacockImmediately();
+        }
+      };
+
+      source.start(now, 0, Math.min(2.05, buffer.duration || 2.0));
+      return true;
+    } catch {
+      this.stopActivePeacockImmediately();
+      return false;
+    }
+  }
+
+  private playViaHtmlAudio(
+    mode: 'opening' | 'closing',
+    volume: number,
+    playbackRate: number,
+    fromUserGesture = false
+  ): void {
+    const audio = this.getOrCreateAudioElement();
+    if (!audio || this.isPlayingPeacock || this.isMuted()) {
       return;
     }
-    this.introPeacockPlayed = true;
+
+    if (mode === 'opening') this.introPeacockPlayed = true;
+    else this.closingPeacockPlayed = true;
+    this.isPlayingPeacock = true;
+    this.activeElement = audio;
+    this.pendingPeacockCue = null;
+
     try {
-      const audio = new Audio(SIGNATURE_CLIP_URL);
+      audio.muted = false;
       audio.volume = Math.min(0.45, Math.max(0, volume));
       audio.playbackRate = playbackRate;
-      audio.preload = 'auto';
-      this.activeElement = audio;
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // ignore if media not yet seekable
+      }
 
-      audio.addEventListener(
-        'ended',
-        () => {
-          if (this.activeElement === audio) this.activeElement = null;
-        },
-        { once: true }
-      );
-      audio.addEventListener(
-        'error',
-        () => {
-          // Graceful missing-asset fallback: stay silent rather than synthesizing fake bird audio
-          if (this.activeElement === audio) this.activeElement = null;
-        },
-        { once: true }
-      );
+      const cleanupAudio = () => {
+        if (this.activeElement === audio) {
+          this.activeElement = null;
+          this.isPlayingPeacock = false;
+        }
+      };
+      audio.addEventListener('ended', cleanupAudio, { once: true });
+      audio.addEventListener('error', cleanupAudio, { once: true });
 
-      const p = audio.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          if (this.activeElement === audio) this.activeElement = null;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.catch((err) => {
+          cleanupAudio();
+          const name = (err as { name?: string } | null)?.name || '';
+          const msg = String((err as { message?: string } | null)?.message || '');
+          const blocked =
+            name === 'NotAllowedError' ||
+            /autoplay|gesture|not allowed|interact/i.test(msg);
+
+          if (blocked) {
+            // Roll back played guard so first user interaction actually triggers playback
+            if (mode === 'opening') {
+              this.introPeacockPlayed = false;
+              if (!this.introSkipped) {
+                this.pendingPeacockCue = { mode, volume, playbackRate };
+                this.prepareAutoplayUnlock();
+              }
+            } else {
+              this.closingPeacockPlayed = false;
+              this.pendingPeacockCue = { mode, volume, playbackRate };
+              this.prepareAutoplayUnlock();
+            }
+          } else if (fromUserGesture && mode === 'opening') {
+            this.introPeacockPlayed = false;
+          }
         });
       }
     } catch {
-      // safe no-op
+      this.activeElement = null;
+      this.isPlayingPeacock = false;
+      if (mode === 'opening' && !this.introSkipped) {
+        this.introPeacockPlayed = false;
+        this.pendingPeacockCue = { mode, volume, playbackRate };
+        this.prepareAutoplayUnlock();
+      } else if (mode === 'closing') {
+        this.closingPeacockPlayed = false;
+      }
+    }
+  }
+
+  /**
+   * Plays Mayura's real 2.0s natural peacock recording once per intro or exit sequence.
+   * Uses unlocked Web Audio AudioBuffer when available (reliable across mobile/desktop timers)
+   * and falls back cleanly to HTMLAudioElement + first-interaction autoplay recovery.
+   */
+  private playRealPeacockCallOnce(
+    mode: 'opening' | 'closing',
+    volume: number,
+    playbackRate = 1.0,
+    fromUserGesture = false
+  ): void {
+    if (this.isMuted() || typeof window === 'undefined') return;
+    if (mode === 'opening' && (this.introPeacockPlayed || this.introSkipped)) return;
+    if (mode === 'closing' && this.closingPeacockPlayed) return;
+    if (this.isPlayingPeacock) return;
+
+    const ctx = this.getContext();
+    if (ctx) {
+      void this.preloadSignatureBuffer(ctx);
+      if (ctx.state === 'running' && this.decodedBuffer) {
+        if (this.playViaBufferSource(ctx, this.decodedBuffer, mode, volume, playbackRate)) {
+          return;
+        }
+      }
+      // If AudioContext is already unlocked on mobile/desktop but buffer decode just started,
+      // play HTMLAudio immediately if allowed, or wait briefly for buffer decode if already unlocked
+      if (ctx.state === 'running' && !this.decodedBuffer && !fromUserGesture && this.userUnlocked) {
+        if (mode === 'opening') this.introPeacockPlayed = true;
+        else this.closingPeacockPlayed = true;
+        void this.preloadSignatureBuffer(ctx).then((buf) => {
+          if (this.isMuted() || this.isPlayingPeacock) return;
+          if (mode === 'opening' && this.introSkipped) return;
+          if (buf && ctx.state === 'running') {
+            if (mode === 'opening') this.introPeacockPlayed = false;
+            else this.closingPeacockPlayed = false;
+            if (!this.playViaBufferSource(ctx, buf, mode, volume, playbackRate)) {
+              this.playViaHtmlAudio(mode, volume, playbackRate, false);
+            }
+          } else {
+            if (mode === 'opening') this.introPeacockPlayed = false;
+            else this.closingPeacockPlayed = false;
+            this.playViaHtmlAudio(mode, volume, playbackRate, false);
+          }
+        });
+        return;
+      }
+    }
+
+    this.playViaHtmlAudio(mode, volume, playbackRate, fromUserGesture);
+  }
+
+  public beginOpeningSequence(): void {
+    this.introSkipped = false;
+  }
+
+  public beginClosingSequence(): void {
+    this.closingPeacockPlayed = false;
+    this.pendingPeacockCue = null;
+  }
+
+  public cancelPendingIntro(): void {
+    this.introSkipped = true;
+    if (this.pendingPeacockCue?.mode === 'opening') {
+      this.pendingPeacockCue = null;
     }
   }
 
@@ -177,40 +426,119 @@ class CinematicAudioEngine {
     return this.introPeacockPlayed;
   }
 
+  public hasPlayedClosingPeacock(): boolean {
+    return this.closingPeacockPlayed;
+  }
+
   /** Exposed strictly for deterministic unit tests to reset per-load state. */
   public resetIntroPeacockGuardForTest(): void {
-    this.stopActiveElementImmediately();
+    this.stopActivePeacockImmediately();
+    this.clearUnlockListener();
     this.introPeacockPlayed = false;
+    this.closingPeacockPlayed = false;
+    this.introSkipped = false;
+    this.pendingPeacockCue = null;
+    this.userUnlocked = false;
+    this.sharedElement = null;
+    this.decodedBuffer = null;
+    this.decodedBufferPromise = null;
+  }
+
+  public unlockOnUserGesture(onUnlocked?: () => void): void {
+    if (this.isMuted() || typeof window === 'undefined') return;
+    this.userUnlocked = true;
+
+    const ctx = this.getContext();
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().then(() => {
+          onUnlocked?.();
+        }).catch(() => {});
+      } else {
+        onUnlocked?.();
+      }
+      void this.preloadSignatureBuffer(ctx);
+    } else {
+      onUnlocked?.();
+    }
+
+    // If a peacock cue was previously blocked by browser autoplay, play it right inside this gesture
+    if (this.pendingPeacockCue) {
+      const queued = this.pendingPeacockCue;
+      this.pendingPeacockCue = null;
+      if (queued.mode === 'opening' && this.introSkipped) {
+        return;
+      }
+      this.playRealPeacockCallOnce(queued.mode, queued.volume, queued.playbackRate, true);
+      return;
+    }
+
+    // Warm the shared HTMLAudioElement silently inside the user gesture for mobile Safari/Chrome timers
+    const audio = this.getOrCreateAudioElement();
+    if (audio && !this.isPlayingPeacock && audio.paused) {
+      try {
+        audio.muted = true;
+        const p = audio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (!this.isPlayingPeacock) {
+              audio.pause();
+              try {
+                audio.currentTime = 0;
+              } catch {
+                // ignore
+              }
+              audio.muted = false;
+            }
+          }).catch(() => {
+            audio.muted = false;
+          });
+        }
+      } catch {
+        audio.muted = false;
+      }
+    }
   }
 
   public prepareAutoplayUnlock(onUnlocked?: () => void): () => void {
     this.clearUnlockListener();
+    if (typeof window === 'undefined' || this.isMuted()) {
+      return () => {};
+    }
     const ctx = this.getContext();
-    if (!ctx || ctx.state === 'running' || typeof window === 'undefined') {
+    if (ctx) {
+      void this.preloadSignatureBuffer(ctx);
+    }
+
+    if (typeof window.addEventListener !== 'function') {
       return () => {};
     }
 
-    const unlock = () => {
-      try {
-        void ctx.resume().then(() => {
-          if (ctx.state === 'running') {
-            onUnlocked?.();
-          }
-        }).catch(() => {});
-      } catch {
-        // safe no-op
+    const unlock = (ev?: Event) => {
+      const target = (ev?.target as { closest?: (sel: string) => Element | null } | null) || null;
+      if (target && typeof target.closest === 'function' && target.closest('[data-skip-intro]')) {
+        this.cancelPendingIntro();
+        cleanup();
+        return;
       }
-      cleanup();
+      this.unlockOnUserGesture(onUnlocked);
+      if (!this.pendingPeacockCue) {
+        cleanup();
+      }
     };
 
     const cleanup = () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('touchstart', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+      window.removeEventListener('click', unlock, true);
       if (this.unlockCleanup === cleanup) this.unlockCleanup = null;
     };
 
-    window.addEventListener('pointerdown', unlock, { passive: true, once: true });
-    window.addEventListener('keydown', unlock, { passive: true, once: true });
+    window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
+    window.addEventListener('touchstart', unlock, { passive: true, capture: true });
+    window.addEventListener('keydown', unlock, { passive: true, capture: true });
+    window.addEventListener('click', unlock, { passive: true, capture: true });
     this.unlockCleanup = cleanup;
     return cleanup;
   }
@@ -256,10 +584,9 @@ class CinematicAudioEngine {
     const ctx = this.getContext();
 
     if (cue === 'mayura_display') {
-      // Play the authentic 2.0s real peacock call strictly once during the initial opening intro
       if (mode === 'opening' && !this.introPeacockPlayed) {
         const vol = profile === 'grand_plume_fanfare' ? 0.36 : 0.28;
-        this.playRealPeacockCallOnce(vol, 1.0);
+        this.playRealPeacockCallOnce('opening', vol, 1.0);
         if (ctx && ctx.state === 'running' && profile === 'grand_plume_fanfare') {
           [440.0, 554.37, 659.25].forEach((freq, i) => {
             this.playTone(ctx, freq, 0.9, 0.15 + i * 0.09, 'sine', 0.016, 0.05);
@@ -270,10 +597,13 @@ class CinematicAudioEngine {
     }
 
     if (cue === 'farewell_bow') {
+      if (mode === 'closing' && !this.closingPeacockPlayed) {
+        this.playRealPeacockCallOnce('closing', 0.26, 1.0);
+      }
       if (ctx && ctx.state === 'running') {
-        this.playTone(ctx, 587.33, 0.75, 0.05, 'sine', 0.022, 0.04);
-        this.playTone(ctx, 440.0, 0.9, 0.2, 'sine', 0.022, 0.05);
-        this.playTone(ctx, 293.66, 1.25, 0.36, 'triangle', 0.02, 0.06);
+        this.playTone(ctx, 587.33, 0.75, 0.05, 'sine', 0.02, 0.04);
+        this.playTone(ctx, 440.0, 0.9, 0.2, 'sine', 0.02, 0.05);
+        this.playTone(ctx, 293.66, 1.25, 0.36, 'triangle', 0.018, 0.06);
       }
       return;
     }
