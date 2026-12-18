@@ -205,6 +205,17 @@ class CinematicAudioEngine {
         // ignore
       }
       this.activeElement = null;
+    } else if (this.sharedElement) {
+      // Also halt & unmute an in-flight prime so sharedElement never stays playing muted
+      try {
+        this.sharedElement.pause();
+        if (this.sharedElement.readyState >= 1) {
+          this.sharedElement.currentTime = 0;
+        }
+        this.sharedElement.muted = false;
+      } catch {
+        // ignore
+      }
     }
     this.isPlayingPeacock = false;
     this.playAttemptInFlight = false;
@@ -416,23 +427,16 @@ class CinematicAudioEngine {
     if (mode === 'closing' && this.closingPeacockPlayed) return;
     if (this.isPlayingPeacock || this.playAttemptInFlight) return;
 
-    // 1. When triggered directly inside a user gesture for a queued cue, invoke audio.play()
-    //    or running AudioBufferSource synchronously right inside this interaction frame.
+    // 1. Play immediately via HTMLAudioElement inside a user gesture OR whenever HTMLAudioElement
+    //    was already blessed during an earlier interaction (zero AudioContext hardware spin-up delay).
+    if (fromUserGesture || this.elementBlessed) {
+      this.playViaHtmlAudio(mode, volume, playbackRate);
+      return;
+    }
+
+    // 2. Fallback when AudioContext was unlocked/resumed earlier and decoded buffer is ready
     const ctx = this.getRunningContext();
     if (ctx && this.decodedBuffer && this.playViaBufferSource(ctx, this.decodedBuffer, mode, volume, playbackRate)) {
-      return;
-    }
-
-    if (fromUserGesture) {
-      this.playViaHtmlAudio(mode, volume, playbackRate);
-      return;
-    }
-
-    // 2. When invoked from a post-unlock timer (e.g. intro mayura_display at 2350ms or
-    //    Exit farewell_bow 750ms after Exit click): play immediately via already-blessed
-    //    HTMLAudioElement if AudioBuffer isn't decoded yet, otherwise decode & play.
-    if (this.elementBlessed && (!ctx || !this.decodedBuffer)) {
-      this.playViaHtmlAudio(mode, volume, playbackRate);
       return;
     }
 
@@ -536,21 +540,26 @@ class CinematicAudioEngine {
           () => {
             if (this.primingGeneration === myGen) {
               this.primingInFlight = false;
-              this.elementBlessed = true;
-              if (!this.isPlayingPeacock && !this.playAttemptInFlight) {
-                audio.pause();
-                try {
+            }
+            // Mark blessed & halt muted prime unless real unmuted playback already owns the element
+            this.elementBlessed = true;
+            if (!this.isPlayingPeacock && !this.playAttemptInFlight) {
+              audio.pause();
+              try {
+                if (audio.readyState >= 1) {
                   audio.currentTime = 0;
-                } catch {
-                  // ignore
                 }
-                audio.muted = false;
+              } catch {
+                // ignore
               }
+              audio.muted = false;
             }
           },
           () => {
             if (this.primingGeneration === myGen) {
               this.primingInFlight = false;
+            }
+            if (!this.isPlayingPeacock && !this.playAttemptInFlight) {
               audio.muted = false;
             }
           }
@@ -575,12 +584,35 @@ class CinematicAudioEngine {
 
   /**
    * Must ONLY be called inside a genuine user interaction handler (pointerdown, pointerup,
-   * touchend, click, keydown). Initializes & resumes AudioContext, decodes the WAV, primes
-   * HTMLAudioElement for upcoming intro timing, or synchronously plays any queued peacock cue.
+   * touchend, click, keydown). Plays queued peacock cues or primes HTMLAudioElement FIRST
+   * synchronously in frame 0 (before AudioContext creation/resume which can stall main thread),
+   * then initializes & resumes AudioContext for Web Audio shimmer cues.
    */
   public unlockOnUserGesture(onUnlocked?: () => void): void {
     if (this.isMuted() || typeof window === 'undefined') return;
     this.userUnlocked = true;
+
+    let handledPendingCue = false;
+    if (this.pendingPeacockCue) {
+      const queued = this.pendingPeacockCue;
+      if (queued.mode === 'opening' && (this.introSkipped || this.introPeacockPlayed)) {
+        this.pendingPeacockCue = null;
+        handledPendingCue = true;
+      } else if (queued.mode === 'closing' && this.closingPeacockPlayed) {
+        this.pendingPeacockCue = null;
+        handledPendingCue = true;
+      } else {
+        // Invoke HTMLAudio.play() synchronously BEFORE new AudioContext() can stall activation
+        this.playRealPeacockCallOnce(queued.mode, queued.volume, queued.playbackRate, true);
+        handledPendingCue = true;
+      }
+    }
+
+    if (!handledPendingCue) {
+      // Early user interaction before the scheduled 2350ms mayura_display moment:
+      // synchronously prime the HTMLAudioElement first in this gesture frame.
+      this.primeHtmlAudioFromGesture();
+    }
 
     const ctx = this.createOrResumeContextFromGesture();
     if (ctx) {
@@ -597,26 +629,6 @@ class CinematicAudioEngine {
     } else {
       onUnlocked?.();
     }
-
-    // Play any blocked/queued cue synchronously inside this user gesture handler!
-    if (this.pendingPeacockCue) {
-      const queued = this.pendingPeacockCue;
-      if (queued.mode === 'opening' && (this.introSkipped || this.introPeacockPlayed)) {
-        this.pendingPeacockCue = null;
-        return;
-      }
-      if (queued.mode === 'closing' && this.closingPeacockPlayed) {
-        this.pendingPeacockCue = null;
-        return;
-      }
-      // Invoke play synchronously right inside the gesture; do NOT clear pendingPeacockCue until resolved
-      this.playRealPeacockCallOnce(queued.mode, queued.volume, queued.playbackRate, true);
-      return;
-    }
-
-    // Early user interaction before the scheduled 2350ms mayura_display moment:
-    // unlock/bless the HTMLAudioElement silently so the timer plays audibly on mobile & WebViews.
-    this.primeHtmlAudioFromGesture();
   }
 
   public prepareAutoplayUnlock(onUnlocked?: () => void): () => void {
@@ -663,23 +675,24 @@ class CinematicAudioEngine {
       }
 
       this.unlockOnUserGesture(onUnlocked);
-      // Only remove listeners once audio is genuinely unlocked (running context or blessed/playing)
-      // and no pending cue remains.
-      const isAudioUnlockedNow =
-        (this.ctx?.state === 'running') || this.elementBlessed || this.isPlayingPeacock;
-      if (isAudioUnlockedNow && !this.pendingPeacockCue && !this.playAttemptInFlight && !this.primingInFlight) {
+      // Keep listeners attached until HTMLAudioElement is genuinely blessed/playing
+      // and no pending cue or priming promise remains in flight.
+      const isMediaElementReady = this.elementBlessed || this.isPlayingPeacock;
+      if (isMediaElementReady && !this.pendingPeacockCue && !this.playAttemptInFlight && !this.primingInFlight) {
         cleanup();
       }
     };
 
     const cleanup = () => {
-      window.removeEventListener('pointerdown', unlock, true);
-      window.removeEventListener('mousedown', unlock, true);
-      window.removeEventListener('pointerup', unlock, true);
-      window.removeEventListener('touchstart', unlock, true);
-      window.removeEventListener('touchend', unlock, true);
-      window.removeEventListener('keydown', unlock, true);
-      window.removeEventListener('click', unlock, true);
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pointerdown', unlock, true);
+        window.removeEventListener('mousedown', unlock, true);
+        window.removeEventListener('pointerup', unlock, true);
+        window.removeEventListener('touchstart', unlock, true);
+        window.removeEventListener('touchend', unlock, true);
+        window.removeEventListener('keydown', unlock, true);
+        window.removeEventListener('click', unlock, true);
+      }
       if (this.unlockCleanup === cleanup) this.unlockCleanup = null;
     };
 

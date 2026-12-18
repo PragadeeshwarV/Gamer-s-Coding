@@ -148,9 +148,9 @@ describe('Dynamic Cinematic Welcome & Exit Rotation System', () => {
       cinematicAudio.triggerStageCue('serene_farewell', 'farewell_bow', 'closing');
       expect(playAttempts).toBe(1);
     } finally {
+      cinematicAudio.resetIntroPeacockGuardForTest();
       (globalThis as { window?: unknown }).window = origWindow;
       (globalThis as { Audio?: unknown }).Audio = origAudio;
-      cinematicAudio.resetIntroPeacockGuardForTest();
     }
   });
 
@@ -316,9 +316,159 @@ describe('Dynamic Cinematic Welcome & Exit Rotation System', () => {
       expect(unmutedPlays).toBe(1);
       expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(true);
     } finally {
+      cinematicAudio.resetIntroPeacockGuardForTest();
       (globalThis as { window?: unknown }).window = origWindow;
       (globalThis as { Audio?: unknown }).Audio = origAudio;
+    }
+  });
+
+  it('invokes audio.play() before AudioContext initialization so gesture activation never stalls', async () => {
+    cinematicAudio.resetIntroPeacockGuardForTest();
+    const order: string[] = [];
+    let shouldBlockNext = true;
+    const listeners = new Map<string, Set<(ev?: Event) => void>>();
+    const origWindow = globalThis.window;
+    const origAudio = (globalThis as { Audio?: unknown }).Audio;
+    const origCtx = (globalThis as { AudioContext?: unknown }).AudioContext;
+
+    (globalThis as { window?: unknown }).window = {
+      AudioContext: class FakeAudioCtx {
+        public state = 'running';
+        constructor() {
+          order.push('AudioContext.ctor');
+        }
+        resume() {
+          return Promise.resolve();
+        }
+        close() {
+          return Promise.resolve();
+        }
+      },
+      addEventListener: (type: string, fn: (ev?: Event) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (ev?: Event) => void) => {
+        listeners.get(type)?.delete(fn);
+      },
+      clearInterval,
+      clearTimeout,
+      setInterval,
+      setTimeout,
+    };
+    (globalThis as { Audio?: unknown }).Audio = class FakeAudio {
+      public volume = 1;
+      public playbackRate = 1;
+      public preload = 'auto';
+      public currentTime = 0;
+      public muted = false;
+      public paused = true;
+      addEventListener() {}
+      load() {}
+      pause() {
+        this.paused = true;
+      }
+      play() {
+        order.push('Audio.play');
+        if (shouldBlockNext) {
+          shouldBlockNext = false;
+          const err = new Error('NotAllowedError');
+          err.name = 'NotAllowedError';
+          return Promise.reject(err);
+        }
+        this.paused = false;
+        return Promise.resolve();
+      }
+    };
+
+    try {
+      cinematicAudio.prepareAutoplayUnlock();
+      cinematicAudio.triggerStageCue('warm_horizon', 'mayura_display', 'opening');
+      await Promise.resolve();
+      await Promise.resolve();
+      order.length = 0;
+
+      listeners.get('click')?.forEach((fn) => fn({ type: 'click' } as unknown as Event));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(order[0]).toBe('Audio.play');
+      expect(order).toContain('AudioContext.ctor');
+      expect(cinematicAudio.hasPlayedIntroPeacock()).toBe(true);
+    } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+      (globalThis as { Audio?: unknown }).Audio = origAudio;
+      if (origCtx !== undefined) (globalThis as { AudioContext?: unknown }).AudioContext = origCtx;
       cinematicAudio.resetIntroPeacockGuardForTest();
+    }
+  });
+
+  it('always pauses and unmutes sharedElement even if fadeOutAll interrupts an in-flight prime', async () => {
+    cinematicAudio.resetIntroPeacockGuardForTest();
+    let resolvePrime!: () => void;
+    const els: Array<{ muted: boolean; paused: boolean; readyState: number }> = [];
+    const listeners = new Map<string, Set<(ev?: Event) => void>>();
+    const origWindow = globalThis.window;
+    const origAudio = (globalThis as { Audio?: unknown }).Audio;
+
+    (globalThis as { window?: unknown }).window = {
+      addEventListener: (type: string, fn: (ev?: Event) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (ev?: Event) => void) => {
+        listeners.get(type)?.delete(fn);
+      },
+      clearInterval,
+      clearTimeout,
+      setInterval,
+      setTimeout,
+    };
+    (globalThis as { Audio?: unknown }).Audio = class FakeAudio {
+      public volume = 1;
+      public playbackRate = 1;
+      public preload = 'auto';
+      public currentTime = 0;
+      public readyState = 4;
+      public muted = false;
+      public paused = true;
+      constructor() {
+        els.push(this);
+      }
+      addEventListener() {}
+      load() {}
+      pause() {
+        this.paused = true;
+      }
+      play() {
+        this.paused = false;
+        return new Promise<void>((res) => {
+          resolvePrime = res;
+        });
+      }
+    };
+
+    try {
+      cinematicAudio.prepareAutoplayUnlock();
+      listeners.get('click')?.forEach((fn) => fn({ type: 'click' } as unknown as Event));
+      const el = els[els.length - 1];
+      expect(el?.muted).toBe(true);
+      expect(el?.paused).toBe(false);
+
+      // Interrupt before prime promise resolves
+      cinematicAudio.fadeOutAll(0);
+      expect(el?.paused).toBe(true);
+      expect(el?.muted).toBe(false);
+
+      // Even after prime promise settles later, element stays paused & unmuted
+      resolvePrime();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(el?.paused).toBe(true);
+      expect(el?.muted).toBe(false);
+    } finally {
+      cinematicAudio.resetIntroPeacockGuardForTest();
+      (globalThis as { window?: unknown }).window = origWindow;
+      (globalThis as { Audio?: unknown }).Audio = origAudio;
     }
   });
 });
