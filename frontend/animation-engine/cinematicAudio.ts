@@ -674,6 +674,7 @@ class CinematicAudioEngine {
 
     const cleanup = () => {
       window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('mousedown', unlock, true);
       window.removeEventListener('pointerup', unlock, true);
       window.removeEventListener('touchstart', unlock, true);
       window.removeEventListener('touchend', unlock, true);
@@ -683,6 +684,7 @@ class CinematicAudioEngine {
     };
 
     window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
+    window.addEventListener('mousedown', unlock, { passive: true, capture: true });
     window.addEventListener('pointerup', unlock, { passive: true, capture: true });
     window.addEventListener('touchstart', unlock, { passive: true, capture: true });
     window.addEventListener('touchend', unlock, { passive: true, capture: true });
@@ -792,3 +794,9 @@ class CinematicAudioEngine {
 }
 
 export const cinematicAudio = new CinematicAudioEngine();
+
+// Capture earliest possible user gestures (0ms onward while app & 3D scene hydrate)
+// without touching AudioContext/play() until an actual interaction happens.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  cinematicAudio.prepareAutoplayUnlock();
+}

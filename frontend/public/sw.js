@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gamers-coding-shell-v1';
+const CACHE_NAME = 'gamers-coding-shell-v2';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -7,7 +7,6 @@ const PRECACHE_ASSETS = [
   '/favicon.svg',
   '/pwa-192.png',
   '/pwa-512.png',
-  '/audio/mayura-peacock-signature.wav',
 ];
 
 self.addEventListener('install', (event) => {
@@ -31,8 +30,13 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept or fake backend API / downloads / WebSockets or media Range requests
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/') || req.headers.has('range')) {
+  // Never intercept or fake backend API / downloads / WebSockets or streaming audio/Range requests
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/ws/') ||
+    url.pathname.startsWith('/audio/') ||
+    req.headers.has('range')
+  ) {
     return;
   }
 
