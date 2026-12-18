@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { cinematicAudio } from '@engine/cinematicAudio';
+import { soundEngine } from '@engine/soundEngine';
 import {
   LogOut,
   Menu,
   Moon,
   Sun,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { ExecutionTraceResponse, LearningLevel, ProgrammingLanguage } from '@shared/types';
@@ -77,6 +80,17 @@ export function App() {
   );
   const [activeCinematicQuote, setActiveCinematicQuote] = useState<RotatedQuote>(() => getOpeningQuote());
   const [openingChallenge] = useState<RotatedQuote>(() => getDailyChallenge());
+  const [audioMuted, setAudioMuted] = useState<boolean>(() => cinematicAudio.isMuted());
+
+  const handleToggleAudioMute = () => {
+    const nextMuted = !audioMuted;
+    cinematicAudio.setMuted(nextMuted);
+    soundEngine.setMuted(nextMuted);
+    setAudioMuted(nextMuted);
+    if (!nextMuted) {
+      cinematicAudio.unlockOnUserGesture();
+    }
+  };
 
   const openClosingCinematic = () => {
     cinematicAudio.unlockOnUserGesture();
@@ -211,6 +225,18 @@ export function App() {
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden xl:inline">Exit</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleAudioMute}
+              data-testid="audio-mute-toggle"
+              title={audioMuted ? 'Unmute audio' : 'Mute audio'}
+              aria-label={audioMuted ? 'Unmute audio' : 'Mute audio'}
+              aria-pressed={audioMuted}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#0F766E]"
+            >
+              {audioMuted ? <VolumeX className="h-4 w-4 text-[var(--ink-secondary)]" /> : <Volume2 className="h-4 w-4 text-[#0D9488]" />}
             </button>
 
             <button

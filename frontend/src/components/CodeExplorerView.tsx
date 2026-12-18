@@ -259,13 +259,17 @@ export const CodeExplorerView: React.FC<Props> = ({
 
   const loadSampleLargeProject = async () => {
     setErrorNotice(null);
-    const files = buildSampleLargeProject();
-    setProjectFiles(files);
-    const res = await apiClient.analyzeCodebase('Telemetry Pipeline (Sample Project)', files);
-    setCodebase(res);
-    setSelectedFilePath(res.files[0]?.path || '');
-    setSubMode('project');
-    setStatusNotice(`Loaded multi-file sample project (${res.totalLines} lines across ${res.totalFiles} files).`);
+    try {
+      const files = buildSampleLargeProject();
+      setProjectFiles(files);
+      const res = await apiClient.analyzeCodebase('Telemetry Pipeline (Sample Project)', files);
+      setCodebase(res);
+      setSelectedFilePath(res.files[0]?.path || '');
+      setSubMode('project');
+      setStatusNotice(`Loaded multi-file sample project (${res.totalLines} lines across ${res.totalFiles} files).`);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : 'Failed to load sample project.');
+    }
   };
 
   const inspectSymbolInVisualizer = (sym: CodebaseSymbol) => {
@@ -296,23 +300,33 @@ export const CodeExplorerView: React.FC<Props> = ({
   }, [codebase, symbolQuery]);
 
   const handleSaveSession = async () => {
-    await apiClient.saveSession({
-      title: `${language.toUpperCase()} Visual Trace (${code.split('\n')[0].slice(0, 28)})`,
-      mode: 'code',
-      language,
-      content: code,
-    });
-    setStatusNotice('Saved this session to your learning history!');
+    setErrorNotice(null);
+    try {
+      await apiClient.saveSession({
+        title: `${language.toUpperCase()} Visual Trace (${code.split('\n')[0].slice(0, 28)})`,
+        mode: 'code',
+        language,
+        content: code,
+      });
+      setStatusNotice('Saved this session to your learning history!');
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : 'Failed to save session.');
+    }
   };
 
   const handleBookmark = async () => {
-    await apiClient.addBookmark({
-      title: code.split('\n')[0].slice(0, 40) || 'Code Snippet',
-      category: language,
-      targetId: `code_${Date.now()}`,
-      snippet: code,
-    });
-    setStatusNotice('Added snippet to your bookmarks!');
+    setErrorNotice(null);
+    try {
+      await apiClient.addBookmark({
+        title: code.split('\n')[0].slice(0, 40) || 'Code Snippet',
+        category: language,
+        targetId: `code_${Date.now()}`,
+        snippet: code,
+      });
+      setStatusNotice('Added snippet to your bookmarks!');
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : 'Failed to bookmark snippet.');
+    }
   };
 
   const currentLangDef = LANGUAGE_MAP[language];

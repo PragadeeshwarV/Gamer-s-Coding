@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import os
 import threading
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, create_engine, event, inspect, text
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
@@ -210,8 +211,13 @@ def _ensure_db_initialized() -> None:
 
 def check_db_health() -> dict:
     backend_kind = "sqlite" if _active_db_url.startswith("sqlite") else "postgresql"
+    has_persistent_volume = any(
+        bool(os.getenv(k, "").strip())
+        for k in ("RAILWAY_VOLUME_MOUNT_PATH", "HOSTKB_VOLUME_PATH", "PERSISTENT_DATA_DIR", "DATA_DIR")
+    )
+    in_ephemeral_railway = bool(os.getenv("RAILWAY_ENVIRONMENT", "").strip()) and not has_persistent_volume
     persistent = backend_kind == "postgresql" or (
-        not _is_vercel_runtime() and "/tmp/" not in _active_db_url
+        not _is_vercel_runtime() and not in_ephemeral_railway and "/tmp/" not in _active_db_url
     )
     try:
         _ensure_db_initialized()

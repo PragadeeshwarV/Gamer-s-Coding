@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiClient } from './api';
+import { apiClient, getTraceWebSocketUrl, setCustomApiBase } from './api';
 
 describe('apiClient.executeTrace JSON & error handling', () => {
   afterEach(() => {
@@ -112,6 +112,34 @@ describe('apiClient.executeTrace JSON & error handling', () => {
       expect(res.success).toBe(true);
       expect(fetchSpy).toHaveBeenCalledTimes(2);
       expect(storage.has('gamers_coding_api_url')).toBe(false);
+    } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
+  });
+
+  it('derives /ws/trace URLs cleanly for same-origin HTTPS/HTTP and custom API base', () => {
+    const origWindow = (globalThis as { window?: unknown }).window;
+    const storage = new Map<string, string>();
+    (globalThis as { window?: unknown }).window = {
+      location: { protocol: 'https:', host: 'gamers-coding.up.railway.app' },
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => void storage.set(k, v),
+        removeItem: (k: string) => void storage.delete(k),
+      },
+    };
+    try {
+      expect(getTraceWebSocketUrl()).toBe('wss://gamers-coding.up.railway.app/ws/trace');
+
+      (globalThis as { window?: { location: { protocol: string; host: string } } }).window!.location = {
+        protocol: 'http:',
+        host: 'localhost:8000',
+      };
+      expect(getTraceWebSocketUrl()).toBe('ws://localhost:8000/ws/trace');
+
+      setCustomApiBase('https://custom.up.railway.app/');
+      expect(getTraceWebSocketUrl()).toBe('wss://custom.up.railway.app/ws/trace');
+      setCustomApiBase('');
     } finally {
       (globalThis as { window?: unknown }).window = origWindow;
     }

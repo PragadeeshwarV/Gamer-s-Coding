@@ -153,4 +153,62 @@ describe('Dynamic Cinematic Welcome & Exit Rotation System', () => {
       cinematicAudio.resetIntroPeacockGuardForTest();
     }
   });
+
+  it('respects mute and unmute toggle for Mayura intro audio playback', async () => {
+    cinematicAudio.resetIntroPeacockGuardForTest();
+    let playAttempts = 0;
+    const origWindow = globalThis.window;
+    const origAudio = (globalThis as { Audio?: unknown }).Audio;
+    const storage = new Map<string, string>();
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => void storage.set(k, v),
+        removeItem: (k: string) => void storage.delete(k),
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      clearInterval,
+      clearTimeout,
+      setInterval,
+      setTimeout,
+    };
+    (globalThis as { Audio?: unknown }).Audio = class FakeAudio {
+      public volume = 1;
+      public playbackRate = 1;
+      public preload = 'auto';
+      public currentTime = 0;
+      public muted = false;
+      public paused = true;
+      addEventListener() {}
+      pause() {
+        this.paused = true;
+      }
+      play() {
+        playAttempts += 1;
+        this.paused = false;
+        return Promise.resolve();
+      }
+    };
+
+    try {
+      cinematicAudio.setMuted(true);
+      expect(cinematicAudio.isMuted()).toBe(true);
+      cinematicAudio.triggerStageCue('warm_horizon', 'mayura_display', 'opening');
+      await Promise.resolve();
+      expect(playAttempts).toBe(0);
+
+      cinematicAudio.setMuted(false);
+      expect(cinematicAudio.isMuted()).toBe(false);
+      cinematicAudio.triggerStageCue('warm_horizon', 'mayura_display', 'opening');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(playAttempts).toBe(1);
+    } finally {
+      cinematicAudio.setMuted(false);
+      (globalThis as { window?: unknown }).window = origWindow;
+      (globalThis as { Audio?: unknown }).Audio = origAudio;
+      cinematicAudio.resetIntroPeacockGuardForTest();
+    }
+  });
 });

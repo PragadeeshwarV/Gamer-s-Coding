@@ -97,12 +97,18 @@ for extra_origin in settings.frontend_url.split(","):
     cleaned_origin = extra_origin.strip().rstrip("/")
     if cleaned_origin and cleaned_origin not in origins:
         origins.append(cleaned_origin)
-for vercel_env_var in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
-    vercel_host = _os.getenv(vercel_env_var, "").strip().rstrip("/")
-    if vercel_host:
-        vercel_origin = vercel_host if vercel_host.startswith("http") else f"https://{vercel_host}"
-        if vercel_origin not in origins:
-            origins.append(vercel_origin)
+for runtime_env_var in (
+    "VERCEL_URL",
+    "VERCEL_BRANCH_URL",
+    "VERCEL_PROJECT_PRODUCTION_URL",
+    "RAILWAY_PUBLIC_DOMAIN",
+    "RAILWAY_STATIC_URL",
+):
+    runtime_host = _os.getenv(runtime_env_var, "").strip().rstrip("/")
+    if runtime_host:
+        runtime_origin = runtime_host if runtime_host.startswith("http") else f"https://{runtime_host}"
+        if runtime_origin not in origins:
+            origins.append(runtime_origin)
 _allow_wildcard_only = origins == ["*"] and not settings.cors_origin_regex
 app.add_middleware(
     CORSMiddleware,
@@ -1351,14 +1357,23 @@ if (FRONTEND_DIST_DIR / "index.html").is_file():
     if (FRONTEND_DIST_DIR / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST_DIR / "assets")), name="frontend-assets")
 
-    @app.get("/{full_path:path}", include_in_schema=False)
-    def serve_frontend_spa(full_path: str):
+    def _serve_frontend_spa(full_path: str):
         if full_path.startswith(("api/", "ws/")):
             raise HTTPException(status_code=404, detail="Endpoint not found.")
+        dist_root = FRONTEND_DIST_DIR.resolve()
         candidate = (FRONTEND_DIST_DIR / full_path).resolve()
-        if full_path and candidate.is_file() and FRONTEND_DIST_DIR.resolve() in candidate.parents:
-            return FileResponse(candidate)
+        if full_path and candidate.is_file() and dist_root in candidate.parents:
+            headers = {"Accept-Ranges": "bytes"} if full_path.startswith("audio/") else None
+            return FileResponse(candidate, headers=headers)
         return FileResponse(FRONTEND_DIST_DIR / "index.html")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend_spa_get(full_path: str):
+        return _serve_frontend_spa(full_path)
+
+    @app.head("/{full_path:path}", include_in_schema=False)
+    def serve_frontend_spa_head(full_path: str):
+        return _serve_frontend_spa(full_path)
 else:
     @app.get("/", include_in_schema=False)
     def root_status():

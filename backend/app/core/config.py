@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     database_url: str = _resolve_default_database_url()
     frontend_url: str = os.getenv("FRONTEND_URL", "")
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,http://localhost:8000,http://127.0.0.1:8000,http://localhost:8081,http://localhost,https://localhost,capacitor://localhost,ionic://localhost"
-    cors_origin_regex: str = r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$|^https://[a-zA-Z0-9-]+\.vercel\.app$|^(capacitor|ionic|app)://localhost$"
+    cors_origin_regex: str = r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$|^https://[a-zA-Z0-9-]+\.(vercel\.app|up\.railway\.app)$|^(capacitor|ionic|app)://localhost$"
     execution_timeout_sec: float = 4.0
     max_code_bytes: int = 200000
     max_upload_bytes: int = 2097152

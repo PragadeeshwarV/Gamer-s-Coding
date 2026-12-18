@@ -698,6 +698,63 @@ def test_z_vercel_asgi_entrypoint_and_config_helpers():
     assert callable(_is_vercel_runtime)
 
 
+def test_za_websocket_trace_and_railway_single_service():
+    import os
+    import re
+    from fastapi.testclient import TestClient
+    from app.core.config import settings
+    from app.core.database import check_db_health
+    from app.main import FRONTEND_DIST_DIR
+
+    # 1. Railway subdomain allowed by CORS regex
+    assert re.match(settings.cors_origin_regex, "https://gamers-coding-prod.up.railway.app")
+
+    # 2. Ephemeral vs volume DB persistence reporting on Railway
+    prev_env = os.environ.get("RAILWAY_ENVIRONMENT")
+    prev_vol = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
+    try:
+        os.environ["RAILWAY_ENVIRONMENT"] = "production"
+        os.environ.pop("RAILWAY_VOLUME_MOUNT_PATH", None)
+        health_ephemeral = check_db_health()
+        assert health_ephemeral["connected"] is True
+        if health_ephemeral["engine"] == "sqlite":
+            assert health_ephemeral["persistent"] is False
+
+        os.environ["RAILWAY_VOLUME_MOUNT_PATH"] = "/data"
+        health_volume = check_db_health()
+        assert health_volume["persistent"] is True
+    finally:
+        if prev_env is None:
+            os.environ.pop("RAILWAY_ENVIRONMENT", None)
+        else:
+            os.environ["RAILWAY_ENVIRONMENT"] = prev_env
+        if prev_vol is None:
+            os.environ.pop("RAILWAY_VOLUME_MOUNT_PATH", None)
+        else:
+            os.environ["RAILWAY_VOLUME_MOUNT_PATH"] = prev_vol
+
+    # 3. WebSocket /ws/trace execution over TestClient
+    with TestClient(app) as tc:
+        with tc.websocket_connect("/ws/trace") as ws:
+            ws.send_json({"code": "x = 7\ny = x + 3\nprint(y)", "language": "python"})
+            trace = ws.receive_json()
+            assert trace["success"] is True
+            assert trace["totalSteps"] >= 3
+
+        # 4. Single-service static SPA + audio HEAD/GET when dist is present
+        if (FRONTEND_DIST_DIR / "index.html").is_file():
+            r_get = tc.get("/")
+            r_head = tc.head("/")
+            assert r_get.status_code == 200
+            assert r_head.status_code == 200
+            wav_get = tc.get("/audio/mayura-peacock-signature.wav")
+            wav_head = tc.head("/audio/mayura-peacock-signature.wav")
+            assert wav_get.status_code == 200
+            assert wav_head.status_code == 200
+            assert wav_get.headers.get("accept-ranges") == "bytes"
+
+
+
 
 
 

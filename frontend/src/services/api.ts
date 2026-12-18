@@ -38,6 +38,18 @@ export function setCustomApiBase(url: string): void {
   }
 }
 
+export function getTraceWebSocketUrl(): string {
+  const base = getApiBase();
+  if (base) {
+    return `${base.replace(/^http/i, 'ws')}/ws/trace`;
+  }
+  if (typeof window !== 'undefined' && window.location?.host) {
+    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${wsProto}//${window.location.host}/ws/trace`;
+  }
+  return 'ws://localhost:8000/ws/trace';
+}
+
 const SESSION_KEY = 'gamers_coding_session_id';
 
 export function getClientSessionId(): string {
