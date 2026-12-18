@@ -28,7 +28,7 @@ from ..services.achievements_service import (
     evaluate_and_unlock_achievements,
     get_or_create_progress,
 )
-from ..services.auth_service import resolve_user_from_bearer
+from ..services.auth_service import require_user_from_bearer
 from ..services.battles_service import (
     BATTLE_PROBLEMS,
     evaluate_sandbox_test_cases,
@@ -46,19 +46,17 @@ def _resolve_identity(
     x_session_id: Optional[str],
     db: Session,
 ):
-    user = resolve_user_from_bearer(db, authorization)
+    user = require_user_from_bearer(db, authorization)
     sid = "default-session"
     if x_session_id and x_session_id.strip():
         clean = "".join(ch for ch in x_session_id.strip() if ch.isalnum() or ch in "-_")
         if clean:
             sid = clean[:120]
-    return user, (user.id if user else None), sid
+    return user, user.id, sid
 
 
-def _owner_filter(model: Any, uid: Optional[str], sid: str):
-    if uid:
-        return model.user_id == uid
-    return model.session_id == sid
+def _owner_filter(model: Any, uid: str, sid: str):
+    return model.user_id == uid
 
 
 # ----------------- Feature 1: Code Playground -----------------
@@ -85,7 +83,11 @@ class ProgramSaveRequest(BaseModel):
 
 
 @router.get("/playground/languages")
-def list_playground_languages():
+def list_playground_languages(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     return {"languages": get_language_runtime_catalog()}
 
 
@@ -126,13 +128,18 @@ def run_playground_code(
     db.add(rev)
 
     if req.programId:
-        prog_row = db.query(CodeProgramModel).filter(CodeProgramModel.id == req.programId).first()
-        if prog_row:
-            prog_row.code = req.code
-            prog_row.custom_input = req.customInput
-            prog_row.last_output = out_text
-            prog_row.last_error = err_text
-            prog_row.updated_at = datetime.now(timezone.utc)
+        prog_row = (
+            db.query(CodeProgramModel)
+            .filter(CodeProgramModel.id == req.programId, CodeProgramModel.user_id == uid)
+            .first()
+        )
+        if not prog_row:
+            raise HTTPException(status_code=404, detail="Program not found.")
+        prog_row.code = req.code
+        prog_row.custom_input = req.customInput
+        prog_row.last_output = out_text
+        prog_row.last_error = err_text
+        prog_row.updated_at = datetime.now(timezone.utc)
 
     prog = get_or_create_progress(db, uid)
     prog.traces_run = (prog.traces_run or 0) + 1
@@ -266,9 +273,10 @@ def delete_playground_program(
 ):
     _user, uid, sid = _resolve_identity(authorization, x_session_id, db)
     row = db.query(CodeProgramModel).filter(CodeProgramModel.id == program_id, _owner_filter(CodeProgramModel, uid, sid)).first()
-    if row:
-        db.delete(row)
-        db.commit()
+    if not row:
+        raise HTTPException(status_code=404, detail="Program not found.")
+    db.delete(row)
+    db.commit()
     return {"deleted": True}
 
 
@@ -496,7 +504,11 @@ def _serialize_battle(b: CodingBattleModel, db: Session) -> Dict[str, Any]:
 
 
 @router.get("/battles/problems")
-def list_battle_problems():
+def list_battle_problems(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     return {"problems": BATTLE_PROBLEMS}
 
 
@@ -506,12 +518,12 @@ def list_battles(
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    _user, uid, sid = _resolve_identity(authorization, x_session_id, db)
+    _user, uid, _sid = _resolve_identity(authorization, x_session_id, db)
     rows = (
         db.query(CodingBattleModel)
         .filter(
             or_(
-                (CodingBattleModel.creator_user_id == uid) if uid else _owner_filter(CodingBattleModel, uid, sid),
+                CodingBattleModel.creator_user_id == uid,
                 CodingBattleModel.opponent_type == "open_invite",
             )
         )
@@ -611,10 +623,18 @@ def join_battle_by_invite(
 
 
 @router.get("/battles/{battle_id}")
-def get_battle_detail(battle_id: str, db: Session = Depends(get_db)):
+def get_battle_detail(
+    battle_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _user, uid, _sid = _resolve_identity(authorization, x_session_id, db)
     row = db.query(CodingBattleModel).filter(CodingBattleModel.id == battle_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Battle not found.")
+    if row.creator_user_id != uid and row.opponent_type != "open_invite":
+        raise HTTPException(status_code=403, detail="Not authorized to view this battle.")
     return _serialize_battle(row, db)
 
 
@@ -626,11 +646,13 @@ def submit_battle_solution(
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
+    user, uid, sid = _resolve_identity(authorization, x_session_id, db)
     row = db.query(CodingBattleModel).filter(CodingBattleModel.id == battle_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Battle not found.")
+    if row.creator_user_id != uid and row.opponent_type != "open_invite":
+        raise HTTPException(status_code=403, detail="Not authorized to submit to this battle.")
     prob = get_battle_problem(row.problem_id) or BATTLE_PROBLEMS[0]
-    user, uid, sid = _resolve_identity(authorization, x_session_id, db)
     pname = (user.full_name if user else req.participantName).strip() or "Player"
 
     eval_res = evaluate_sandbox_test_cases(req.code, req.language, prob["testCases"])
@@ -730,7 +752,11 @@ class OfflineSyncBatchRequest(BaseModel):
 
 
 @router.get("/offline/packs")
-def get_offline_learning_packs():
+def get_offline_learning_packs(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     roadmaps = list_roadmaps_summary()
     glossary = query_glossary()
     packs = [
@@ -978,9 +1004,10 @@ def mark_notification_read(
         .filter(NotificationModel.id == notification_id, _owner_filter(NotificationModel, uid, sid))
         .first()
     )
-    if row:
-        row.is_read = True
-        db.commit()
+    if not row:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    row.is_read = True
+    db.commit()
     return {"read": True}
 
 

@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
 
     # Authentication, OAuth & Email Verification (optional; backend-only)
+    access_token_minutes: int = int(os.getenv("ACCESS_TOKEN_MINUTES", "60"))
     auth_session_days: int = int(os.getenv("AUTH_SESSION_DAYS", "30"))
     github_client_id: str = os.getenv("GITHUB_CLIENT_ID", "")
     github_client_secret: str = os.getenv("GITHUB_CLIENT_SECRET", "")

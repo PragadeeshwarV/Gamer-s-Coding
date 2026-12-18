@@ -1,19 +1,23 @@
 from __future__ import annotations
 
+from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import smtplib
+import time
 import uuid
 from email.message import EmailMessage
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, Optional, Tuple
 from urllib.parse import urlencode
 
+import bcrypt
 import httpx
-from fastapi import HTTPException
+from fastapi import HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from ..core.config import settings
@@ -39,6 +43,10 @@ from ..core.database import (
 )
 
 PBKDF2_ITERATIONS = 310_000
+REFRESH_COOKIE_NAME = "gc_refresh_token"
+_FAILED_AUTH_ATTEMPTS: Dict[str, Deque[float]] = defaultdict(deque)
+BRUTE_FORCE_WINDOW_SEC = 600
+BRUTE_FORCE_MAX_ATTEMPTS = 5
 
 
 def _utcnow() -> datetime:
@@ -53,26 +61,70 @@ def _ensure_aware(dt: Optional[datetime]) -> Optional[datetime]:
     return dt
 
 
+def validate_password_strength(password: str) -> None:
+    if len(password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters long.")
+    if len(password) > 128:
+        raise HTTPException(status_code=400, detail="Password must be at most 128 characters.")
+    if not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        raise HTTPException(
+            status_code=400,
+            detail="Password must contain at least one letter and one number.",
+        )
+
+
+def check_auth_rate_limit(key: str) -> None:
+    now = time.time()
+    q = _FAILED_AUTH_ATTEMPTS[key]
+    while q and (now - q[0]) > BRUTE_FORCE_WINDOW_SEC:
+        q.popleft()
+    if len(q) >= BRUTE_FORCE_MAX_ATTEMPTS:
+        wait_min = max(1, int((BRUTE_FORCE_WINDOW_SEC - (now - q[0])) / 60) + 1)
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many failed authentication attempts. Please try again in ~{wait_min} minute(s).",
+        )
+
+
+def record_failed_auth(key: str) -> None:
+    now = time.time()
+    q = _FAILED_AUTH_ATTEMPTS[key]
+    while q and (now - q[0]) > BRUTE_FORCE_WINDOW_SEC:
+        q.popleft()
+    q.append(now)
+
+
+def clear_failed_auth(key: str) -> None:
+    _FAILED_AUTH_ATTEMPTS.pop(key, None)
+
+
 def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
-    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${dk.hex()}"
+    salt = bcrypt.gensalt(rounds=12)
+    return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+
+
+def needs_password_rehash(stored_hash: Optional[str]) -> bool:
+    if not stored_hash:
+        return False
+    return not stored_hash.startswith(("$2a$", "$2b$", "$2y$"))
 
 
 def verify_password(password: str, stored_hash: Optional[str]) -> bool:
-    if not stored_hash or "$" not in stored_hash:
+    if not stored_hash:
         return False
     try:
-        scheme, iter_str, salt_hex, hash_hex = stored_hash.split("$", 3)
-        if scheme != "pbkdf2_sha256":
-            return False
-        iterations = int(iter_str)
-        salt = bytes.fromhex(salt_hex)
-        expected = bytes.fromhex(hash_hex)
-        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
-        return hmac.compare_digest(actual, expected)
+        if stored_hash.startswith(("$2a$", "$2b$", "$2y$")):
+            return bcrypt.checkpw(password.encode("utf-8"), stored_hash.encode("utf-8"))
+        if stored_hash.startswith("pbkdf2_sha256$") and "$" in stored_hash:
+            _scheme, iter_str, salt_hex, hash_hex = stored_hash.split("$", 3)
+            iterations = int(iter_str)
+            salt = bytes.fromhex(salt_hex)
+            expected = bytes.fromhex(hash_hex)
+            actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+            return hmac.compare_digest(actual, expected)
     except Exception:
         return False
+    return False
 
 
 def generate_token(nbytes: int = 32) -> str:
@@ -239,19 +291,82 @@ def create_auth_session(
     user: UserModel,
     platform: str = "web",
     device_label: str = "",
-) -> Tuple[str, AuthSessionModel]:
-    raw_token = generate_token(32)
-    expires = _utcnow() + timedelta(days=max(1, settings.auth_session_days))
+) -> Tuple[str, str, AuthSessionModel]:
+    raw_access = generate_token(32)
+    raw_refresh = generate_token(40)
+    now = _utcnow()
+    access_expires = now + timedelta(minutes=max(5, int(settings.access_token_minutes or 60)))
+    refresh_expires = now + timedelta(days=max(1, int(settings.auth_session_days or 30)))
     sess = AuthSessionModel(
-        token_hash=hash_token(raw_token),
+        token_hash=hash_token(raw_access),
+        refresh_token_hash=hash_token(raw_refresh),
         user_id=user.id,
         platform=(platform or "web")[:32],
         device_label=(device_label or "")[:160],
-        expires_at=expires,
+        expires_at=access_expires,
+        refresh_expires_at=refresh_expires,
     )
     db.add(sess)
     db.commit()
-    return raw_token, sess
+    return raw_access, raw_refresh, sess
+
+
+def rotate_refresh_session(db: Session, raw_refresh: str) -> Tuple[str, str, UserModel]:
+    if not raw_refresh or not raw_refresh.strip():
+        raise HTTPException(status_code=401, detail="Refresh token is required.")
+    rhash = hash_token(raw_refresh.strip())
+    sess = db.query(AuthSessionModel).filter(AuthSessionModel.refresh_token_hash == rhash).first()
+    if not sess:
+        raise HTTPException(status_code=401, detail="Invalid refresh session.")
+    if sess.revoked_at is not None:
+        raise HTTPException(status_code=401, detail="Session was logged out or revoked.")
+    rexp = _ensure_aware(sess.refresh_expires_at or sess.expires_at)
+    if rexp and rexp < _utcnow():
+        raise HTTPException(status_code=401, detail="Refresh session has expired. Please sign in again.")
+
+    user = db.query(UserModel).filter(UserModel.id == sess.user_id).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Account no longer exists.")
+
+    new_access = generate_token(32)
+    new_refresh = generate_token(40)
+    now = _utcnow()
+    sess.token_hash = hash_token(new_access)
+    sess.refresh_token_hash = hash_token(new_refresh)
+    sess.expires_at = now + timedelta(minutes=max(5, int(settings.access_token_minutes or 60)))
+    sess.refresh_expires_at = now + timedelta(days=max(1, int(settings.auth_session_days or 30)))
+    db.commit()
+    return new_access, new_refresh, user
+
+
+def _is_https_request(request: Optional[Request]) -> bool:
+    if request is None:
+        return False
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").lower()
+    return proto == "https"
+
+
+def set_refresh_cookie(response: Response, raw_refresh: str, request: Optional[Request] = None) -> None:
+    max_age = max(1, int(settings.auth_session_days or 30)) * 86400
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_refresh,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        max_age=max_age,
+        path="/api/auth",
+    )
+
+
+def clear_refresh_cookie(response: Response, request: Optional[Request] = None) -> None:
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/api/auth",
+    )
 
 
 def resolve_user_from_bearer(db: Session, authorization: Optional[str]) -> Optional[UserModel]:

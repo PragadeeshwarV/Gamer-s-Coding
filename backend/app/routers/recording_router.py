@@ -18,7 +18,7 @@ from ..core.database import (
     InterviewSessionModel,
     get_db,
 )
-from ..services.auth_service import resolve_user_from_bearer
+from ..services.auth_service import require_user_from_bearer
 from ..services.recording_service import (
     assemble_recording_chunks,
     create_signed_media_token,
@@ -35,19 +35,17 @@ router = APIRouter(prefix="/api/interviews/recordings", tags=["interview-recordi
 
 
 def _resolve_identity(authorization: Optional[str], x_session_id: Optional[str], db: Session):
-    user = resolve_user_from_bearer(db, authorization)
+    user = require_user_from_bearer(db, authorization)
     sid = "default-session"
     if x_session_id and x_session_id.strip():
         clean = "".join(ch for ch in x_session_id.strip() if ch.isalnum() or ch in "-_")
         if clean:
             sid = clean[:120]
-    return user, (user.id if user else None), sid
+    return user, user.id, sid
 
 
 def _owner_filter(uid: Optional[str], sid: str):
-    if uid:
-        return InterviewRecordingModel.user_id == uid
-    return InterviewRecordingModel.session_id == sid
+    return InterviewRecordingModel.user_id == uid
 
 
 def _get_owned_recording(db: Session, rec_id: str, uid: Optional[str], sid: str) -> InterviewRecordingModel:
@@ -506,6 +504,10 @@ def delete_recording_manually(
 
 
 @router.post("/purge-expired")
-def trigger_purge_expired(db: Session = Depends(get_db)):
+def trigger_purge_expired(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     stats = purge_expired_recordings(db)
     return {"status": "ok", **stats}

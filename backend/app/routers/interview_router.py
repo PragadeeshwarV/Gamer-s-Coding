@@ -23,7 +23,7 @@ from ..services.achievements_service import (
     evaluate_and_unlock_achievements,
     get_or_create_progress,
 )
-from ..services.auth_service import resolve_user_from_bearer
+from ..services.auth_service import require_user_from_bearer
 from ..services.battles_service import BATTLE_PROBLEMS, evaluate_sandbox_test_cases, get_battle_problem
 from ..services.interview_engine import (
     COMPANY_STYLE_NOTES,
@@ -46,19 +46,17 @@ router = APIRouter(prefix="/api/interviews", tags=["interviews"])
 
 
 def _resolve_identity(authorization: Optional[str], x_session_id: Optional[str], db: Session):
-    user = resolve_user_from_bearer(db, authorization)
+    user = require_user_from_bearer(db, authorization)
     sid = "default-session"
     if x_session_id and x_session_id.strip():
         clean = "".join(ch for ch in x_session_id.strip() if ch.isalnum() or ch in "-_")
         if clean:
             sid = clean[:120]
-    return user, (user.id if user else None), sid
+    return user, user.id, sid
 
 
 def _owner_filter(model: Any, uid: Optional[str], sid: str):
-    if uid:
-        return model.user_id == uid
-    return model.session_id == sid
+    return model.user_id == uid
 
 
 class StartInterviewRequest(BaseModel):
@@ -186,7 +184,11 @@ def _serialize_interview(interview: InterviewSessionModel, db: Session) -> Dict[
 
 
 @router.get("/catalog")
-def get_interview_catalog():
+def get_interview_catalog(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     return {
         "roles": list(ROLE_DEFINITIONS.keys()),
         "companyStyles": [

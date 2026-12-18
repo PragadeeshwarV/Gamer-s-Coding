@@ -45,7 +45,8 @@ def test_production_retention_policy_is_30_minutes():
 
 def test_consent_gates_and_real_world_third_party_consent():
     init_db()
-    headers = {"X-Session-Id": "rec-consent-test"}
+    tok = _register_user("rec_consent_test@example.com", "Consent Tester")
+    headers = {"Authorization": f"Bearer {tok}", "X-Session-Id": "rec-consent-test"}
 
     # Missing explicit recording consent -> rejected
     r1 = client.post(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import uuid
 
 from fastapi.testclient import TestClient
 
@@ -16,9 +17,19 @@ from app.main import app
 client = TestClient(app)
 
 
+def _auth_headers() -> dict:
+    email = f"qual_{uuid.uuid4().hex[:8]}@example.com"
+    res = client.post(
+        "/api/auth/register",
+        json={"email": email, "password": "StrongPass#2026", "confirmPassword": "StrongPass#2026", "fullName": "Quality Tester", "platform": "web"},
+    )
+    assert res.status_code == 200
+    return {"Authorization": f"Bearer {res.json()['token']}", "X-Session-Id": "lang-test-session"}
+
+
 def test_playground_language_catalog_and_honest_execution():
     init_db()
-    headers = {"X-Session-Id": "lang-test-session"}
+    headers = _auth_headers()
 
     cat_res = client.get("/api/playground/languages", headers=headers)
     assert cat_res.status_code == 200
@@ -91,7 +102,7 @@ def test_playground_language_catalog_and_honest_execution():
 
 def test_interviewer_simulation_identities_and_downloads_metadata():
     init_db()
-    cat = client.get("/api/interviews/catalog").json()
+    cat = client.get("/api/interviews/catalog", headers=_auth_headers()).json()
     personas = {p["id"]: p for p in cat["personas"]}
     assert "Coordinator" in personas["mayura"]["title"]
     for key in ("lion", "owl", "fox", "elephant"):

@@ -14,8 +14,36 @@ from app.main import app  # noqa: E402
 init_db()
 
 
+import uuid
+
+
 class SyncASGIClient:
-    def _req(self, method: str, url: str, **kwargs):
+    def __init__(self):
+        self._default_token: str | None = None
+
+    def register_and_get_headers(self, prefix: str = "suite") -> dict[str, str]:
+        email = f"{prefix}_{uuid.uuid4().hex[:8]}@example.com"
+        resp = self._raw_req(
+            "POST",
+            "/api/auth/register",
+            json={
+                "email": email,
+                "password": "StrongPass#2026",
+                "confirmPassword": "StrongPass#2026",
+                "fullName": f"User {prefix}",
+                "platform": "web",
+            },
+        )
+        assert resp.status_code == 200
+        return {"Authorization": f"Bearer {resp.json()['token']}"}
+
+    def ensure_token(self) -> str:
+        if not self._default_token:
+            hdrs = self.register_and_get_headers("default")
+            self._default_token = hdrs["Authorization"].split(" ", 1)[1]
+        return self._default_token
+
+    def _raw_req(self, method: str, url: str, **kwargs):
         async def _run():
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
@@ -24,6 +52,14 @@ class SyncASGIClient:
                 return await ac.request(method, url, **kwargs)
 
         return asyncio.run(_run())
+
+    def _req(self, method: str, url: str, **kwargs):
+        if not url.startswith(("/api/health", "/api/auth/", "/api/downloads")):
+            hdrs = dict(kwargs.get("headers") or {})
+            if "Authorization" not in hdrs and "authorization" not in hdrs:
+                hdrs["Authorization"] = f"Bearer {self.ensure_token()}"
+            kwargs["headers"] = hdrs
+        return self._raw_req(method, url, **kwargs)
 
     def get(self, url: str, **kwargs):
         return self._req("GET", url, **kwargs)
@@ -304,8 +340,8 @@ def test_n_file_folder_pdf_and_image_ocr_uploads():
 
 
 def test_o_new_chat_and_persistent_chat_history():
-    headers_a = {"X-Session-Id": "test-session-alpha"}
-    headers_b = {"X-Session-Id": "test-session-beta"}
+    headers_a = {**client.register_and_get_headers("alpha"), "X-Session-Id": "test-session-alpha"}
+    headers_b = {**client.register_and_get_headers("beta"), "X-Session-Id": "test-session-beta"}
 
     # 1. Create Conversation 1 and send messages
     c1 = client.post("/api/conversations", json={"title": "New Chat"}, headers=headers_a).json()
@@ -733,9 +769,10 @@ def test_za_websocket_trace_and_railway_single_service():
         else:
             os.environ["RAILWAY_VOLUME_MOUNT_PATH"] = prev_vol
 
-    # 3. WebSocket /ws/trace execution over TestClient
+    # 3. WebSocket /ws/trace execution over TestClient (authenticated)
+    tok = client.ensure_token()
     with TestClient(app) as tc:
-        with tc.websocket_connect("/ws/trace") as ws:
+        with tc.websocket_connect(f"/ws/trace?token={tok}") as ws:
             ws.send_json({"code": "x = 7\ny = x + 3\nprint(y)", "language": "python"})
             trace = ws.receive_json()
             assert trace["success"] is True

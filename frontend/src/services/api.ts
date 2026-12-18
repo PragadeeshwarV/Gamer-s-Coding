@@ -10,6 +10,25 @@ import type {
 
 const API_OVERRIDE_KEY = 'gamers_coding_api_url';
 const AUTH_TOKEN_KEY = 'gamers_coding_auth_token';
+const REFRESH_TOKEN_KEY = 'gamers_coding_refresh_token';
+
+type AuthExpiredListener = () => void;
+const authExpiredListeners = new Set<AuthExpiredListener>();
+
+export function onAuthExpired(listener: AuthExpiredListener): () => void {
+  authExpiredListeners.add(listener);
+  return () => authExpiredListeners.delete(listener);
+}
+
+function notifyAuthExpired(): void {
+  authExpiredListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
 
 export function getAuthToken(): string | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -20,6 +39,17 @@ export function setAuthToken(token: string | null): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token);
   else window.localStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+export function getRefreshToken(): string | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  return window.localStorage.getItem(REFRESH_TOKEN_KEY);
+}
+
+export function setRefreshToken(token: string | null): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (token) window.localStorage.setItem(REFRESH_TOKEN_KEY, token);
+  else window.localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
 export function detectClientPlatform(): 'web' | 'desktop' | 'android' {
@@ -67,15 +97,17 @@ export function setCustomApiBase(url: string): void {
 }
 
 export function getTraceWebSocketUrl(): string {
+  const token = getAuthToken();
+  const qs = token ? `?token=${encodeURIComponent(token)}` : '';
   const base = getApiBase();
   if (base) {
-    return `${base.replace(/^http/i, 'ws')}/ws/trace`;
+    return `${base.replace(/^http/i, 'ws')}/ws/trace${qs}`;
   }
   if (typeof window !== 'undefined' && window.location?.host) {
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${wsProto}//${window.location.host}/ws/trace`;
+    return `${wsProto}//${window.location.host}/ws/trace${qs}`;
   }
-  return 'ws://localhost:8000/ws/trace';
+  return `ws://localhost:8000/ws/trace${qs}`;
 }
 
 const SESSION_KEY = 'gamers_coding_session_id';
@@ -115,10 +147,51 @@ async function parseJsonErrorMessage(res: Response): Promise<string> {
   return errText;
 }
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+let inFlightRefresh: Promise<boolean> | null = null;
+
+export async function refreshSessionToken(): Promise<boolean> {
+  if (inFlightRefresh) return inFlightRefresh;
+  inFlightRefresh = (async () => {
+    const base = getApiBase();
+    const rt = getRefreshToken();
+    try {
+      const res = await fetch(`${base}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Session-Id': getClientSessionId(),
+        },
+        body: JSON.stringify(rt ? { refreshToken: rt } : {}),
+      });
+      if (!res.ok) {
+        if (res.status === 401) {
+          setAuthToken(null);
+          setRefreshToken(null);
+        }
+        return false;
+      }
+      const data = (await res.json()) as { token?: string; refreshToken?: string };
+      if (data?.token) {
+        setAuthToken(data.token);
+        if (data.refreshToken) setRefreshToken(data.refreshToken);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+  return inFlightRefresh;
+}
+
+async function requestJson<T>(url: string, init?: RequestInit, _retried = false): Promise<T> {
   const base = getApiBase();
   const authToken = getAuthToken();
   const fetchInit: RequestInit = {
+    credentials: 'same-origin',
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -152,6 +225,23 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       throw new Error(
         `Could not reach the backend server (${detail}). Make sure the backend API is running or check your server URL.`
       );
+    }
+  }
+  const isAuthPublicFlow =
+    url.startsWith('/api/auth/login') ||
+    url.startsWith('/api/auth/register') ||
+    url.startsWith('/api/auth/refresh') ||
+    url.startsWith('/api/auth/reset-password') ||
+    url.startsWith('/api/auth/verify-email/confirm');
+  if (res.status === 401 && !_retried && !isAuthPublicFlow) {
+    const hadCredentials = Boolean(getAuthToken() || getRefreshToken());
+    if (hadCredentials && (await refreshSessionToken())) {
+      return requestJson<T>(url, init, true);
+    }
+    if (hadCredentials) {
+      setAuthToken(null);
+      setRefreshToken(null);
+      notifyAuthExpired();
     }
   }
   if (!res.ok) {
@@ -783,21 +873,29 @@ export const apiClient = {
   register: (payload: {
     email: string;
     password: string;
+    confirmPassword?: string;
     fullName: string;
     platform?: string;
     deviceLabel?: string;
   }) =>
     requestJson<{
       token: string;
+      refreshToken?: string;
       user: AuthenticatedUser;
       emailVerificationSent: boolean;
       emailVerificationNotice: string;
     }>('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
 
   login: (payload: { email: string; password: string; platform?: string; deviceLabel?: string }) =>
-    requestJson<{ token: string; user: AuthenticatedUser }>('/api/auth/login', {
+    requestJson<{ token: string; refreshToken?: string; user: AuthenticatedUser }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  refreshAuth: (refreshToken?: string) =>
+    requestJson<{ token: string; refreshToken?: string; user: AuthenticatedUser }>('/api/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
     }),
 
   logout: () => requestJson<{ loggedOut: boolean }>('/api/auth/logout', { method: 'POST' }),
@@ -850,7 +948,7 @@ export const apiClient = {
     platform?: string;
     deviceLabel?: string;
   }) =>
-    requestJson<{ token: string; user: AuthenticatedUser }>('/api/auth/github/exchange', {
+    requestJson<{ token: string; refreshToken?: string; user: AuthenticatedUser }>('/api/auth/github/exchange', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -38,7 +38,7 @@ from .routers.platform_router import router as platform_router
 from .routers.recording_router import router as recording_router
 from .services.recording_service import purge_expired_recordings
 from .services.achievements_service import evaluate_and_unlock_achievements, get_or_create_progress
-from .services.auth_service import resolve_user_from_bearer
+from .services.auth_service import require_user_from_bearer
 from .services.ai_tutor import (
     TutorServiceError,
     ask_contextual_tutor,
@@ -186,15 +186,13 @@ def _resolve_user_and_sid(
     x_session_id: Optional[str],
     db: Session,
 ):
-    user = resolve_user_from_bearer(db, authorization)
+    user = require_user_from_bearer(db, authorization)
     sid = _resolve_session_id(x_session_id)
-    return (user.id if user else None), sid
+    return user.id, sid
 
 
-def _conv_owner_filter(uid: Optional[str], sid: str):
-    if uid:
-        return ConversationModel.user_id == uid
-    return ConversationModel.session_id == sid
+def _conv_owner_filter(uid: str, sid: str):
+    return ConversationModel.user_id == uid
 
 
 def _auto_title_from_message(text: str) -> str:
@@ -353,22 +351,26 @@ def health_check():
 
 
 @app.post("/api/execute/trace")
-def run_trace(req: ExecuteTraceRequest, db: Session = Depends(get_db)):
+def run_trace(
+    req: ExecuteTraceRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
     result = execute_visual_trace(req.code, req.language)
     try:
-        prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-        if prog:
-            prog.traces_run += 1
-            prog.xp += 10
-            achievements = json.loads(prog.achievements_json or "[]")
-            if prog.traces_run >= 1 and "first_trace" not in achievements:
-                achievements.append("first_trace")
-            if "linked_list" in result.get("detectedConcepts", []) and "pointer_explorer" not in achievements:
-                achievements.append("pointer_explorer")
-            if "recursion" in result.get("detectedConcepts", []) and "recursion_climber" not in achievements:
-                achievements.append("recursion_climber")
-            prog.achievements_json = json.dumps(achievements)
-            db.commit()
+        prog = get_or_create_progress(db, user.id)
+        prog.traces_run += 1
+        prog.xp += 10
+        achievements = json.loads(prog.achievements_json or "[]")
+        if prog.traces_run >= 1 and "first_trace" not in achievements:
+            achievements.append("first_trace")
+        if "linked_list" in result.get("detectedConcepts", []) and "pointer_explorer" not in achievements:
+            achievements.append("pointer_explorer")
+        if "recursion" in result.get("detectedConcepts", []) and "recursion_climber" not in achievements:
+            achievements.append("recursion_climber")
+        prog.achievements_json = json.dumps(achievements)
+        db.commit()
     except Exception:
         db.rollback()
     return result
@@ -376,6 +378,16 @@ def run_trace(req: ExecuteTraceRequest, db: Session = Depends(get_db)):
 
 @app.websocket("/ws/trace")
 async def websocket_trace(websocket: WebSocket):
+    token = websocket.query_params.get("token", "").strip()
+    db = SessionLocal()
+    try:
+        require_user_from_bearer(db, f"Bearer {token}" if token else None)
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+    finally:
+        db.close()
+
     await websocket.accept()
     try:
         while True:
@@ -390,22 +402,31 @@ async def websocket_trace(websocket: WebSocket):
 
 
 @app.post("/api/questions/analyze")
-def analyze_question(req: QuestionAnalyzeRequest, db: Session = Depends(get_db)):
+def analyze_question(
+    req: QuestionAnalyzeRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
     analysis = analyze_question_text(req.prompt)
-    prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-    if prog:
-        prog.questions_analyzed += 1
-        prog.xp += 15
-        achievements = json.loads(prog.achievements_json or "[]")
-        if "question_decoder" not in achievements:
-            achievements.append("question_decoder")
-        prog.achievements_json = json.dumps(achievements)
-        db.commit()
+    prog = get_or_create_progress(db, user.id)
+    prog.questions_analyzed += 1
+    prog.xp += 15
+    achievements = json.loads(prog.achievements_json or "[]")
+    if "question_decoder" not in achievements:
+        achievements.append("question_decoder")
+    prog.achievements_json = json.dumps(achievements)
+    db.commit()
     return analysis
 
 
 @app.post("/api/questions/test")
-def test_question_solution(req: QuestionTestRequest):
+def test_question_solution(
+    req: QuestionTestRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     combined = req.code.rstrip()
     if req.language == "python" and req.testHarness.strip():
         combined = f"{combined}\n\n# Automated Test Harness\n{req.testHarness.strip()}\nprint('ALL_TESTS_PASSED')"
@@ -423,7 +444,12 @@ def test_question_solution(req: QuestionTestRequest):
 
 
 @app.post("/api/questions/upload")
-async def upload_question_document(file: UploadFile = File(...), db: Session = Depends(get_db)):
+async def upload_question_document(
+    file: UploadFile = File(...),
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user = require_user_from_bearer(db, authorization)
     safe_name = Path(file.filename or "question.txt").name
     ext = Path(safe_name).suffix.lower()
     if ext not in ALLOWED_UPLOAD_EXTENSIONS or ext == ".zip":
@@ -444,10 +470,9 @@ async def upload_question_document(file: UploadFile = File(...), db: Session = D
     analysis = None
     if extracted.get("extractedText") and not extracted.get("isUnclear"):
         analysis = analyze_question_text(extracted["extractedText"])
-        prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-        if prog:
-            prog.questions_analyzed += 1
-            db.commit()
+        prog = get_or_create_progress(db, user.id)
+        prog.questions_analyzed += 1
+        db.commit()
 
     return {
         **extracted,
@@ -456,7 +481,12 @@ async def upload_question_document(file: UploadFile = File(...), db: Session = D
 
 
 @app.post("/api/codebase/analyze")
-def analyze_project(req: CodebaseAnalyzeRequest):
+def analyze_project(
+    req: CodebaseAnalyzeRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     files_payload = []
     for f in req.files:
         clean_path = f.path.replace("\\", "/").lstrip("/")
@@ -467,7 +497,12 @@ def analyze_project(req: CodebaseAnalyzeRequest):
 
 
 @app.post("/api/codebase/upload")
-async def upload_project_files(files: List[UploadFile] = File(...)):
+async def upload_project_files(
+    files: List[UploadFile] = File(...),
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     if not files or len(files) > 120:
         raise HTTPException(status_code=400, detail="Upload between 1 and 120 source files.")
 
@@ -536,17 +571,31 @@ async def upload_project_files(files: List[UploadFile] = File(...)):
 
 
 @app.get("/api/tutor/status")
-def tutor_status():
+def tutor_status(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     return get_tutor_status()
 
 
 @app.post("/api/tutor/ask")
-async def tutor_ask(req: TutorAskRequest):
+async def tutor_ask(
+    req: TutorAskRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     return await ask_contextual_tutor(req.model_dump())
 
 
 @app.post("/api/learn/topic")
-async def learn_any_topic(req: TopicLearnRequest):
+async def learn_any_topic(
+    req: TopicLearnRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     return await generate_topic_guide(req.topic, req.level, req.provider, req.apiKey)
 
 
@@ -1005,11 +1054,12 @@ def list_challenges(
     topic: str = "all",
     difficulty: str = "all",
     refresh: bool = False,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    sid = _resolve_session_id(x_session_id)
-    row = _get_challenge_session(sid, db)
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    row = _get_challenge_session(f"user_{uid}", db)
     state = json.loads(row.state_json or "{}")
     selected, new_state = select_challenges_batch(
         state=state,
@@ -1036,16 +1086,17 @@ def list_challenges(
 @app.post("/api/challenges/verify")
 def verify_challenge(
     req: QuizVerifyRequest,
+    authorization: Optional[str] = Header(default=None),
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
     challenge = next((c for c in CHALLENGES_BANK if c["id"] == req.challengeId), None)
     if not challenge:
         raise HTTPException(status_code=404, detail="Challenge not found.")
     correct = req.userAnswer.strip() == challenge["correctAnswer"]
 
-    sid = _resolve_session_id(x_session_id)
-    row = _get_challenge_session(sid, db)
+    row = _get_challenge_session(f"user_{uid}", db)
     state = json.loads(row.state_json or "{}")
     attempted_ids = list(state.get("attemptedIds", []))
     completed_ids = list(state.get("completedIds", []))
@@ -1058,19 +1109,18 @@ def verify_challenge(
     row.state_json = json.dumps(state)
     row.updated_at = datetime.now(timezone.utc)
 
-    prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()
-    if prog:
-        quiz_res = json.loads(prog.quiz_results_json or "{}")
-        quiz_res[req.challengeId] = correct
-        prog.quiz_results_json = json.dumps(quiz_res)
-        if correct:
-            prog.quizzes_passed += 1
-        else:
-            mistakes = json.loads(prog.mistakes_json or "[]")
-            entry = f"{challenge['title']}: {challenge['explanation']}"
-            if entry not in mistakes:
-                mistakes.append(entry)
-            prog.mistakes_json = json.dumps(mistakes[-15:])
+    prog = get_or_create_progress(db, uid)
+    quiz_res = json.loads(prog.quiz_results_json or "{}")
+    quiz_res[req.challengeId] = correct
+    prog.quiz_results_json = json.dumps(quiz_res)
+    if correct:
+        prog.quizzes_passed += 1
+    else:
+        mistakes = json.loads(prog.mistakes_json or "[]")
+        entry = f"{challenge['title']}: {challenge['explanation']}"
+        if entry not in mistakes:
+            mistakes.append(entry)
+        prog.mistakes_json = json.dumps(mistakes[-15:])
     db.commit()
     return {
         "correct": correct,
@@ -1083,7 +1133,13 @@ def verify_challenge(
 
 
 @app.get("/api/glossary")
-def get_glossary(q: Optional[str] = None, topic: Optional[str] = None):
+def get_glossary(
+    q: Optional[str] = None,
+    topic: Optional[str] = None,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
     return query_glossary(q=q, topic=topic)
 
 
@@ -1288,8 +1344,19 @@ def head_verified_artifact(platform_id: str):
 
 
 @app.get("/api/sessions")
-def list_sessions(db: Session = Depends(get_db)):
-    rows = db.query(LearningSessionModel).order_by(LearningSessionModel.updated_at.desc()).limit(30).all()
+def list_sessions(
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    rows = (
+        db.query(LearningSessionModel)
+        .filter(LearningSessionModel.user_id == uid)
+        .order_by(LearningSessionModel.updated_at.desc())
+        .limit(30)
+        .all()
+    )
     return {
         "sessions": [
             {
@@ -1307,10 +1374,18 @@ def list_sessions(db: Session = Depends(get_db)):
 
 
 @app.post("/api/sessions")
-def create_session(req: SessionCreateRequest, db: Session = Depends(get_db)):
+def create_session(
+    req: SessionCreateRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, s_id = _resolve_user_and_sid(authorization, x_session_id, db)
     sid = str(uuid.uuid4())[:12]
     row = LearningSessionModel(
         id=sid,
+        user_id=uid,
+        session_id=s_id,
         title=req.title,
         mode=req.mode,
         language=req.language,
@@ -1323,8 +1398,18 @@ def create_session(req: SessionCreateRequest, db: Session = Depends(get_db)):
 
 
 @app.get("/api/sessions/{session_id}")
-def get_session(session_id: str, db: Session = Depends(get_db)):
-    row = db.query(LearningSessionModel).filter(LearningSessionModel.id == session_id).first()
+def get_session(
+    session_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    row = (
+        db.query(LearningSessionModel)
+        .filter(LearningSessionModel.id == session_id, LearningSessionModel.user_id == uid)
+        .first()
+    )
     if not row:
         raise HTTPException(status_code=404, detail="Session not found.")
     return {
@@ -1338,17 +1423,38 @@ def get_session(session_id: str, db: Session = Depends(get_db)):
 
 
 @app.delete("/api/sessions/{session_id}")
-def delete_session(session_id: str, db: Session = Depends(get_db)):
-    row = db.query(LearningSessionModel).filter(LearningSessionModel.id == session_id).first()
-    if row:
-        db.delete(row)
-        db.commit()
+def delete_session(
+    session_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    row = (
+        db.query(LearningSessionModel)
+        .filter(LearningSessionModel.id == session_id, LearningSessionModel.user_id == uid)
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    db.delete(row)
+    db.commit()
     return {"deleted": True}
 
 
 @app.get("/api/bookmarks")
-def list_bookmarks(db: Session = Depends(get_db)):
-    rows = db.query(BookmarkModel).order_by(BookmarkModel.created_at.desc()).all()
+def list_bookmarks(
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    rows = (
+        db.query(BookmarkModel)
+        .filter(BookmarkModel.user_id == uid)
+        .order_by(BookmarkModel.created_at.desc())
+        .all()
+    )
     return {
         "bookmarks": [
             {
@@ -1365,10 +1471,18 @@ def list_bookmarks(db: Session = Depends(get_db)):
 
 
 @app.post("/api/bookmarks")
-def create_bookmark(req: BookmarkCreateRequest, db: Session = Depends(get_db)):
+def create_bookmark(
+    req: BookmarkCreateRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, s_id = _resolve_user_and_sid(authorization, x_session_id, db)
     bid = str(uuid.uuid4())[:10]
     row = BookmarkModel(
         id=bid,
+        user_id=uid,
+        session_id=s_id,
         title=req.title,
         category=req.category,
         target_id=req.targetId,
@@ -1380,11 +1494,22 @@ def create_bookmark(req: BookmarkCreateRequest, db: Session = Depends(get_db)):
 
 
 @app.delete("/api/bookmarks/{bookmark_id}")
-def delete_bookmark(bookmark_id: str, db: Session = Depends(get_db)):
-    row = db.query(BookmarkModel).filter(BookmarkModel.id == bookmark_id).first()
-    if row:
-        db.delete(row)
-        db.commit()
+def delete_bookmark(
+    bookmark_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    row = (
+        db.query(BookmarkModel)
+        .filter(BookmarkModel.id == bookmark_id, BookmarkModel.user_id == uid)
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Bookmark not found.")
+    db.delete(row)
+    db.commit()
     return {"deleted": True}
 
 
@@ -1410,9 +1535,7 @@ def list_notes(
     db: Session = Depends(get_db),
 ):
     uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
-    query = db.query(NoteModel)
-    if uid:
-        query = query.filter(or_(NoteModel.user_id == uid, NoteModel.user_id.is_(None)))
+    query = db.query(NoteModel).filter(NoteModel.user_id == uid)
     if topic and topic != "all":
         query = query.filter(NoteModel.concept_tag == topic)
     rows = query.order_by(NoteModel.created_at.desc()).all()
@@ -1458,8 +1581,15 @@ def create_note(
 
 @app.put("/api/notes/{note_id}")
 @app.patch("/api/notes/{note_id}")
-def update_note(note_id: str, req: NoteUpdateRequest, db: Session = Depends(get_db)):
-    row = db.query(NoteModel).filter(NoteModel.id == note_id).first()
+def update_note(
+    note_id: str,
+    req: NoteUpdateRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    row = db.query(NoteModel).filter(NoteModel.id == note_id, NoteModel.user_id == uid).first()
     if not row:
         raise HTTPException(status_code=404, detail="Note not found.")
     if req.title is not None:
@@ -1478,11 +1608,18 @@ def update_note(note_id: str, req: NoteUpdateRequest, db: Session = Depends(get_
 
 
 @app.delete("/api/notes/{note_id}")
-def delete_note(note_id: str, db: Session = Depends(get_db)):
-    row = db.query(NoteModel).filter(NoteModel.id == note_id).first()
-    if row:
-        db.delete(row)
-        db.commit()
+def delete_note(
+    note_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    uid, _sid = _resolve_user_and_sid(authorization, x_session_id, db)
+    row = db.query(NoteModel).filter(NoteModel.id == note_id, NoteModel.user_id == uid).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Note not found.")
+    db.delete(row)
+    db.commit()
     return {"deleted": True}
 
 

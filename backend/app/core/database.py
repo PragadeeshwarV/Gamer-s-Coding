@@ -180,10 +180,12 @@ class AuthSessionModel(Base):
     __tablename__ = "auth_sessions"
 
     token_hash = Column(String(128), primary_key=True)
+    refresh_token_hash = Column(String(128), nullable=True, index=True)
     user_id = Column(String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     platform = Column(String(32), default="web")  # web | desktop | android
     device_label = Column(String(160), default="")
     expires_at = Column(DateTime, nullable=False, index=True)
+    refresh_expires_at = Column(DateTime, nullable=True, index=True)
     revoked_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
@@ -523,6 +525,10 @@ def _migrate_missing_columns() -> None:
         },
         "challenge_sessions": {
             "user_id": "VARCHAR(64)",
+        },
+        "auth_sessions": {
+            "refresh_token_hash": "VARCHAR(128)",
+            "refresh_expires_at": "TIMESTAMP",
         },
         "interview_turns": {
             "question_kind": "VARCHAR(32) DEFAULT 'open'",

@@ -26,7 +26,10 @@ import {
   apiClient,
   detectClientPlatform,
   getAuthToken,
+  getRefreshToken,
+  onAuthExpired,
   setAuthToken,
+  setRefreshToken,
   type AuthenticatedUser,
   type MayuraCustomizationConfig,
   type NotificationItem,
@@ -54,6 +57,7 @@ import { LearningToolsView } from './components/LearningToolsView';
 import { Download3DView } from './components/Download3DView';
 import { TutorDrawer } from './components/TutorDrawer';
 import { AuthModal } from './components/AuthModal';
+import { AuthWelcomeView } from './components/AuthWelcomeView';
 import { NotificationCenter } from './components/NotificationCenter';
 import { DashboardView, THEME_OPTIONS, type ThemeId } from './components/DashboardView';
 import { PlaygroundView } from './components/PlaygroundView';
@@ -89,6 +93,10 @@ export function App() {
 
   // Authenticated Account, Sync, Mayura Customization & Notifications
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(() =>
+    Boolean(getAuthToken() || getRefreshToken())
+  );
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -147,6 +155,7 @@ export function App() {
   };
 
   const refreshNotifications = () => {
+    if (!getAuthToken()) return;
     void apiClient
       .listNotifications()
       .then((res) => {
@@ -170,18 +179,33 @@ export function App() {
     }
   }, [themeId, themeMode]);
 
-  const applyAuthenticatedUser = (u: AuthenticatedUser) => {
+  const applyAuthenticatedUser = (u: AuthenticatedUser, redirectToDashboard = false) => {
     setUser(u);
+    setAuthNotice(null);
     if (u.profile?.themeId && THEME_OPTIONS.some((t) => t.id === u.profile.themeId)) {
       setThemeId(u.profile.themeId as ThemeId);
     }
     if (u.profile?.mayuraConfig) {
       setMayuraConfig(u.profile.mayuraConfig);
     }
+    if (redirectToDashboard) {
+      setView('dashboard');
+    }
     refreshNotifications();
   };
 
   useEffect(() => {
+    const unsubExpired = onAuthExpired(() => {
+      setUser(null);
+      setNotifications([]);
+      setUnreadNotifications(0);
+      setNotificationsOpen(false);
+      setTutorOpen(false);
+      setMobileMenuOpen(false);
+      setAuthNotice('Your session expired or was revoked. Please sign in again.');
+      setView('home');
+    });
+
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
       const ghCode = sp.get('code');
@@ -189,6 +213,7 @@ export function App() {
       if (isGh && ghCode) {
         const redirectUri = `${window.location.origin}/?github_oauth=1`;
         window.history.replaceState({}, '', window.location.pathname);
+        setAuthChecking(true);
         void apiClient
           .exchangeGithubCode({
             code: ghCode,
@@ -197,21 +222,30 @@ export function App() {
           })
           .then((res) => {
             setAuthToken(res.token);
-            applyAuthenticatedUser(res.user);
+            setRefreshToken(res.refreshToken ?? null);
+            applyAuthenticatedUser(res.user, true);
           })
-          .catch(() => {});
+          .catch((err) => {
+            setAuthNotice(err instanceof Error ? err.message : 'GitHub sign in failed.');
+          })
+          .finally(() => setAuthChecking(false));
+        return () => unsubExpired();
       }
     }
-    if (getAuthToken()) {
+    if (getAuthToken() || getRefreshToken()) {
       void apiClient
         .getMe()
-        .then((res) => applyAuthenticatedUser(res.user))
+        .then((res) => applyAuthenticatedUser(res.user, false))
         .catch(() => {
           setAuthToken(null);
+          setRefreshToken(null);
           setUser(null);
-        });
+        })
+        .finally(() => setAuthChecking(false));
+    } else {
+      setAuthChecking(false);
     }
-    refreshNotifications();
+    return () => unsubExpired();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -223,8 +257,14 @@ export function App() {
   const handleLogout = () => {
     void apiClient.logout().catch(() => {});
     setAuthToken(null);
+    setRefreshToken(null);
     setUser(null);
-    refreshNotifications();
+    setNotifications([]);
+    setUnreadNotifications(0);
+    setNotificationsOpen(false);
+    setTutorOpen(false);
+    setMobileMenuOpen(false);
+    setView('home');
   };
 
   const handleSelectConversation = (id: string | null) => {
@@ -285,6 +325,51 @@ export function App() {
         error: ctxTrace.error,
       }
     : null;
+
+  if (authChecking) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--bg-canvas)] px-4 text-[var(--ink-primary)]">
+          <GCWordmark />
+          <div className="text-sm font-medium text-[var(--ink-secondary)]">
+            Restoring your authenticated session&hellip;
+          </div>
+        </div>
+        {activeCinematicSeq && (
+          <Experience3DCinematic
+            sequence={activeCinematicSeq}
+            quote={activeCinematicQuote}
+            dailyChallenge={activeCinematicSeq.mode === 'opening' ? openingChallenge : null}
+            isFirstVisit={openingSelection.isFirstVisit}
+            reducedMotion={reducedMotion}
+            onClose={() => setActiveCinematicSeq(null)}
+          />
+        )}
+      </MotionConfig>
+    );
+  }
+
+  if (!user) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <AuthWelcomeView
+          reducedMotion={reducedMotion}
+          authNotice={authNotice}
+          onAuthenticated={(u) => applyAuthenticatedUser(u, true)}
+        />
+        {activeCinematicSeq && (
+          <Experience3DCinematic
+            sequence={activeCinematicSeq}
+            quote={activeCinematicQuote}
+            dailyChallenge={activeCinematicSeq.mode === 'opening' ? openingChallenge : null}
+            isFirstVisit={openingSelection.isFirstVisit}
+            reducedMotion={reducedMotion}
+            onClose={() => setActiveCinematicSeq(null)}
+          />
+        )}
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">

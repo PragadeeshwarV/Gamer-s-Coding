@@ -116,9 +116,18 @@ def test_auth_security_isolation_and_profile_sync():
     assert c.get("/api/auth/me", headers=h_web).status_code == 401
 
 
+def _reg_headers(prefix: str) -> dict:
+    email = f"{prefix}_{uuid.uuid4().hex[:8]}@example.com"
+    res = c.post(
+        "/api/auth/register",
+        json={"email": email, "password": "StrongPassword!1", "confirmPassword": "StrongPassword!1", "fullName": "Platform Tester", "platform": "web"},
+    )
+    assert res.status_code == 200
+    return {"Authorization": f"Bearer {res.json()['token']}", "X-Session-Id": f"{prefix}_{uuid.uuid4().hex[:8]}"}
+
+
 def test_playground_roadmaps_battles_offline_feedback_notifications():
-    sid = f"feat_{uuid.uuid4().hex[:8]}"
-    headers = {"X-Session-Id": sid}
+    headers = _reg_headers("feat")
 
     # 1. Playground run with custom input + test cases + saved revision
     run_res = c.post(
@@ -176,7 +185,7 @@ def test_playground_roadmaps_battles_offline_feedback_notifications():
     assert sub["submission"]["score"] >= 100
 
     # 4. Offline packs & idempotent sync
-    packs = c.get("/api/offline/packs").json()
+    packs = c.get("/api/offline/packs", headers=headers).json()
     assert len(packs["packs"]) >= 14
     sync_payload = {
         "events": [
@@ -214,8 +223,7 @@ def test_playground_roadmaps_battles_offline_feedback_notifications():
 
 
 def test_adaptive_interview_roles_followups_anti_repetition_gd_and_prep():
-    sid = f"int_{uuid.uuid4().hex[:8]}"
-    headers = {"X-Session-Id": sid}
+    headers = _reg_headers("int")
 
     # 1. Non-coding role should NOT receive DSA rounds
     cx = c.post(

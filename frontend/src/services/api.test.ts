@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiClient, getTraceWebSocketUrl, setCustomApiBase } from './api';
+import {
+  apiClient,
+  getTraceWebSocketUrl,
+  setAuthToken,
+  setCustomApiBase,
+  setRefreshToken,
+} from './api';
 
 describe('apiClient.executeTrace JSON & error handling', () => {
   afterEach(() => {
@@ -140,7 +146,63 @@ describe('apiClient.executeTrace JSON & error handling', () => {
       setCustomApiBase('https://custom.up.railway.app/');
       expect(getTraceWebSocketUrl()).toBe('wss://custom.up.railway.app/ws/trace');
       setCustomApiBase('');
+
+      setAuthToken('tok_ws_123');
+      expect(getTraceWebSocketUrl()).toBe('ws://localhost:8000/ws/trace?token=tok_ws_123');
+      setAuthToken(null);
     } finally {
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
+  });
+
+  it('refreshes expired access token automatically via /api/auth/refresh on 401 and retries', async () => {
+    const origWindow = (globalThis as { window?: unknown }).window;
+    const storage = new Map<string, string>([
+      ['gamers_coding_auth_token', 'expired_access_tok'],
+      ['gamers_coding_refresh_token', 'valid_refresh_tok'],
+    ]);
+    (globalThis as { window?: unknown }).window = {
+      location: { protocol: 'http:', host: 'localhost:8000' },
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => void storage.set(k, v),
+        removeItem: (k: string) => void storage.delete(k),
+      },
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/refresh')) {
+        return new Response(
+          JSON.stringify({ token: 'fresh_access_tok', refreshToken: 'fresh_refresh_tok' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.endsWith('/api/notes')) {
+        const callNum = fetchSpy.mock.calls.filter((c) => String(c[0]).endsWith('/api/notes')).length;
+        if (callNum === 1) {
+          return new Response(JSON.stringify({ detail: 'Expired token' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ notes: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    try {
+      const res = await apiClient.listNotes();
+      expect(res.notes).toEqual([]);
+      expect(storage.get('gamers_coding_auth_token')).toBe('fresh_access_tok');
+      expect(storage.get('gamers_coding_refresh_token')).toBe('fresh_refresh_tok');
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      setAuthToken(null);
+      setRefreshToken(null);
       (globalThis as { window?: unknown }).window = origWindow;
     }
   });

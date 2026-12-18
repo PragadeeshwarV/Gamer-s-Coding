@@ -5,7 +5,7 @@ import json
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -33,8 +33,12 @@ from ..services.achievements_service import (
     get_or_create_progress,
 )
 from ..services.auth_service import (
+    REFRESH_COOKIE_NAME,
     build_github_authorize_url,
+    check_auth_rate_limit,
     claim_guest_data_for_user,
+    clear_failed_auth,
+    clear_refresh_cookie,
     create_auth_session,
     ensure_user_profile_and_progress,
     exchange_github_code,
@@ -43,10 +47,14 @@ from ..services.auth_service import (
     hash_token,
     is_github_oauth_configured,
     is_smtp_configured,
+    needs_password_rehash,
+    record_failed_auth,
     require_user_from_bearer,
-    resolve_user_from_bearer,
+    rotate_refresh_session,
     send_smtp_email,
     serialize_user_and_profile,
+    set_refresh_cookie,
+    validate_password_strength,
     verify_password,
 )
 
@@ -58,6 +66,7 @@ ALLOWED_THEMES = {"light", "dark", "monokai", "dracula", "nord", "solarized", "o
 class RegisterRequest(BaseModel):
     email: str = Field(..., min_length=4, max_length=254)
     password: str = Field(..., min_length=8, max_length=128)
+    confirmPassword: Optional[str] = Field(default=None, max_length=128)
     fullName: str = Field(..., min_length=1, max_length=120)
     platform: str = Field(default="web", max_length=32)
     deviceLabel: str = Field(default="", max_length=160)
@@ -68,6 +77,10 @@ class LoginRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=128)
     platform: str = Field(default="web", max_length=32)
     deviceLabel: str = Field(default="", max_length=160)
+
+
+class RefreshRequest(BaseModel):
+    refreshToken: Optional[str] = Field(default=None, max_length=300)
 
 
 class VerifyEmailConfirmRequest(BaseModel):
@@ -141,12 +154,18 @@ def get_auth_config():
 @router.post("/auth/register")
 def register_user(
     req: RegisterRequest,
+    request: Request,
+    response: Response,
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
     email = req.email.strip().lower()
     if "@" not in email or "." not in email.split("@")[-1]:
         raise HTTPException(status_code=400, detail="Please provide a valid email address.")
+    if req.confirmPassword is not None and req.confirmPassword != req.password:
+        raise HTTPException(status_code=400, detail="Password confirmation does not match.")
+    validate_password_strength(req.password)
+
     existing = db.query(UserModel).filter(UserModel.email == email).first()
     if existing:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -177,7 +196,8 @@ def register_user(
         "Your account is active and synchronized across Web, Desktop, and Android.",
         link_view="dashboard",
     )
-    token, _sess = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
+    token, refresh_tok, _sess = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
+    set_refresh_cookie(response, refresh_tok, request)
 
     email_sent = False
     email_notice = "SMTP is not configured on this server; configure SMTP_HOST/SMTP_USER/SMTP_PASSWORD to deliver verification emails."
@@ -192,6 +212,7 @@ def register_user(
 
     return {
         "token": token,
+        "refreshToken": refresh_tok,
         "user": serialize_user_and_profile(db, user),
         "emailVerificationSent": email_sent,
         "emailVerificationNotice": email_notice,
@@ -201,26 +222,63 @@ def register_user(
 @router.post("/auth/login")
 def login_user(
     req: LoginRequest,
+    request: Request,
+    response: Response,
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
     email = req.email.strip().lower()
+    ip = request.client.host if request.client else "local"
+    rate_key = f"{email}|{ip}"
+    check_auth_rate_limit(rate_key)
+
     user = db.query(UserModel).filter(UserModel.email == email).first()
     if not user or not verify_password(req.password, user.password_hash):
+        record_failed_auth(rate_key)
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    clear_failed_auth(rate_key)
+    if needs_password_rehash(user.password_hash):
+        user.password_hash = hash_password(req.password)
+        db.commit()
 
     sid = _resolve_sid(x_session_id)
     claim_guest_data_for_user(db, user, sid)
-    token, _sess = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
+    token, refresh_tok, _sess = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
+    set_refresh_cookie(response, refresh_tok, request)
     return {
         "token": token,
+        "refreshToken": refresh_tok,
+        "user": serialize_user_and_profile(db, user),
+    }
+
+
+@router.post("/auth/refresh")
+def refresh_auth_session(
+    request: Request,
+    response: Response,
+    req: Optional[RefreshRequest] = None,
+    gc_refresh_token: Optional[str] = Cookie(default=None),
+    db: Session = Depends(get_db),
+):
+    raw_refresh = (req.refreshToken if req and req.refreshToken else None) or gc_refresh_token
+    if not raw_refresh:
+        raise HTTPException(status_code=401, detail="No refresh token provided.")
+    new_access, new_refresh, user = rotate_refresh_session(db, raw_refresh)
+    set_refresh_cookie(response, new_refresh, request)
+    return {
+        "token": new_access,
+        "refreshToken": new_refresh,
         "user": serialize_user_and_profile(db, user),
     }
 
 
 @router.post("/auth/logout")
 def logout_user(
+    request: Request,
+    response: Response,
     authorization: Optional[str] = Header(default=None),
+    gc_refresh_token: Optional[str] = Cookie(default=None),
     db: Session = Depends(get_db),
 ):
     if authorization and authorization.lower().startswith("bearer "):
@@ -231,6 +289,13 @@ def logout_user(
             if sess:
                 sess.revoked_at = datetime.now(timezone.utc)
                 db.commit()
+    if gc_refresh_token:
+        rhash = hash_token(gc_refresh_token)
+        sess = db.query(AuthSessionModel).filter(AuthSessionModel.refresh_token_hash == rhash).first()
+        if sess:
+            sess.revoked_at = datetime.now(timezone.utc)
+            db.commit()
+    clear_refresh_cookie(response, request)
     return {"loggedOut": True}
 
 
@@ -373,9 +438,14 @@ def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
         exp = exp.replace(tzinfo=timezone.utc)
     if exp and exp < datetime.now(timezone.utc):
         raise HTTPException(status_code=400, detail="Password reset token has expired.")
+    validate_password_strength(req.newPassword)
     user.password_hash = hash_password(req.newPassword)
     user.reset_token_hash = None
     user.reset_expires_at = None
+    # Revoke active sessions when password is reset
+    db.query(AuthSessionModel).filter(AuthSessionModel.user_id == user.id, AuthSessionModel.revoked_at.is_(None)).update(
+        {"revoked_at": datetime.now(timezone.utc)}, synchronize_session=False
+    )
     db.commit()
     return {"reset": True}
 
@@ -389,6 +459,7 @@ def change_password(
     user = require_user_from_bearer(db, authorization)
     if user.password_hash and not verify_password(req.currentPassword, user.password_hash):
         raise HTTPException(status_code=401, detail="Current password is incorrect.")
+    validate_password_strength(req.newPassword)
     user.password_hash = hash_password(req.newPassword)
     user.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -405,6 +476,8 @@ def github_oauth_url(redirectUri: Optional[str] = None):
 @router.post("/auth/github/exchange")
 async def github_oauth_exchange(
     req: GitHubExchangeRequest,
+    request: Request,
+    response: Response,
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
@@ -435,8 +508,9 @@ async def github_oauth_exchange(
     ensure_user_profile_and_progress(db, user)
     sid = _resolve_sid(x_session_id)
     claim_guest_data_for_user(db, user, sid)
-    token, _ = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
-    return {"token": token, "user": serialize_user_and_profile(db, user)}
+    token, refresh_tok, _ = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
+    set_refresh_cookie(response, refresh_tok, request)
+    return {"token": token, "refreshToken": refresh_tok, "user": serialize_user_and_profile(db, user)}
 
 
 @router.put("/profile")
@@ -488,13 +562,12 @@ def update_theme(
     tid = req.themeId.strip().lower()
     if tid not in ALLOWED_THEMES:
         raise HTTPException(status_code=400, detail=f"Unsupported theme '{req.themeId}'.")
-    user = resolve_user_from_bearer(db, authorization)
-    if user:
-        profile = ensure_user_profile_and_progress(db, user)
-        profile.theme_id = tid
-        profile.updated_at = datetime.now(timezone.utc)
-        db.commit()
-    return {"themeId": tid, "synced": bool(user)}
+    user = require_user_from_bearer(db, authorization)
+    profile = ensure_user_profile_and_progress(db, user)
+    profile.theme_id = tid
+    profile.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"themeId": tid, "synced": True}
 
 
 @router.put("/profile/mayura")
@@ -504,9 +577,9 @@ def update_mayura_customization(
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    user = resolve_user_from_bearer(db, authorization)
+    user = require_user_from_bearer(db, authorization)
     sid = _resolve_sid(x_session_id)
-    ach = build_achievements_payload(db, user.id if user else None, sid)
+    ach = build_achievements_payload(db, user.id, sid)
     unlocked = set(ach["unlockedMayuraItems"])
 
     cfg: Dict[str, Any] = {
@@ -515,11 +588,10 @@ def update_mayura_customization(
         "background": "default",
         "unlocked": sorted(unlocked),
     }
-    if user:
-        profile = ensure_user_profile_and_progress(db, user)
-        stored = json.loads(profile.mayura_config_json or "{}")
-        cfg.update(stored)
-        cfg["unlocked"] = sorted(unlocked)
+    profile = ensure_user_profile_and_progress(db, user)
+    stored = json.loads(profile.mayura_config_json or "{}")
+    cfg.update(stored)
+    cfg["unlocked"] = sorted(unlocked)
 
     for key, val in (("accessory", req.accessory), ("effect", req.effect), ("background", req.background)):
         if val is not None:
@@ -527,22 +599,21 @@ def update_mayura_customization(
                 raise HTTPException(status_code=403, detail=f"Customization '{val}' is not unlocked yet.")
             cfg[key] = val
 
-    if user:
-        profile = ensure_user_profile_and_progress(db, user)
-        profile.mayura_config_json = json.dumps(cfg)
-        profile.updated_at = datetime.now(timezone.utc)
-        db.commit()
-    return {"mayuraConfig": cfg, "synced": bool(user)}
+    profile.mayura_config_json = json.dumps(cfg)
+    profile.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"mayuraConfig": cfg, "synced": True}
 
 
 @router.post("/admin/backup")
 def trigger_sqlite_backup(authorization: Optional[str] = Header(default=None), db: Session = Depends(get_db)):
-    user = resolve_user_from_bearer(db, authorization)
+    user = require_user_from_bearer(db, authorization)
     backup = create_sqlite_backup()
     return {
         "created": backup is not None,
         "filename": backup.name if backup else None,
-        "authenticatedUser": bool(user),
+        "authenticatedUser": True,
+        "userId": user.id,
     }
 
 
@@ -552,21 +623,19 @@ def get_user_dashboard(
     x_session_id: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    user = resolve_user_from_bearer(db, authorization)
+    user = require_user_from_bearer(db, authorization)
     sid = _resolve_sid(x_session_id)
-    uid = user.id if user else None
+    uid = user.id
 
     def owner_filter(model: Any):
-        if uid:
-            return model.user_id == uid
-        return model.session_id == sid
+        return model.user_id == uid
 
     prog = get_or_create_progress(db, uid)
     ach = build_achievements_payload(db, uid, sid)
     roadmaps = db.query(RoadmapProgressModel).filter(owner_filter(RoadmapProgressModel)).all()
     programs = db.query(CodeProgramModel).filter(owner_filter(CodeProgramModel)).order_by(CodeProgramModel.updated_at.desc()).limit(15).all()
-    notes_count = db.query(NoteModel).count() if not uid else db.query(NoteModel).filter(or_(NoteModel.user_id == uid, NoteModel.user_id.is_(None))).count()
-    bookmarks_count = db.query(BookmarkModel).count() if not uid else db.query(BookmarkModel).filter(or_(BookmarkModel.user_id == uid, BookmarkModel.user_id.is_(None))).count()
+    notes_count = db.query(NoteModel).filter(NoteModel.user_id == uid).count()
+    bookmarks_count = db.query(BookmarkModel).filter(BookmarkModel.user_id == uid).count()
     chats_count = db.query(ConversationModel).filter(owner_filter(ConversationModel)).count()
     interviews = db.query(InterviewSessionModel).filter(owner_filter(InterviewSessionModel)).order_by(InterviewSessionModel.updated_at.desc()).limit(10).all()
     reports = db.query(InterviewReportModel).filter(owner_filter(InterviewReportModel)).order_by(InterviewReportModel.created_at.desc()).limit(10).all()
@@ -574,8 +643,8 @@ def get_user_dashboard(
     offline_count = db.query(OfflineSyncRecordModel).filter(owner_filter(OfflineSyncRecordModel)).count()
 
     return {
-        "authenticated": bool(user),
-        "user": serialize_user_and_profile(db, user) if user else None,
+        "authenticated": True,
+        "user": serialize_user_and_profile(db, user),
         "progress": {
             "xp": prog.xp or 0,
             "streakDays": prog.streak_days or 1,
