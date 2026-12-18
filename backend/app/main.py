@@ -1163,13 +1163,18 @@ def _probe_remote_artifact(url: str) -> tuple[bool, int]:
         return False, 0
 
 
-def _resolve_remote_artifact_url(spec: Dict[str, Any]) -> Optional[str]:
+DEFAULT_RELEASE_BASE_URL = "https://github.com/PragadeeshwarV/Gamer-s-Coding/releases/download/v1.0.0"
+
+
+def _resolve_remote_artifact_url(platform_id: str, spec: Dict[str, Any]) -> Optional[str]:
     explicit = _os.getenv(spec["envUrlKey"], "").strip()
     if explicit and explicit.startswith(("https://", "http://")):
         return explicit
     base = _os.getenv("RELEASE_ARTIFACTS_BASE_URL", "").strip().rstrip("/")
     if base and base.startswith(("https://", "http://")):
         return f"{base}/{spec['filename']}"
+    if platform_id in ("windows", "android"):
+        return f"{DEFAULT_RELEASE_BASE_URL}/{spec['filename']}"
     return None
 
 
@@ -1219,7 +1224,7 @@ def list_verified_downloads():
                 "downloadUrl": f"/api/downloads/{key}",
             }
         else:
-            remote_url = _resolve_remote_artifact_url(spec)
+            remote_url = _resolve_remote_artifact_url(key, spec)
             remote_ok, remote_size = _probe_remote_artifact(remote_url) if remote_url else (False, 0)
             items[key] = {
                 "platform": key,
