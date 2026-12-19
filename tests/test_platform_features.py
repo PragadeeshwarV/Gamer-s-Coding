@@ -42,6 +42,18 @@ class SyncClient:
 c = SyncClient()
 
 
+def _register_and_login(email: str, password: str, full_name: str, platform: str = "web", confirm: str | None = None):
+    payload = {"email": email, "password": password, "fullName": full_name, "platform": platform}
+    if confirm is not None:
+        payload["confirmPassword"] = confirm
+    reg = c.post("/api/auth/register", json=payload)
+    assert reg.status_code == 200, reg.text
+    # Registration requires an explicit sign-in (no auto-login).
+    login = c.post("/api/auth/login", json={"email": email, "password": password, "platform": platform})
+    assert login.status_code == 200, login.text
+    return login
+
+
 def test_auth_security_isolation_and_profile_sync():
     # Protected endpoint rejects unauthenticated requests
     assert c.get("/api/auth/me").status_code == 401
@@ -55,11 +67,7 @@ def test_auth_security_isolation_and_profile_sync():
     email_a = f"usera_{uuid.uuid4().hex[:8]}@example.com"
     email_b = f"userb_{uuid.uuid4().hex[:8]}@example.com"
 
-    reg_a = c.post(
-        "/api/auth/register",
-        json={"email": email_a, "password": "StrongPassword!1", "fullName": "Alice Dev", "platform": "web"},
-    )
-    assert reg_a.status_code == 200
+    reg_a = _register_and_login(email_a, "StrongPassword!1", "Alice Dev", "web")
     tok_a = reg_a.json()["token"]
     assert reg_a.json()["user"]["email"] == email_a
 
@@ -96,10 +104,7 @@ def test_auth_security_isolation_and_profile_sync():
     assert "Python" in me_and["profile"]["skills"]
 
     # User B isolation check
-    reg_b = c.post(
-        "/api/auth/register",
-        json={"email": email_b, "password": "StrongPassword!2", "fullName": "Bob Dev", "platform": "desktop"},
-    )
+    reg_b = _register_and_login(email_b, "StrongPassword!2", "Bob Dev", "desktop")
     tok_b = reg_b.json()["token"]
     h_b = {"Authorization": f"Bearer {tok_b}"}
 
@@ -118,11 +123,7 @@ def test_auth_security_isolation_and_profile_sync():
 
 def _reg_headers(prefix: str) -> dict:
     email = f"{prefix}_{uuid.uuid4().hex[:8]}@example.com"
-    res = c.post(
-        "/api/auth/register",
-        json={"email": email, "password": "StrongPassword!1", "confirmPassword": "StrongPassword!1", "fullName": "Platform Tester", "platform": "web"},
-    )
-    assert res.status_code == 200
+    res = _register_and_login(email, "StrongPassword!1", "Platform Tester", "web", "StrongPassword!1")
     return {"Authorization": f"Bearer {res.json()['token']}", "X-Session-Id": f"{prefix}_{uuid.uuid4().hex[:8]}"}
 
 

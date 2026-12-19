@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { Compass } from 'lucide-react';
 import { GCLogo, SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
 
-export type EntranceKind = 'door' | 'code_window' | 'question_paper' | 'chat_space' | 'notebook';
+export type EntranceKind = 'door' | 'code_window' | 'question_paper' | 'chat_space' | 'notebook' | 'museum';
 
 interface Props {
   kind: EntranceKind;
@@ -20,7 +21,7 @@ export const SectionEntrance: React.FC<Props> = ({ kind, reducedMotion, children
       return;
     }
     setIntroDone(false);
-    const duration = kind === 'door' ? 780 : 680;
+    const duration = kind === 'door' || kind === 'museum' ? 780 : 680;
     const t = window.setTimeout(() => setIntroDone(true), duration);
     return () => window.clearTimeout(t);
   }, [kind, reducedMotion]);
@@ -131,6 +132,33 @@ export const SectionEntrance: React.FC<Props> = ({ kind, reducedMotion, children
                   interactive={false}
                 />
               </motion.div>
+            )}
+
+            {kind === 'museum' && (
+              <div className="flex flex-col items-center gap-4">
+                <div className="relative flex h-32 w-56 items-end justify-center gap-2 rounded-2xl border-2 border-[#0E7490]/50 bg-[#ECFEFF] p-3">
+                  {/* Exhibit pedestals rise in sequence, then the hall light sweeps across. */}
+                  {[0, 1, 2].map((i) => (
+                    <motion.div
+                      key={i}
+                      initial={{ height: 8, opacity: 0.2 }}
+                      animate={{ height: 34 + i * 12, opacity: 1 }}
+                      transition={{ delay: 0.08 + i * 0.12, duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                      className="w-10 rounded-t-md border border-[#0E7490]/40 bg-[#0E7490]/15"
+                    />
+                  ))}
+                  <motion.div
+                    initial={{ x: -120, opacity: 0 }}
+                    animate={{ x: 120, opacity: [0, 0.45, 0] }}
+                    transition={{ delay: 0.4, duration: 0.42, ease: 'easeInOut' }}
+                    className="pointer-events-none absolute inset-y-2 w-16 bg-gradient-to-r from-transparent via-white/80 to-transparent"
+                  />
+                </div>
+                <div className="inline-flex items-center gap-2 text-sm font-bold text-[#0E7490] dark:text-[#67E8F9]">
+                  <Compass className="h-5 w-5" />
+                  Opening Software Museum...
+                </div>
+              </div>
             )}
 
             {kind === 'notebook' && (

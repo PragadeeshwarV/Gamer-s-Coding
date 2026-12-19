@@ -6,6 +6,7 @@ import {
   Loader2,
   PlusCircle,
   ShieldCheck,
+  Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -137,6 +138,19 @@ export const HumanRecruitmentHub: React.FC<Props> = ({
       setActiveRoom(detail);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not open room.');
+    }
+  };
+
+  const handleDeleteRoom = async (room: HumanRoomSummary) => {
+    if (!window.confirm(`Permanently delete "${room.title}" (${room.roomCode})? This removes its chat, admissions, and evaluations.`)) {
+      return;
+    }
+    setErrorMsg(null);
+    try {
+      await apiClient.deleteHumanRoom(room.id);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not delete room.');
     }
   };
 
@@ -414,13 +428,26 @@ export const HumanRecruitmentHub: React.FC<Props> = ({
                     Code: <span className="font-mono font-bold">{r.roomCode}</span> · {r.role} · {r.participantCount} joined
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenRoom(r.id)}
-                  className="shrink-0 rounded-xl bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white"
-                >
-                  Open
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenRoom(r.id)}
+                    className="rounded-xl bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white"
+                  >
+                    Open
+                  </button>
+                  {r.isCreator && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteRoom(r)}
+                      aria-label={`Delete ${r.title}`}
+                      title="Delete room permanently"
+                      className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-1.5 text-[#991B1B]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>

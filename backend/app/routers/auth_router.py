@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import secrets
+import time
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -92,7 +94,9 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str = Field(..., min_length=8, max_length=200)
+    # Six-digit email codes are the current format; the wider upper bound keeps
+    # older long tokens syntactically acceptable (they will simply fail lookup).
+    token: str = Field(..., min_length=6, max_length=200)
     newPassword: str = Field(..., min_length=8, max_length=128)
 
 
@@ -168,7 +172,10 @@ def register_user(
 
     existing = db.query(UserModel).filter(UserModel.email == email).first()
     if existing:
-        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists. Please sign in, or use 'Reset Password' if you forgot your password.",
+        )
 
     raw_verify_tok = generate_token(24)
     uid = f"usr_{uuid.uuid4().hex[:12]}"
@@ -193,14 +200,13 @@ def register_user(
         sid,
         "account",
         "Welcome to Gamer's Coding!",
-        "Your account is active and synchronized across Web, Desktop, and Android.",
+        "Your account was created successfully. Sign in to start learning.",
         link_view="dashboard",
     )
-    token, refresh_tok, _sess = create_auth_session(db, user, platform=req.platform, device_label=req.deviceLabel)
-    set_refresh_cookie(response, refresh_tok, request)
+    db.commit()
 
     email_sent = False
-    email_notice = "SMTP is not configured on this server; configure SMTP_HOST/SMTP_USER/SMTP_PASSWORD to deliver verification emails."
+    email_notice = "Account created. Email verification is optional and SMTP is not configured on this server."
     if is_smtp_configured():
         ok, msg = send_smtp_email(
             email,
@@ -208,14 +214,15 @@ def register_user(
             f"Hi {user.full_name},\n\nUse this verification token in Gamer's Coding: {raw_verify_tok}\n",
         )
         email_sent = ok
-        email_notice = msg
+        email_notice = f"Account created. {msg}" if ok else f"Account created, but verification email could not be sent: {msg}"
 
     return {
-        "token": token,
-        "refreshToken": refresh_tok,
-        "user": serialize_user_and_profile(db, user),
+        "registered": True,
+        "requiresLogin": True,
+        "email": email,
         "emailVerificationSent": email_sent,
         "emailVerificationNotice": email_notice,
+        "message": "Account created successfully. Please sign in with your email and password.",
     }
 
 
@@ -420,38 +427,97 @@ def confirm_email_verification(
     return {"verified": True, "email": user.email}
 
 
+_RESET_ATTEMPTS: dict[str, list[float]] = {}
+
+
+def _check_reset_rate_limit(email: str) -> None:
+    now = time.time()
+    key = email.lower().strip()
+    bucket = _RESET_ATTEMPTS.setdefault(key, [])
+    # keep last hour
+    bucket[:] = [t for t in bucket if now - t < 3600]
+    if len(bucket) >= 5:
+        raise HTTPException(status_code=429, detail="Too many password reset requests. Please wait before trying again.")
+    bucket.append(now)
+
+
 @router.post("/auth/forgot-password")
-def forgot_password(req: ForgotPasswordRequest, db: Session = Depends(get_db)):
+def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
-    user = db.query(UserModel).filter(UserModel.email == email).first()
+    ip = request.client.host if request.client else "local"
+    check_auth_rate_limit(f"reset:{email}|{ip}")
+    _check_reset_rate_limit(email)
+
     if not is_smtp_configured():
         return {
             "accepted": False,
             "emailSent": False,
-            "notice": "Password reset email requires SMTP configuration (SMTP_HOST, SMTP_USER, SMTP_PASSWORD) on the backend.",
+            "notice": "Password reset email delivery is not configured on this server (SMTP_HOST, SMTP_USER, SMTP_PASSWORD). Please contact the administrator.",
         }
+
+    user = db.query(UserModel).filter(UserModel.email == email).first()
     if user:
-        raw_reset = generate_token(24)
+        raw_reset = f"{secrets.randbelow(1000000):06d}"
         user.reset_token_hash = hash_token(raw_reset)
-        user.reset_expires_at = datetime.now(timezone.utc) + timedelta(hours=2)
+        user.reset_expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
         db.commit()
-        send_smtp_email(
+        ok, msg = send_smtp_email(
             user.email,
-            "Gamer's Coding Password Reset",
-            f"Hi {user.full_name},\n\nUse this password reset token within 2 hours: {raw_reset}\n",
+            "Gamer's Coding Password Reset Code",
+            (
+                f"Hi {user.full_name},\n\n"
+                f"Your Gamer's Coding password reset code is: {raw_reset}\n\n"
+                "This code expires in 15 minutes. If you did not request this, you can ignore this message."
+            ),
         )
+        if not ok:
+            # Clear the unusable code so we don't leave a dangling reset state.
+            user.reset_token_hash = None
+            user.reset_expires_at = None
+            db.commit()
+            return {
+                "accepted": False,
+                "emailSent": False,
+                "notice": "We could not send the reset email right now. Please try again later.",
+            }
+    # Always same response shape/message to avoid account enumeration.
     return {
         "accepted": True,
         "emailSent": True,
-        "notice": "If an account exists for that email, a reset token has been sent.",
+        "notice": "If an account exists for that email, a password reset code has been sent. Check your inbox and spam folder.",
     }
 
 
+_RESET_VERIFY_ATTEMPTS: dict[str, list[float]] = {}
+
+
+def _check_reset_verify_attempts(keys: list[str]) -> None:
+    now = time.time()
+    for key in keys:
+        bucket = _RESET_VERIFY_ATTEMPTS.setdefault(key, [])
+        bucket[:] = [t for t in bucket if now - t < 900]  # 15 minute window
+        if len(bucket) >= 5:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many incorrect reset codes. Request a new code and try again.",
+            )
+
+
+def _record_reset_verify_attempts(keys: list[str]) -> None:
+    now = time.time()
+    for key in keys:
+        _RESET_VERIFY_ATTEMPTS.setdefault(key, []).append(now)
+
+
 @router.post("/auth/reset-password")
-def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
+def reset_password(req: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
     tok_hash = hash_token(req.token.strip())
+    ip = request.client.host if request.client else "local"
+    attempt_keys = [f"code:{tok_hash}", f"ip:{ip}"]
+    _check_reset_verify_attempts(attempt_keys)
     user = db.query(UserModel).filter(UserModel.reset_token_hash == tok_hash).first()
     if not user:
+        _record_reset_verify_attempts(attempt_keys)
         raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
     exp = user.reset_expires_at
     if exp and exp.tzinfo is None:

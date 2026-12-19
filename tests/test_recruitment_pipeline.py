@@ -23,18 +23,22 @@ client = TestClient(app)
 
 def _reg_user(prefix: str, name: str):
     email = f"{prefix}_{uuid.uuid4().hex[:8]}@example.com"
+    pw = "StrongPass#2026"
     res = client.post(
         "/api/auth/register",
         json={
             "email": email,
-            "password": "StrongPass#2026",
-            "confirmPassword": "StrongPass#2026",
+            "password": pw,
+            "confirmPassword": pw,
             "fullName": name,
             "platform": "web",
         },
     )
-    assert res.status_code == 200
-    body = res.json()
+    assert res.status_code == 200, res.text
+    # Registration requires an explicit sign-in (no auto-login).
+    login = client.post("/api/auth/login", json={"email": email, "password": pw, "platform": "web"})
+    assert login.status_code == 200, login.text
+    body = login.json()
     return {
         "email": email,
         "id": body["user"]["id"],

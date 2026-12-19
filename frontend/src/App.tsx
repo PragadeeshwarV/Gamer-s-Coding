@@ -308,22 +308,26 @@ export function App() {
     setMobileMenuOpen(false);
   };
 
+  // Primary navigation follows the product hierarchy. All major features are
+  // reachable directly, including Interview Studio and Software Museum.
   const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
-    { id: 'home', label: 'Home', icon: <SectionLogo section="home" variant="glyph" size={16} /> },
+    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
+    { id: 'question', label: 'Understand Your Question', icon: <SectionLogo section="challenges" variant="glyph" size={16} /> },
+    { id: 'code', label: 'Understand Your Code', icon: <SectionLogo section="code_studio" variant="glyph" size={16} /> },
     { id: 'learn', label: 'Learn Anything', icon: <SectionLogo section="learn" variant="glyph" size={16} /> },
-    { id: 'code', label: 'Understand My Code', icon: <SectionLogo section="code_studio" variant="glyph" size={16} /> },
-    { id: 'question', label: 'Understand a Question', icon: <SectionLogo section="challenges" variant="glyph" size={16} /> },
-    { id: 'tools', label: 'Notes & Glossary', icon: <SectionLogo section="notes" variant="glyph" size={16} /> },
-    { id: 'download', label: 'Get App', icon: <SectionLogo section="projects" variant="glyph" size={16} /> },
+    { id: 'interview', label: 'Interview Studio', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+    { id: 'museum', label: 'Software Museum', icon: <Compass className="h-3.5 w-3.5" /> },
   ];
 
   const studioQuickItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
+    { id: 'chat', label: 'Saved Learning / History', icon: <SectionLogo section="chat" variant="glyph" size={16} /> },
+    { id: 'dashboard', label: 'Profile & Settings', icon: <UserCircle2 className="h-3.5 w-3.5" /> },
+    { id: 'tools', label: 'Notes & Glossary', icon: <SectionLogo section="notes" variant="glyph" size={16} /> },
+    { id: 'playground', label: 'Visual Coding Studio', icon: <Terminal className="h-3.5 w-3.5" /> },
     { id: 'roadmaps', label: 'Roadmaps', icon: <Compass className="h-3.5 w-3.5" /> },
-    { id: 'playground', label: 'Playground', icon: <Terminal className="h-3.5 w-3.5" /> },
-    { id: 'interview', label: 'Interview Studio', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
     { id: 'battles', label: 'Coding Battles', icon: <Swords className="h-3.5 w-3.5" /> },
     { id: 'offline', label: 'Offline Packs', icon: <WifiOff className="h-3.5 w-3.5" /> },
+    { id: 'download', label: 'Get App', icon: <SectionLogo section="projects" variant="glyph" size={16} /> },
   ];
 
   const activeExecutionSummary = ctxTrace
@@ -811,6 +815,12 @@ export function App() {
         {view === 'offline' && (
           <SectionEntrance kind="notebook" reducedMotion={reducedMotion}>
             <OfflineManagerView />
+          </SectionEntrance>
+        )}
+
+        {view === 'museum' && (
+          <SectionEntrance kind="museum" reducedMotion={reducedMotion}>
+            <SoftwareMuseumView reducedMotion={reducedMotion} />
           </SectionEntrance>
         )}
       </main>

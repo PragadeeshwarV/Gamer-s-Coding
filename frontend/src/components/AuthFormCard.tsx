@@ -127,15 +127,21 @@ export const AuthFormCard: React.FC<Props> = ({
         platform: detectClientPlatform(),
         deviceLabel: deviceLabel(),
       });
-      setAuthToken(res.token);
-      setRefreshToken(res.refreshToken ?? null);
-      onAuthenticated(res.user);
-      if (res.emailVerificationNotice) {
-        setNotice(res.emailVerificationNotice);
-      }
-      onDone?.();
+      // Security/UX: do not auto-login after registration. Require explicit sign-in.
+      setPassword('');
+      setConfirmPassword('');
+      setTab('login');
+      setNotice(
+        res.message +
+          (res.emailVerificationNotice ? ` ${res.emailVerificationNotice}` : '')
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed.');
+      const msg = err instanceof Error ? err.message : 'Registration failed.';
+      setError(msg);
+      // If account exists, guide user to login/reset.
+      if (/already exists/i.test(msg)) {
+        setTab('login');
+      }
     } finally {
       setLoading(false);
     }
@@ -447,7 +453,7 @@ export const AuthFormCard: React.FC<Props> = ({
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-bold text-white transition-all hover:bg-[#115E59] disabled:opacity-60"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                Create Account &amp; Enter Platform
+                Create Account (then sign in)
               </button>
             </form>
           )}
@@ -468,7 +474,7 @@ export const AuthFormCard: React.FC<Props> = ({
                   disabled={loading}
                   className="w-full rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
                 >
-                  Request Reset Token
+                  Send 6-Digit Reset Code
                 </button>
               </form>
 
@@ -479,7 +485,9 @@ export const AuthFormCard: React.FC<Props> = ({
                   required
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
-                  placeholder="Paste reset token"
+                  placeholder="6-digit reset code from email"
+                  maxLength={6}
+                  inputMode="numeric"
                   className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--ink-primary)]"
                 />
                 <input

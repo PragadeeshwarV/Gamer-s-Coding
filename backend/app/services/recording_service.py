@@ -232,11 +232,21 @@ def delete_recording_media_now(
     return False
 
 
-def purge_expired_recordings(db: Session) -> Dict[str, int]:
+def purge_expired_recordings(db: Session, user_id: Optional[str] = None) -> Dict[str, int]:
+    """Purge expired recordings.
+
+    The background retention loop calls this without a user_id (global cleanup).
+    The user-triggered API must pass a user_id so one account cannot trigger a
+    global purge of other users' records.
+    """
     now = datetime.now(timezone.utc)
+    owner_filter = (
+        [InterviewRecordingModel.user_id == user_id] if user_id is not None else []
+    )
     candidates = (
         db.query(InterviewRecordingModel)
         .filter(
+            *owner_filter,
             InterviewRecordingModel.status.in_(["finalized", "expired_pending_delete", "deletion_failed"]),
             InterviewRecordingModel.expires_at.isnot(None),
         )
@@ -259,6 +269,7 @@ def purge_expired_recordings(db: Session) -> Dict[str, int]:
     stale_rows = (
         db.query(InterviewRecordingModel)
         .filter(
+            *owner_filter,
             InterviewRecordingModel.status.in_(["recording", "uploading", "failed"]),
             InterviewRecordingModel.updated_at < stale_cutoff,
             InterviewRecordingModel.deletion_status != "deleted",

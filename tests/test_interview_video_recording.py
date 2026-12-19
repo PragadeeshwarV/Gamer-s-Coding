@@ -25,17 +25,19 @@ client = TestClient(app)
 
 
 def _register_user(email: str, name: str) -> str:
+    pw = "StrongPass#2026"
     res = client.post(
         "/api/auth/register",
-        json={"email": email, "password": "StrongPass#2026", "fullName": name, "platform": "web"},
+        json={"email": email, "password": pw, "fullName": name, "platform": "web"},
     )
-    if res.status_code == 200:
-        return res.json()["token"]
+    assert res.status_code in (200, 409), res.text
+    # Registration requires an explicit sign-in (no auto-login).
+    # 409 means this fixed test account already exists from an earlier run.
     login = client.post(
         "/api/auth/login",
-        json={"email": email, "password": "StrongPass#2026", "platform": "web"},
+        json={"email": email, "password": pw, "platform": "web"},
     )
-    assert login.status_code == 200
+    assert login.status_code == 200, login.text
     return login.json()["token"]
 
 

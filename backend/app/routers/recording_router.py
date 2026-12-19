@@ -508,6 +508,8 @@ def trigger_purge_expired(
     authorization: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    require_user_from_bearer(db, authorization)
-    stats = purge_expired_recordings(db)
+    user = require_user_from_bearer(db, authorization)
+    # Scope a user-triggered purge to that user's own recordings; the scheduled
+    # retention job still performs an unscoped global purge.
+    stats = purge_expired_recordings(db, user_id=user.id)
     return {"status": "ok", **stats}

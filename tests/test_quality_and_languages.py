@@ -19,12 +19,16 @@ client = TestClient(app)
 
 def _auth_headers() -> dict:
     email = f"qual_{uuid.uuid4().hex[:8]}@example.com"
+    pw = "StrongPass#2026"
     res = client.post(
         "/api/auth/register",
-        json={"email": email, "password": "StrongPass#2026", "confirmPassword": "StrongPass#2026", "fullName": "Quality Tester", "platform": "web"},
+        json={"email": email, "password": pw, "confirmPassword": pw, "fullName": "Quality Tester", "platform": "web"},
     )
-    assert res.status_code == 200
-    return {"Authorization": f"Bearer {res.json()['token']}", "X-Session-Id": "lang-test-session"}
+    assert res.status_code == 200, res.text
+    # Registration requires an explicit sign-in (no auto-login).
+    login = client.post("/api/auth/login", json={"email": email, "password": pw, "platform": "web"})
+    assert login.status_code == 200, login.text
+    return {"Authorization": f"Bearer {login.json()['token']}", "X-Session-Id": "lang-test-session"}
 
 
 def test_playground_language_catalog_and_honest_execution():

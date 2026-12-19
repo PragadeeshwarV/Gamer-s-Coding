@@ -135,33 +135,31 @@ function CpuExhibit({ reducedMotion }: { reducedMotion: boolean }) {
   }, []);
 
   const advancePhase = useCallback(() => {
-    setPhaseIdx((prev) => {
-      const next = prev + 1;
-      if (next >= CPU_PHASES.length) {
-        // Complete this instruction
-        setInstrIdx((iIdx) => {
-          const instr = CPU_PROGRAM[iIdx];
-          if (instr) {
-            setRegisters((r) => {
-              const updated = { ...r };
-              if (instr.result.startsWith('R1')) updated.R1 = instr.result.split('= ')[1];
-              else if (instr.result.startsWith('R2')) updated.R2 = instr.result.split('= ')[1];
-              else if (instr.result.startsWith('R3')) updated.R3 = instr.result.split('= ')[1];
-              return updated;
-            });
-            if (instr.result.startsWith('MEM')) setMem(instr.result.split('= ')[1]);
-          }
-          if (iIdx + 1 >= CPU_PROGRAM.length) {
-            setRunning(false);
-            return iIdx;
-          }
-          return iIdx + 1;
-        });
-        return -1; // back to idle between instructions
-      }
-      return next;
-    });
-  }, []);
+    // Keep all state transitions at the callback level (never inside an updater)
+    // so React StrictMode's double-invocation of updaters cannot apply side
+    // effects twice.
+    const next = phaseIdx + 1;
+    if (next < CPU_PHASES.length) {
+      setPhaseIdx(next);
+      return;
+    }
+
+    const instr = CPU_PROGRAM[instrIdx];
+    if (instr) {
+      const updated = { ...registers };
+      if (instr.result.startsWith('R1')) updated.R1 = instr.result.split('= ')[1];
+      else if (instr.result.startsWith('R2')) updated.R2 = instr.result.split('= ')[1];
+      else if (instr.result.startsWith('R3')) updated.R3 = instr.result.split('= ')[1];
+      setRegisters(updated);
+      if (instr.result.startsWith('MEM')) setMem(instr.result.split('= ')[1]);
+    }
+    setPhaseIdx(-1); // idle between instructions
+    if (instrIdx + 1 >= CPU_PROGRAM.length) {
+      setRunning(false);
+    } else {
+      setInstrIdx(instrIdx + 1);
+    }
+  }, [phaseIdx, instrIdx, registers]);
 
   useEffect(() => {
     if (!running) return;
@@ -185,11 +183,15 @@ function CpuExhibit({ reducedMotion }: { reducedMotion: boolean }) {
         <button
           type="button"
           disabled={running || isDone}
-          onClick={() => setRunning(true)}
+          onClick={() => {
+            // Show the fetch phase immediately so the button never feels dead.
+            setPhaseIdx(0);
+            setRunning(true);
+          }}
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
         >
           <Play className="h-3.5 w-3.5" />
-          {isDone ? 'Program Complete' : 'Run Program'}
+          {isDone ? 'Program Complete' : running ? 'Running…' : 'Run Program'}
         </button>
         <button
           type="button"
@@ -900,7 +902,7 @@ function AiExhibit({ reducedMotion }: { reducedMotion: boolean }) {
             <button type="button" onClick={train} disabled={training || epoch >= MAX_EPOCHS} className="flex-1 rounded-xl bg-[#D97706] py-2 text-xs font-bold text-white disabled:opacity-40">
               {epoch === 0 ? 'Train' : epoch >= MAX_EPOCHS ? 'Converged' : 'Training…'}
             </button>
-            <button type="button" onClick={reset} className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)]">
+            <button type="button" onClick={reset} aria-label="Reset training" title="Reset training" className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)]">
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
           </div>

@@ -242,6 +242,47 @@ export const DashboardView: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Primary workspace: organised by product priority */}
+      <section className="space-y-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="font-display text-sm font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+            Your Workspace
+          </h2>
+          <span className="text-[11px] text-[var(--ink-secondary)]">Pick a space to begin</span>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            { view: 'question', title: 'Understand Your Question', desc: 'Break down problems, examples, constraints and edge cases.', color: '#B45309' },
+            { view: 'code', title: 'Understand Your Code', desc: 'Step through variables, loops, functions and data flow visually.', color: '#1E40AF' },
+            { view: 'learn', title: 'Learn Anything', desc: 'Visual lessons with Mayura AI and saved conversation context.', color: '#0F766E' },
+            { view: 'playground', title: 'Visual Coding Studio', desc: 'Run and trace code with realistic execution animations.', color: '#0F766E' },
+            { view: 'interview', title: 'Interview Studio', desc: 'AI interviews, human rooms, recording and feedback.', color: '#7C3AED' },
+            { view: 'museum', title: 'Software Museum', desc: 'Interactive exhibits explaining how software really works.', color: '#0E7490' },
+          ].map((item, idx) => (
+            <motion.button
+              key={item.view}
+              type="button"
+              initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={reducedMotion ? undefined : { delay: 0.04 * idx, duration: 0.3 }}
+              whileHover={reducedMotion ? undefined : { y: -3 }}
+              whileTap={reducedMotion ? undefined : { scale: 0.99 }}
+              onClick={() => onNavigateView(item.view)}
+              className="group rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-left shadow-xs transition-colors hover:border-[#0F766E]"
+            >
+              <div className="flex items-center gap-2">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+                <span className="font-display text-sm font-bold text-[var(--ink-primary)]">{item.title}</span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">{item.desc}</p>
+              <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold group-hover:translate-x-0.5 transition-transform" style={{ color: item.color }}>
+                Open <span aria-hidden="true">&#8594;</span>
+              </span>
+            </motion.button>
+          ))}
+        </div>
+      </section>
+
       {/* Key Metrics Row */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[

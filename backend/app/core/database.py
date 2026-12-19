@@ -731,10 +731,35 @@ _db_init_lock = threading.Lock()
 _db_initialized = False
 
 
+def _ensure_case_insensitive_email_uniqueness() -> None:
+    """Add a database-level guard for normalised, case-insensitive email uniqueness.
+
+    Non-destructive by design: this only creates a unique functional index on
+    lower(email). If legacy data already contains duplicates the index creation
+    fails safely, is logged as a warning, and no records are modified or removed.
+    """
+    import logging
+
+    try:
+        with engine.begin() as conn:
+            if engine.dialect.name in ("sqlite", "postgresql"):
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email_lower "
+                        "ON users (lower(email))"
+                    )
+                )
+    except Exception as exc:  # pragma: no cover - defensive migration guard
+        logging.getLogger(__name__).warning(
+            "Skipped case-insensitive email uniqueness index: %s", exc
+        )
+
+
 def init_db() -> None:
     global _db_initialized
     Base.metadata.create_all(bind=engine)
     _migrate_missing_columns()
+    _ensure_case_insensitive_email_uniqueness()
     db = SessionLocal()
     try:
         prog = db.query(UserProgressModel).filter(UserProgressModel.id == 1).first()

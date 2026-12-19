@@ -37,10 +37,13 @@ export const InterviewReplayView: React.FC<Props> = ({
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [tokenRefreshTick, setTokenRefreshTick] = useState(0);
   const [countdown, setCountdown] = useState(() =>
     formatCountdownRemaining(initialRecording.expiresAt, initialRecording.remainingSeconds)
   );
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const tokenExpiryRef = useRef<number | null>(null);
+  const videoErrorRetriesRef = useRef(0);
 
   useEffect(() => {
     setRecording(initialRecording);
@@ -78,6 +81,8 @@ export const InterviewReplayView: React.FC<Props> = ({
       .issueRecordingAccessToken(recording.id, 'stream')
       .then((res) => {
         if (!cancelled) {
+          tokenExpiryRef.current = Date.parse(res.tokenExpiresAt) || null;
+          videoErrorRetriesRef.current = 0;
           setStreamUrl(res.fullMediaUrl);
           setMediaError(null);
         }
@@ -91,7 +96,26 @@ export const InterviewReplayView: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [recording.id, recording.availableForReplay, countdown.expired]);
+  }, [recording.id, recording.availableForReplay, countdown.expired, tokenRefreshTick]);
+
+  // Signed stream links are intentionally short-lived (3 minutes by default).
+  // Refresh before expiry so the 30-minute replay window remains usable.
+  useEffect(() => {
+    if (!streamUrl || countdown.expired || !tokenExpiryRef.current) return;
+    const refreshAtMs = Math.max(Date.now() + 10_000, tokenExpiryRef.current - Date.now() - 30_000);
+    const id = window.setTimeout(() => setTokenRefreshTick((t) => t + 1), refreshAtMs);
+    return () => window.clearTimeout(id);
+  }, [streamUrl, countdown.expired, tokenRefreshTick]);
+
+  const handleVideoError = () => {
+    if (countdown.expired || !streamUrl) return;
+    if (videoErrorRetriesRef.current >= 2) {
+      setMediaError('Playback link could not be refreshed. Close and reopen the replay to try again.');
+      return;
+    }
+    videoErrorRetriesRef.current += 1;
+    setTokenRefreshTick((t) => t + 1);
+  };
 
   const seekToOffset = (sec: number) => {
     if (videoRef.current && streamUrl) {
@@ -203,6 +227,10 @@ export const InterviewReplayView: React.FC<Props> = ({
                 src={streamUrl}
                 controls
                 playsInline
+                onLoadedMetadata={() => {
+                  videoErrorRetriesRef.current = 0;
+                }}
+                onError={handleVideoError}
                 className="w-full max-h-[420px] rounded-2xl bg-black object-contain"
               />
             ) : (

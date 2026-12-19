@@ -893,9 +893,10 @@ export const apiClient = {
     deviceLabel?: string;
   }) =>
     requestJson<{
-      token: string;
-      refreshToken?: string;
-      user: AuthenticatedUser;
+      registered: boolean;
+      requiresLogin: boolean;
+      email: string;
+      message: string;
       emailVerificationSent: boolean;
       emailVerificationNotice: string;
     }>('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
@@ -1257,6 +1258,16 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  closeHumanRoom: (roomId: string) =>
+    requestJson<{ success: boolean; roomId: string; status: 'ended'; message: string }>(
+      `/api/recruitment/rooms/${roomId}/close`,
+      { method: 'POST' }
+    ),
+  deleteHumanRoom: (roomId: string) =>
+    requestJson<{ success: boolean; roomId: string; message: string }>(
+      `/api/recruitment/rooms/${roomId}`,
+      { method: 'DELETE' }
+    ),
   updateHumanParticipantControls: (
     roomId: string,
     payload: { handRaised?: boolean; isMuted?: boolean; cameraOn?: boolean }

@@ -23,19 +23,27 @@ class SyncASGIClient:
 
     def register_and_get_headers(self, prefix: str = "suite") -> dict[str, str]:
         email = f"{prefix}_{uuid.uuid4().hex[:8]}@example.com"
+        pw = "StrongPass#2026"
         resp = self._raw_req(
             "POST",
             "/api/auth/register",
             json={
                 "email": email,
-                "password": "StrongPass#2026",
-                "confirmPassword": "StrongPass#2026",
+                "password": pw,
+                "confirmPassword": pw,
                 "fullName": f"User {prefix}",
                 "platform": "web",
             },
         )
-        assert resp.status_code == 200
-        return {"Authorization": f"Bearer {resp.json()['token']}"}
+        assert resp.status_code == 200, resp.text
+        # Registration requires an explicit sign-in (no auto-login).
+        login = self._raw_req(
+            "POST",
+            "/api/auth/login",
+            json={"email": email, "password": pw, "platform": "web"},
+        )
+        assert login.status_code == 200, login.text
+        return {"Authorization": f"Bearer {login.json()['token']}"}
 
     def ensure_token(self) -> str:
         if not self._default_token:

@@ -70,29 +70,29 @@ export const HomeView: React.FC<Props> = ({
             What would you like to do today?
           </h1>
           <p className="mx-auto max-w-lg text-sm text-[var(--ink-secondary)] sm:text-base">
-            Take it one step at a time. Pick one of the three spaces below and Mayura will guide you naturally.
+            Take it one step at a time. Choose a space below and Mayura will guide you naturally.
           </p>
         </div>
       </section>
 
-      {/* Three Clear Primary Options with Bespoke Brand Marks */}
-      <section className="grid grid-cols-1 gap-5 md:grid-cols-3">
+      {/* Primary workspace: all major features immediately visible */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <motion.button
           type="button"
           whileHover={reducedMotion ? undefined : { y: -4 }}
           whileTap={reducedMotion ? undefined : { scale: 0.99 }}
-          onClick={() => onNavigate('learn')}
-          className="group flex flex-col justify-between rounded-3xl border border-[#0F766E]/25 bg-[var(--bg-surface)] p-6 text-left shadow-xs transition-colors hover:border-[#0F766E]"
+          onClick={() => onNavigate('question')}
+          className="group flex flex-col justify-between rounded-3xl border border-[#B45309]/25 bg-[var(--bg-surface)] p-5 text-left shadow-xs transition-colors hover:border-[#B45309]"
         >
-          <div className="space-y-3.5">
-            <SectionLogo section="learn" size={44} />
-            <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">1. Learn Anything</h2>
-            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
-              Explore Binary Trees, Python, AI, Networking, or any topic with simple visual lessons.
+          <div className="space-y-2.5">
+            <SectionLogo section="challenges" size={40} />
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">Understand Your Question</h2>
+            <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+              Decode coding problems or screenshots sentence by sentence before writing code.
             </p>
           </div>
-          <span className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold text-[#0F766E] dark:text-[#2DD4BF] group-hover:translate-x-1 transition-transform">
-            Open Door <ArrowRight className="h-4 w-4" />
+          <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#B45309] dark:text-[#FBBF24] group-hover:translate-x-1 transition-transform">
+            Open Question Desk <ArrowRight className="h-4 w-4" />
           </span>
         </motion.button>
 
@@ -101,16 +101,16 @@ export const HomeView: React.FC<Props> = ({
           whileHover={reducedMotion ? undefined : { y: -4 }}
           whileTap={reducedMotion ? undefined : { scale: 0.99 }}
           onClick={() => onNavigate('code')}
-          className="group flex flex-col justify-between rounded-3xl border border-[#1E40AF]/25 bg-[var(--bg-surface)] p-6 text-left shadow-xs transition-colors hover:border-[#1E40AF]"
+          className="group flex flex-col justify-between rounded-3xl border border-[#1E40AF]/25 bg-[var(--bg-surface)] p-5 text-left shadow-xs transition-colors hover:border-[#1E40AF]"
         >
-          <div className="space-y-3.5">
-            <SectionLogo section="code_studio" size={44} />
-            <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">2. Understand My Code</h2>
-            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
+          <div className="space-y-2.5">
+            <SectionLogo section="code_studio" size={40} />
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">Understand Your Code</h2>
+            <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
               Paste or upload code, folders, or ZIPs and watch every line animate step by step.
             </p>
           </div>
-          <span className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold text-[#1E40AF] dark:text-[#60A5FA] group-hover:translate-x-1 transition-transform">
+          <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#1E40AF] dark:text-[#60A5FA] group-hover:translate-x-1 transition-transform">
             Open Code Studio <ArrowRight className="h-4 w-4" />
           </span>
         </motion.button>
@@ -119,18 +119,56 @@ export const HomeView: React.FC<Props> = ({
           type="button"
           whileHover={reducedMotion ? undefined : { y: -4 }}
           whileTap={reducedMotion ? undefined : { scale: 0.99 }}
-          onClick={() => onNavigate('question')}
-          className="group flex flex-col justify-between rounded-3xl border border-[#B45309]/25 bg-[var(--bg-surface)] p-6 text-left shadow-xs transition-colors hover:border-[#B45309]"
+          onClick={() => onNavigate('learn')}
+          className="group flex flex-col justify-between rounded-3xl border border-[#0F766E]/25 bg-[var(--bg-surface)] p-5 text-left shadow-xs transition-colors hover:border-[#0F766E]"
         >
-          <div className="space-y-3.5">
-            <SectionLogo section="challenges" size={44} />
-            <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">3. Understand a Question</h2>
-            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
-              Decode coding problems or screenshots sentence by sentence before writing code.
+          <div className="space-y-2.5">
+            <SectionLogo section="learn" size={40} />
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">Learn Anything</h2>
+            <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+              Explore Binary Trees, Python, AI, Networking, or any topic with simple visual lessons.
             </p>
           </div>
-          <span className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold text-[#B45309] dark:text-[#FBBF24] group-hover:translate-x-1 transition-transform">
-            Open Question Desk <ArrowRight className="h-4 w-4" />
+          <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#0F766E] dark:text-[#2DD4BF] group-hover:translate-x-1 transition-transform">
+            Open Door <ArrowRight className="h-4 w-4" />
+          </span>
+        </motion.button>
+
+        <motion.button
+          type="button"
+          whileHover={reducedMotion ? undefined : { y: -4 }}
+          whileTap={reducedMotion ? undefined : { scale: 0.99 }}
+          onClick={() => onNavigate('interview')}
+          className="group flex flex-col justify-between rounded-3xl border border-[#7C3AED]/30 bg-[var(--bg-surface)] p-5 text-left shadow-xs transition-colors hover:border-[#7C3AED]"
+        >
+          <div className="space-y-2.5">
+            <ShieldCheck className="h-10 w-10 text-[#7C3AED] dark:text-[#C4B5FD]" />
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">Interview Studio</h2>
+            <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+              AI mock interviews and human recruitment rooms with camera, mic, evaluation and history.
+            </p>
+          </div>
+          <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#7C3AED] dark:text-[#C4B5FD] group-hover:translate-x-1 transition-transform">
+            Enter Studio <ArrowRight className="h-4 w-4" />
+          </span>
+        </motion.button>
+
+        <motion.button
+          type="button"
+          whileHover={reducedMotion ? undefined : { y: -4 }}
+          whileTap={reducedMotion ? undefined : { scale: 0.99 }}
+          onClick={() => onNavigate('museum')}
+          className="group flex flex-col justify-between rounded-3xl border border-[#0E7490]/30 bg-[var(--bg-surface)] p-5 text-left shadow-xs transition-colors hover:border-[#0E7490]"
+        >
+          <div className="space-y-2.5">
+            <Server className="h-10 w-10 text-[#0E7490] dark:text-[#67E8F9]" />
+            <h2 className="font-display text-base font-bold text-[var(--ink-primary)]">Software Museum</h2>
+            <p className="text-xs leading-relaxed text-[var(--ink-secondary)]">
+              Explore how CPUs, memory, databases, networks and AI systems actually work.
+            </p>
+          </div>
+          <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#0E7490] dark:text-[#67E8F9] group-hover:translate-x-1 transition-transform">
+            Explore Exhibits <ArrowRight className="h-4 w-4" />
           </span>
         </motion.button>
       </section>
@@ -232,12 +270,6 @@ export const HomeView: React.FC<Props> = ({
               title: 'Offline Learning',
               desc: 'Download roadmaps and glossary packs for offline study with automatic reconnect sync.',
               icon: <WifiOff className="h-4 w-4 text-[#475569]" />,
-            },
-            {
-              id: 'museum' as const,
-              title: 'Software Museum',
-              desc: 'Interactive exhibits: how a CPU works, how memory is managed, how databases store data, how networks communicate, and how AI systems learn.',
-              icon: <Server className="h-4 w-4 text-[#0F766E]" />,
             },
           ].map((item) => (
             <button

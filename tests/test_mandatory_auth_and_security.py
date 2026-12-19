@@ -28,7 +28,15 @@ def _register(email: str, password: str = "StrongPass#2026", confirm: str | None
     }
     if confirm is not None:
         payload["confirmPassword"] = confirm
-    return client.post("/api/auth/register", json=payload)
+    res = client.post("/api/auth/register", json=payload)
+    if res.status_code != 200:
+        # Surface validation errors (mismatch / weak password) as-is.
+        return res
+    # Registration requires an explicit sign-in (no auto-login).
+    return client.post(
+        "/api/auth/login",
+        json={"email": email, "password": password, "platform": "web", "deviceLabel": "Pytest"},
+    )
 
 
 def test_mandatory_auth_blocks_unauthenticated_endpoints():

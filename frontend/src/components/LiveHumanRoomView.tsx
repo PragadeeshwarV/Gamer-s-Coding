@@ -13,6 +13,7 @@ import {
   MicOff,
   Send,
   ShieldCheck,
+  Trash2,
   UserCheck,
   Users,
   Video,
@@ -56,6 +57,8 @@ export const LiveHumanRoomView: React.FC<Props> = ({
   const [wsConnected, setWsConnected] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
+  const [roomActionError, setRoomActionError] = useState<string | null>(null);
+  const [deletingRoom, setDeletingRoom] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
 
   // Interviewer evaluation form state
@@ -69,6 +72,7 @@ export const LiveHumanRoomView: React.FC<Props> = ({
   const [evalMsg, setEvalMsg] = useState<string | null>(null);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const pcsRef = useRef<Record<string, RTCPeerConnection>>({});
   const iceConfigRef = useRef<RTCConfiguration>({
@@ -118,31 +122,62 @@ export const LiveHumanRoomView: React.FC<Props> = ({
       .catch(() => {});
   }, []);
 
-  // Local media setup ONLY on explicit user button click (never silent)
-  const enableLocalCameraMic = async (wantVideo: boolean, wantAudio: boolean) => {
+  // Local media setup ONLY on explicit user button click (never silent).
+  // Existing tracks are kept (disabled when off) so toggling one device does
+  // not silently turn the other on or force a new permission prompt.
+  const applyLocalMedia = async (wantVideo: boolean, wantAudio: boolean) => {
     setMediaNotice(null);
     if (!navigator.mediaDevices?.getUserMedia) {
       setMediaNotice('Camera/Microphone API is unavailable in this browser. Live text chat remains available.');
       return;
     }
+    let acquired: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: wantVideo, audio: wantAudio });
-      stopStreamTracks(localStream);
-      setLocalStream(stream);
-      setCamEnabled(wantVideo && stream.getVideoTracks().length > 0);
-      setMicEnabled(wantAudio && stream.getAudioTracks().length > 0);
-      // Attach tracks to active peer connections
-      Object.values(pcsRef.current).forEach((pc) => {
-        stream.getTracks().forEach((tr) => {
-          const already = pc.getSenders().find((s) => s.track?.kind === tr.kind);
-          if (already) {
-            void already.replaceTrack(tr);
-          } else {
-            pc.addTrack(tr, stream);
-          }
-        });
+      const existingVideo = localStream?.getVideoTracks()[0] || null;
+      const existingAudio = localStream?.getAudioTracks()[0] || null;
+      const needVideo = wantVideo && !existingVideo;
+      const needAudio = wantAudio && !existingAudio;
+      if (needVideo || needAudio) {
+        acquired = await navigator.mediaDevices.getUserMedia({ video: needVideo, audio: needAudio });
+      }
+
+      const videoTrack = needVideo ? acquired?.getVideoTracks()[0] || null : existingVideo;
+      const audioTrack = needAudio ? acquired?.getAudioTracks()[0] || null : existingAudio;
+      if (videoTrack) videoTrack.enabled = wantVideo;
+      if (audioTrack) audioTrack.enabled = wantAudio;
+
+      const combined = new MediaStream(
+        [videoTrack, audioTrack].filter((t): t is MediaStreamTrack => Boolean(t))
+      );
+      acquired?.getTracks().forEach((t) => {
+        if (t !== videoTrack && t !== audioTrack) t.stop();
       });
+      if (localStream) {
+        const retained = new Set<MediaStreamTrack>([videoTrack, audioTrack].filter((t): t is MediaStreamTrack => Boolean(t)));
+        localStream.getTracks().forEach((t) => {
+          if (!retained.has(t)) t.stop();
+        });
+      }
+
+      // Only recreate peer connections when actual tracks change. Simple
+      // enable/disable toggles are handled by track.enabled above.
+      if (needVideo || needAudio) {
+        setLocalStream(combined);
+        Object.values(pcsRef.current).forEach((pc) => {
+          combined.getTracks().forEach((tr) => {
+            const sender = pc.getSenders().find((s) => s.track?.kind === tr.kind);
+            if (sender) {
+              if (sender.track !== tr) void sender.replaceTrack(tr);
+            } else {
+              pc.addTrack(tr, combined);
+            }
+          });
+        });
+      }
+      setCamEnabled(Boolean(videoTrack && wantVideo));
+      setMicEnabled(Boolean(audioTrack && wantAudio));
     } catch (err) {
+      acquired?.getTracks().forEach((t) => t.stop());
       setMediaNotice(err instanceof Error ? err.message : 'Camera/Mic permission denied. Continuing with text mode.');
     }
   };
@@ -289,19 +324,28 @@ export const LiveHumanRoomView: React.FC<Props> = ({
   }, [liveRoom.id, myUserId, getOrCreatePeer, refreshRoom]);
 
   useEffect(() => {
-    return () => {
-      stopStreamTracks(localStream);
-    };
+    localStreamRef.current = localStream;
   }, [localStream]);
+
+  // Stop devices only when leaving the room, not when swapping streams.
+  useEffect(() => {
+    return () => {
+      stopStreamTracks(localStreamRef.current);
+      localStreamRef.current = null;
+    };
+  }, []);
 
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
     setSendingChat(true);
+    setRoomActionError(null);
     try {
       await apiClient.postHumanRoomMessage(liveRoom.id, { messageType: 'chat', content: chatInput.trim() });
       setChatInput('');
       await refreshRoom();
+    } catch (err) {
+      setRoomActionError(err instanceof Error ? err.message : 'Could not send message.');
     } finally {
       setSendingChat(false);
     }
@@ -310,20 +354,60 @@ export const LiveHumanRoomView: React.FC<Props> = ({
   const handleToggleHand = async () => {
     const next = !handRaised;
     setHandRaised(next);
-    await apiClient.updateHumanParticipantControls(liveRoom.id, { handRaised: next });
-    await refreshRoom();
+    setRoomActionError(null);
+    try {
+      await apiClient.updateHumanParticipantControls(liveRoom.id, { handRaised: next });
+      await refreshRoom();
+    } catch (err) {
+      setHandRaised(!next);
+      setRoomActionError(err instanceof Error ? err.message : 'Could not update hand status.');
+    }
   };
 
   const handleAdmit = async (participantId: string, decision: 'admitted' | 'rejected') => {
-    const updated = await apiClient.decideWaitingParticipant(liveRoom.id, participantId, decision);
-    setLiveRoom(updated);
-    onRoomUpdated(updated);
+    setRoomActionError(null);
+    try {
+      const updated = await apiClient.decideWaitingParticipant(liveRoom.id, participantId, decision);
+      setLiveRoom(updated);
+      onRoomUpdated(updated);
+    } catch (err) {
+      setRoomActionError(err instanceof Error ? err.message : 'Could not update admission.');
+    }
   };
 
   const handleRoomStatus = async (status: 'live' | 'ended') => {
-    const updated = await apiClient.updateHumanRoomState(liveRoom.id, { status });
-    setLiveRoom(updated);
-    onRoomUpdated(updated);
+    setRoomActionError(null);
+    try {
+      if (status === 'ended') {
+        // The dedicated close endpoint also disconnects every signalling socket.
+        await apiClient.closeHumanRoom(liveRoom.id);
+        await refreshRoom();
+      } else {
+        const updated = await apiClient.updateHumanRoomState(liveRoom.id, { status });
+        setLiveRoom(updated);
+        onRoomUpdated(updated);
+      }
+    } catch (err) {
+      setRoomActionError(err instanceof Error ? err.message : 'Could not update room state.');
+    }
+  };
+
+  const handleDeleteRoom = async () => {
+    if (!window.confirm(`Permanently delete room "${liveRoom.title}" and its chat, admission, and evaluation records?`)) {
+      return;
+    }
+    setDeletingRoom(true);
+    setRoomActionError(null);
+    try {
+      stopStreamTracks(localStream);
+      setLocalStream(null);
+      await apiClient.deleteHumanRoom(liveRoom.id);
+      onLeaveRoom();
+    } catch (err) {
+      setRoomActionError(err instanceof Error ? err.message : 'Could not delete room.');
+    } finally {
+      setDeletingRoom(false);
+    }
   };
 
   const handleSubmitEval = async (e: React.FormEvent) => {
@@ -443,9 +527,20 @@ export const LiveHumanRoomView: React.FC<Props> = ({
                 onClick={() => void handleRoomStatus('ended')}
                 className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#991B1B]"
               >
-                End Room
+                Close Room
               </button>
             </>
+          )}
+          {liveRoom.isModerator && (
+            <button
+              type="button"
+              disabled={deletingRoom}
+              onClick={() => void handleDeleteRoom()}
+              className="inline-flex items-center gap-1 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#991B1B] disabled:opacity-60"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deletingRoom ? 'Deleting...' : 'Delete Room'}
+            </button>
           )}
           <button
             type="button"
@@ -471,6 +566,13 @@ export const LiveHumanRoomView: React.FC<Props> = ({
         <div className="flex items-center gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-xs text-[#7F1D1D]">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{mediaNotice}</span>
+        </div>
+      )}
+
+      {roomActionError && (
+        <div className="flex items-center gap-2 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{roomActionError}</span>
         </div>
       )}
 
@@ -519,7 +621,7 @@ export const LiveHumanRoomView: React.FC<Props> = ({
               <div className="mt-2.5 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => void enableLocalCameraMic(!camEnabled, micEnabled || true)}
+                  onClick={() => void applyLocalMedia(!camEnabled, micEnabled)}
                   className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/20"
                 >
                   {camEnabled ? <Camera className="h-3.5 w-3.5 text-[#2DD4BF]" /> : <CameraOff className="h-3.5 w-3.5" />}
@@ -527,7 +629,7 @@ export const LiveHumanRoomView: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void enableLocalCameraMic(camEnabled, !micEnabled)}
+                  onClick={() => void applyLocalMedia(camEnabled, !micEnabled)}
                   className="inline-flex items-center gap-1 rounded-xl bg-white/10 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/20"
                 >
                   {micEnabled ? <Mic className="h-3.5 w-3.5 text-[#2DD4BF]" /> : <MicOff className="h-3.5 w-3.5" />}
@@ -581,6 +683,7 @@ export const LiveHumanRoomView: React.FC<Props> = ({
                         <video
                           autoPlay
                           playsInline
+                          controls
                           ref={(el) => {
                             if (el) {
                               if (el.srcObject !== stream) {
