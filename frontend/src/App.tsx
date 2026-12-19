@@ -65,6 +65,7 @@ import { RoadmapsView } from './components/RoadmapsView';
 import { InterviewStudioView } from './components/InterviewStudioView';
 import { CodingBattleView } from './components/CodingBattleView';
 import { OfflineManagerView } from './components/OfflineManagerView';
+import { SoftwareMuseumView } from './components/SoftwareMuseumView';
 
 type NavView = AppNavView;
 

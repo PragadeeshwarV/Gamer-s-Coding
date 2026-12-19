@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Compass, LayoutDashboard, RefreshCw, ShieldCheck, Swords, Terminal, WifiOff } from 'lucide-react';
+import { ArrowRight, Compass, LayoutDashboard, RefreshCw, Server, ShieldCheck, Swords, Terminal, WifiOff } from 'lucide-react';
 import { apiClient, type MayuraCustomizationConfig } from '../services/api';
 import { getDailyChallenge, type RotatedQuote } from '../services/quoteEngine';
 import { SectionLogo } from './BrandSystem';
@@ -19,7 +19,8 @@ export type AppNavView =
   | 'roadmaps'
   | 'interview'
   | 'battles'
-  | 'offline';
+  | 'offline'
+  | 'museum';
 
 interface Props {
   reducedMotion: boolean;
@@ -231,6 +232,12 @@ export const HomeView: React.FC<Props> = ({
               title: 'Offline Learning',
               desc: 'Download roadmaps and glossary packs for offline study with automatic reconnect sync.',
               icon: <WifiOff className="h-4 w-4 text-[#475569]" />,
+            },
+            {
+              id: 'museum' as const,
+              title: 'Software Museum',
+              desc: 'Interactive exhibits: how a CPU works, how memory is managed, how databases store data, how networks communicate, and how AI systems learn.',
+              icon: <Server className="h-4 w-4 text-[#0F766E]" />,
             },
           ].map((item) => (
             <button
