@@ -74,8 +74,10 @@ def extract_text_from_image(raw_bytes: bytes, filename: str) -> Dict[str, Any]:
     rgb = ImageOps.exif_transpose(img).convert("RGB")
     # Dark-mode screenshots (white text on dark IDE/LeetCode UI) OCR far better when inverted
     gray_sample = rgb.convert("L")
-    pixels = list(gray_sample.getdata())
-    avg_luma = sum(pixels) / max(1, len(pixels))
+    # Compute average luminance without calling the deprecated getdata().
+    # np.mean on the pixel array is faster and warning-free.
+    import numpy as _np
+    avg_luma = float(_np.array(gray_sample).mean())
     if avg_luma < 110:
         rgb = ImageOps.invert(rgb)
 

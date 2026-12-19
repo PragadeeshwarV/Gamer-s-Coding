@@ -482,6 +482,16 @@ def change_password(
     validate_password_strength(req.newPassword)
     user.password_hash = hash_password(req.newPassword)
     user.updated_at = datetime.now(timezone.utc)
+    # Revoke all other active sessions so stolen credentials are invalidated.
+    # Keep the current session active so the user is not forced to log in again
+    # immediately after a successful password change.
+    if authorization and authorization.lower().startswith("bearer "):
+        current_hash = hash_token(authorization.split(" ", 1)[1].strip())
+        db.query(AuthSessionModel).filter(
+            AuthSessionModel.user_id == user.id,
+            AuthSessionModel.revoked_at.is_(None),
+            AuthSessionModel.token_hash != current_hash,
+        ).update({"revoked_at": datetime.now(timezone.utc)}, synchronize_session=False)
     db.commit()
     return {"changed": True}
 
