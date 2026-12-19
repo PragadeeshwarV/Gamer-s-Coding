@@ -386,6 +386,10 @@ async def websocket_trace(websocket: WebSocket):
     try:
         require_user_from_bearer(db, f"Bearer {token}" if token else None)
     except HTTPException:
+        # Accept first so the WebSocket handshake completes and the
+        # close frame with the rejection code is properly delivered to
+        # the client (Starlette requires the handshake before close).
+        await websocket.accept()
         await websocket.close(code=4401)
         return
     finally:
@@ -408,30 +412,70 @@ async def websocket_trace(websocket: WebSocket):
 async def websocket_interview_room(websocket: WebSocket, room_id: str):
     token = websocket.query_params.get("token", "").strip()
     db = SessionLocal()
+
+    # Determine whether this connection is authorised before accepting so we can
+    # send a proper close code.  The WebSocket handshake MUST be accepted before
+    # any close frame can be delivered – otherwise Starlette (and many real
+    # clients) will never see the rejection reason.
     try:
-        user = require_user_from_bearer(db, f"Bearer {token}" if token else None)
-        room = db.query(HumanInterviewRoomModel).filter(HumanInterviewRoomModel.id == room_id).first()
-        if not room:
-            await websocket.close(code=4404)
-            return
-        part = (
-            db.query(HumanRoomParticipantModel)
-            .filter(HumanRoomParticipantModel.room_id == room.id, HumanRoomParticipantModel.user_id == user.id)
+        user = require_user_from_bearer(
+            db,
+            f"Bearer {token}" if token else None,
+        )
+
+        room = (
+            db.query(HumanInterviewRoomModel)
+            .filter(HumanInterviewRoomModel.id == room_id)
             .first()
         )
+
+        if not room:
+            await websocket.accept()
+            await websocket.close(code=4404)
+            return
+
+        if room.status == "ended":
+            await websocket.accept()
+            await websocket.close(code=4409, reason="Interview room closed")
+            return
+
+        part = (
+            db.query(HumanRoomParticipantModel)
+            .filter(
+                HumanRoomParticipantModel.room_id == room.id,
+                HumanRoomParticipantModel.user_id == user.id,
+            )
+            .first()
+        )
+
         if not part and room.creator_user_id != user.id:
+            await websocket.accept()
             await websocket.close(code=4403)
             return
+
+        if part and part.admission_status == "rejected":
+            await websocket.accept()
+            await websocket.close(code=4403, reason="Room admission rejected")
+            return
+
         uid = user.id
         display_name = user.full_name
-        is_admitted = bool(room.creator_user_id == uid or (part and part.admission_status == "admitted"))
+        is_admitted = bool(
+            room.creator_user_id == uid
+            or (part and part.admission_status == "admitted")
+        )
+
     except HTTPException:
+        # Accept first so the close frame is properly delivered.
+        await websocket.accept()
         await websocket.close(code=4401)
         return
+
     finally:
         db.close()
 
     await room_signal_hub.connect(room_id, uid, websocket)
+
     await room_signal_hub.broadcast(
         room_id,
         {
@@ -443,33 +487,69 @@ async def websocket_interview_room(websocket: WebSocket, room_id: str):
             "onlineUserIds": room_signal_hub.connected_user_ids(room_id),
         },
     )
+
     try:
         while True:
             raw = await websocket.receive_text()
             data = json.loads(raw)
             msg_type = str(data.get("type") or "")
 
-            # Refresh admission check if previously in waiting room
-            if not is_admitted:
+            # Only hit the database when the participant is still in the
+            # waiting room or when a "ping" message requests a fresh check.
+            # Admitted users do not need a DB round-trip on every message —
+            # this keeps two concurrent connections from contending on SQLite.
+            if not is_admitted or msg_type == "ping_room_state":
                 chk = SessionLocal()
                 try:
-                    p = (
-                        chk.query(HumanRoomParticipantModel)
-                        .filter(
-                            HumanRoomParticipantModel.room_id == room_id,
-                            HumanRoomParticipantModel.user_id == uid,
-                            HumanRoomParticipantModel.admission_status == "admitted",
-                        )
+                    current_room = (
+                        chk.query(HumanInterviewRoomModel)
+                        .filter(HumanInterviewRoomModel.id == room_id)
                         .first()
                     )
-                    is_admitted = bool(p)
+
+                    if not current_room or current_room.status == "ended":
+                        await websocket.close(
+                            code=4409,
+                            reason="Interview room closed",
+                        )
+                        break
+
+                    if current_room.creator_user_id == uid:
+                        is_admitted = True
+                    else:
+                        p = (
+                            chk.query(HumanRoomParticipantModel)
+                            .filter(
+                                HumanRoomParticipantModel.room_id == room_id,
+                                HumanRoomParticipantModel.user_id == uid,
+                            )
+                            .first()
+                        )
+
+                        if not p or p.admission_status == "rejected":
+                            await websocket.close(
+                                code=4403,
+                                reason="Room admission rejected",
+                            )
+                            break
+
+                        is_admitted = p.admission_status == "admitted"
+
                 finally:
                     chk.close()
+
             if not is_admitted:
-                await websocket.send_json({"type": "error", "detail": "Waiting for moderator admission."})
+                await websocket.send_json({
+                    "type": "error",
+                    "detail": "Waiting for creator admission.",
+                })
                 continue
 
-            if msg_type in ("webrtc_offer", "webrtc_answer", "webrtc_ice") and data.get("toUserId"):
+            if msg_type in (
+                "webrtc_offer",
+                "webrtc_answer",
+                "webrtc_ice",
+            ) and data.get("toUserId"):
                 await room_signal_hub.send_to_user(
                     room_id,
                     str(data["toUserId"]),
@@ -481,22 +561,43 @@ async def websocket_interview_room(websocket: WebSocket, room_id: str):
                         "candidate": data.get("candidate"),
                     },
                 )
+
             elif msg_type == "speaking_level":
-                level = max(0.0, min(1.0, float(data.get("level", 0.0) or 0.0)))
+                level = max(
+                    0.0,
+                    min(1.0, float(data.get("level", 0.0) or 0.0)),
+                )
                 await room_signal_hub.broadcast(
                     room_id,
-                    {"type": "speaking_level", "userId": uid, "level": level},
+                    {
+                        "type": "speaking_level",
+                        "userId": uid,
+                        "level": level,
+                    },
                     exclude_user_id=uid,
                 )
+
             elif msg_type == "slide_sync":
-                slide_idx = max(0, min(200, int(data.get("slideIndex", 0) or 0)))
+                slide_idx = max(
+                    0,
+                    min(200, int(data.get("slideIndex", 0) or 0)),
+                )
                 await room_signal_hub.broadcast(
                     room_id,
-                    {"type": "slide_sync", "userId": uid, "slideIndex": slide_idx},
+                    {
+                        "type": "slide_sync",
+                        "userId": uid,
+                        "slideIndex": slide_idx,
+                    },
                     exclude_user_id=uid,
                 )
+
     except WebSocketDisconnect:
+        pass
+
+    finally:
         room_signal_hub.disconnect(room_id, uid, websocket)
+
         await room_signal_hub.broadcast(
             room_id,
             {

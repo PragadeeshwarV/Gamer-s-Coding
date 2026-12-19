@@ -195,6 +195,7 @@ export function App() {
     refreshNotifications();
   };
 
+ 
   useEffect(() => {
     const unsubExpired = onAuthExpired(() => {
       setUser(null);
@@ -212,10 +213,12 @@ export function App() {
       const sp = new URLSearchParams(window.location.search);
       const ghCode = sp.get('code');
       const isGh = sp.get('github_oauth') === '1';
+
       if (isGh && ghCode) {
         const redirectUri = `${window.location.origin}/?github_oauth=1`;
         window.history.replaceState({}, '', window.location.pathname);
         setAuthChecking(true);
+
         void apiClient
           .exchangeGithubCode({
             code: ghCode,
@@ -231,26 +234,27 @@ export function App() {
             setAuthNotice(err instanceof Error ? err.message : 'GitHub sign in failed.');
           })
           .finally(() => setAuthChecking(false));
+
         return () => unsubExpired();
       }
     }
+
     if (getAuthToken() || getRefreshToken()) {
-      void apiClient
-        .getMe()
-        .then((res) => applyAuthenticatedUser(res.user, false))
-        .catch(() => {
-          setAuthToken(null);
-          setRefreshToken(null);
-          setUser(null);
-        })
-        .finally(() => setAuthChecking(false));
+      setAuthChecking(true);
+
+      void apiClient.logout().catch(() => {}).finally(() => {
+        setAuthToken(null);
+        setRefreshToken(null);
+        setUser(null);
+        setAuthChecking(false);
+      });
     } else {
       setAuthChecking(false);
     }
+
     return () => unsubExpired();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
   const handleChangeTheme = (nextTheme: ThemeId) => {
     setThemeId(nextTheme);
     void apiClient.updateTheme(nextTheme).catch(() => {});

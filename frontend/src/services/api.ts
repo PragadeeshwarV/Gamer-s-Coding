@@ -912,7 +912,11 @@ export const apiClient = {
       body: JSON.stringify(refreshToken ? { refreshToken } : {}),
     }),
 
-  logout: () => requestJson<{ loggedOut: boolean }>('/api/auth/logout', { method: 'POST' }),
+ logout: () =>
+  requestJson<{ loggedOut: boolean }>('/api/auth/logout', {
+    method: 'POST',
+    body: JSON.stringify({ refreshToken: getRefreshToken() }),
+  }),
   getMe: () => requestJson<{ user: AuthenticatedUser }>('/api/auth/me'),
   listAuthSessions: () =>
     requestJson<{

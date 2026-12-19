@@ -277,24 +277,44 @@ def refresh_auth_session(
 def logout_user(
     request: Request,
     response: Response,
+    req: Optional[RefreshRequest] = None,
     authorization: Optional[str] = Header(default=None),
     gc_refresh_token: Optional[str] = Cookie(default=None),
     db: Session = Depends(get_db),
 ):
+    revoked = False
+
     if authorization and authorization.lower().startswith("bearer "):
-        raw = authorization.split(" ", 1)[1].strip()
-        if raw:
-            tok_hash = hash_token(raw)
-            sess = db.query(AuthSessionModel).filter(AuthSessionModel.token_hash == tok_hash).first()
-            if sess:
-                sess.revoked_at = datetime.now(timezone.utc)
-                db.commit()
-    if gc_refresh_token:
-        rhash = hash_token(gc_refresh_token)
-        sess = db.query(AuthSessionModel).filter(AuthSessionModel.refresh_token_hash == rhash).first()
-        if sess:
-            sess.revoked_at = datetime.now(timezone.utc)
-            db.commit()
+        raw_access = authorization.split(" ", 1)[1].strip()
+        if raw_access:
+            access_hash = hash_token(raw_access)
+            session = (
+                db.query(AuthSessionModel)
+                .filter(AuthSessionModel.token_hash == access_hash)
+                .first()
+            )
+            if session and session.revoked_at is None:
+                session.revoked_at = datetime.now(timezone.utc)
+                revoked = True
+
+    raw_refresh = (
+        req.refreshToken if req and req.refreshToken else None
+    ) or gc_refresh_token
+
+    if raw_refresh:
+        refresh_hash = hash_token(raw_refresh)
+        session = (
+            db.query(AuthSessionModel)
+            .filter(AuthSessionModel.refresh_token_hash == refresh_hash)
+            .first()
+        )
+        if session and session.revoked_at is None:
+            session.revoked_at = datetime.now(timezone.utc)
+            revoked = True
+
+    if revoked:
+        db.commit()
+
     clear_refresh_cookie(response, request)
     return {"loggedOut": True}
 
