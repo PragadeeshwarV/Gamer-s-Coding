@@ -37,6 +37,7 @@ mobile/dist/
 database/*.db
 database/*.sqlite*
 database/private_recordings/
+database/private_presentations/
 backend/database/
 *.db
 *.sqlite*
@@ -52,6 +53,7 @@ backend/database/
 desktop/dist-electron/
 desktop/backend-bin/
 desktop/pyi-build/
+desktop/pyi-dist/
 android-app/android/.gradle/
 android-app/android/app/build/
 release-builds/

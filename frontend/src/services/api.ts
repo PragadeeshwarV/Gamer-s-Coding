@@ -110,6 +110,20 @@ export function getTraceWebSocketUrl(): string {
   return `ws://localhost:8000/ws/trace${qs}`;
 }
 
+export function getRoomWebSocketUrl(roomId: string): string {
+  const token = getAuthToken();
+  const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+  const base = getApiBase();
+  if (base) {
+    return `${base.replace(/^http/i, 'ws')}/ws/interview-room/${encodeURIComponent(roomId)}${qs}`;
+  }
+  if (typeof window !== 'undefined' && window.location?.host) {
+    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${wsProto}//${window.location.host}/ws/interview-room/${encodeURIComponent(roomId)}${qs}`;
+  }
+  return `ws://localhost:8000/ws/interview-room/${encodeURIComponent(roomId)}${qs}`;
+}
+
 const SESSION_KEY = 'gamers_coding_session_id';
 
 export function getClientSessionId(): string {
@@ -1114,8 +1128,173 @@ export const apiClient = {
     jobDescription?: string;
     skills?: string[];
     includeGroupDiscussion?: boolean;
+    includePresentation?: boolean;
+    strictMode?: boolean;
     topicFocus?: string;
   }) => requestJson<InterviewSessionDetail>('/api/interviews', { method: 'POST', body: JSON.stringify(payload) }),
+  getStageFearDrills: () =>
+    requestJson<{ drills: StageFearDrillItem[] }>('/api/interviews/presentations/drills'),
+  startStageFearPractice: (payload: { role: string; drillLevel: number; customTopic?: string }) =>
+    requestJson<InterviewSessionDetail>('/api/interviews/stage-fear-practice', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadPresentationFile: async (interviewId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const headers: Record<string, string> = { 'X-Session-Id': getClientSessionId() };
+    const authToken = getAuthToken();
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    const res = await fetch(`${getApiBase()}/api/interviews/${interviewId}/presentation/upload`, {
+      method: 'POST',
+      headers,
+      body: form,
+    });
+    if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { detail?: string };
+      throw new Error(errData.detail || `Presentation upload failed (HTTP ${res.status})`);
+    }
+    return res.json() as Promise<{ presentation: InterviewPresentationItem; interview: InterviewSessionDetail }>;
+  },
+  savePresentationSlides: (interviewId: string, payload: { presentationId?: string; slides: PresentationSlide[] }) =>
+    requestJson<{ presentation: InterviewPresentationItem; interview: InterviewSessionDetail }>(
+      `/api/interviews/${interviewId}/presentation/slides`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+  deliverPresentation: (
+    interviewId: string,
+    payload: { presentationId?: string; explanationTranscript: string; durationSec: number }
+  ) =>
+    requestJson<{
+      delivered: boolean;
+      evaluation: Record<string, unknown>;
+      presentation: InterviewPresentationItem;
+      interview: InterviewSessionDetail;
+    }>(`/api/interviews/${interviewId}/presentation/deliver`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  logInterviewIntegrityEvent: (
+    interviewId: string,
+    payload: {
+      eventType: 'tab_switch' | 'window_blur' | 'fullscreen_exit' | 'copy_attempt';
+      detail?: string;
+      roundId?: string;
+      roomId?: string;
+    }
+  ) =>
+    requestJson<AssessmentIntegrityEventItem>(`/api/interviews/${interviewId}/integrity-event`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // -------- Real Human Recruitment Rooms & Live Signaling --------
+  getRtcConfig: () =>
+    requestJson<{
+      iceServers: Array<{ urls: string; username?: string; credential?: string }>;
+      turnConfigured: boolean;
+      requiredEnvForTurn: string[];
+      note: string;
+    }>('/api/recruitment/rtc-config'),
+  getInterviewerProfile: () =>
+    requestJson<{ profile: InterviewerProfile }>('/api/recruitment/profile'),
+  updateInterviewerProfile: (payload: {
+    accountRole: 'candidate' | 'interviewer' | 'hiring_manager' | 'employer';
+    organizationName: string;
+    headline: string;
+    expertise: string[];
+    availabilitySlots: string[];
+    bio: string;
+  }) =>
+    requestJson<{ profile: InterviewerProfile }>('/api/recruitment/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  listHumanRooms: () =>
+    requestJson<{ rooms: HumanRoomSummary[] }>('/api/recruitment/rooms'),
+  createHumanRoom: (payload: {
+    roomType: 'technical_1on1' | 'hr_1on1' | 'group_discussion' | 'presentation_panel';
+    title: string;
+    role: string;
+    topic?: string;
+    description?: string;
+    scheduledFor?: string;
+    durationSec?: number;
+    maxParticipants?: number;
+    strictMode?: boolean;
+    isPublicOpenRoom?: boolean;
+    allowedEmails?: string[];
+    creatorRole?: 'candidate' | 'interviewer' | 'hr' | 'moderator' | 'panelist';
+  }) =>
+    requestJson<HumanInterviewRoomDetail>('/api/recruitment/rooms', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  joinHumanRoomByCode: (
+    roomCode: string,
+    participantRole: 'candidate' | 'interviewer' | 'hr' | 'moderator' | 'panelist' | 'gd_participant' = 'candidate'
+  ) =>
+    requestJson<HumanInterviewRoomDetail>(`/api/recruitment/rooms/join/${encodeURIComponent(roomCode)}`, {
+      method: 'POST',
+      body: JSON.stringify({ participantRole }),
+    }),
+  getHumanRoomDetail: (roomId: string) =>
+    requestJson<HumanInterviewRoomDetail>(`/api/recruitment/rooms/${roomId}`),
+  decideWaitingParticipant: (roomId: string, participantId: string, decision: 'admitted' | 'rejected') =>
+    requestJson<HumanInterviewRoomDetail>(`/api/recruitment/rooms/${roomId}/admit/${participantId}`, {
+      method: 'POST',
+      body: JSON.stringify({ decision }),
+    }),
+  updateHumanRoomState: (
+    roomId: string,
+    payload: { status?: 'scheduled' | 'waiting' | 'live' | 'ended'; currentSlideIndex?: number; activeSpeakerUserId?: string }
+  ) =>
+    requestJson<HumanInterviewRoomDetail>(`/api/recruitment/rooms/${roomId}/state`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateHumanParticipantControls: (
+    roomId: string,
+    payload: { handRaised?: boolean; isMuted?: boolean; cameraOn?: boolean }
+  ) =>
+    requestJson<HumanInterviewRoomDetail>(`/api/recruitment/rooms/${roomId}/hand`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  postHumanRoomMessage: (
+    roomId: string,
+    payload: { messageType?: 'chat' | 'transcript' | 'moderation'; content: string }
+  ) =>
+    requestJson<{ message: HumanRoomMessage }>(`/api/recruitment/rooms/${roomId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  submitHumanEvaluation: (
+    roomId: string,
+    payload: {
+      candidateUserId: string;
+      interviewId?: string;
+      stageType: string;
+      rubricScores: Record<string, number>;
+      overallScore: number;
+      recommendation: 'strong_hire' | 'hire' | 'hold' | 'no_hire' | 'pass' | 'needs_improvement';
+      strengths: string;
+      improvements: string;
+      detailedFeedback: string;
+    }
+  ) =>
+    requestJson<{ evaluation: HumanEvaluationItem }>(`/api/recruitment/rooms/${roomId}/evaluations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  reportHumanRoomIntegrity: (
+    roomId: string,
+    payload: { eventType: 'tab_switch' | 'window_blur' | 'fullscreen_exit' | 'copy_attempt'; detail?: string }
+  ) =>
+    requestJson<{ id: string; warningCount: number; actionTaken: string }>(
+      `/api/recruitment/rooms/${roomId}/integrity`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
   getInterviewDetail: (id: string) => requestJson<InterviewSessionDetail>(`/api/interviews/${id}`),
   submitInterviewAnswer: (
     id: string,
@@ -1559,7 +1738,7 @@ export interface InterviewTurnItem {
   speaker: 'interviewer' | 'gd_participant';
   speakerName: string;
   category: string;
-  questionKind: 'open' | 'mcq' | 'coding' | 'gd';
+  questionKind: 'open' | 'mcq' | 'coding' | 'gd' | 'presentation';
   mcqOptions: string[];
   mcqCorrectIndex: number | null;
   mcqSelectedIndex: number | null;
@@ -1612,15 +1791,195 @@ export interface InterviewSessionDetail {
   jobDescription: string;
   skills: string[];
   status: string;
+  strictMode?: boolean;
+  stageFearPractice?: boolean;
+  selectionStatus?: string;
   currentRoundIndex: number;
   overallScore: number;
   codingProblem: BattleProblem | null;
+  activePresentation?: InterviewPresentationItem | null;
+  presentations?: InterviewPresentationItem[];
+  integrityEvents?: AssessmentIntegrityEventItem[];
   latestRecording?: InterviewRecordingItem | null;
-  rounds: Array<{ id: string; roundIndex: number; roundType: string; interviewer: InterviewPersona; title: string; status: string; score: number; feedback: string }>;
+  rounds: Array<{
+    id: string;
+    roundIndex: number;
+    roundType: string;
+    interviewer: InterviewPersona;
+    title: string;
+    status: string;
+    score: number;
+    passingThreshold?: number;
+    isMandatory?: boolean;
+    attemptCount?: number;
+    maxAttempts?: number;
+    durationLimitSec?: number;
+    feedback: string;
+  }>;
   turns: InterviewTurnItem[];
   report: InterviewReportDetail | null;
   createdAt: string | null;
   updatedAt: string | null;
+}
+
+export interface PresentationSlide {
+  index: number;
+  title: string;
+  bullets: string[];
+  speakerNotes?: string;
+  rawText?: string;
+}
+
+export interface InterviewPresentationItem {
+  id: string;
+  interviewId: string | null;
+  roundId: string | null;
+  role: string;
+  title: string;
+  topic: string;
+  problemStatement: string;
+  expectedContent: string[];
+  evaluationCriteria: string[];
+  fileName: string;
+  fileMime: string;
+  slides: PresentationSlide[];
+  slideCount: number;
+  explanationTranscript: string;
+  deliveryDurationSec: number;
+  stageFearPractice: boolean;
+  status: 'assigned' | 'slides_ready' | 'delivered' | 'evaluated';
+  score: number;
+  evaluation: {
+    passed?: boolean;
+    overallScore?: number;
+    criteria?: Record<string, number>;
+    strengths?: string[];
+    gaps?: string[];
+    summary?: string;
+  };
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface StageFearDrillItem {
+  level: number;
+  id: string;
+  title: string;
+  durationSec: number;
+  prompt: string;
+  expectedContent: string[];
+}
+
+export interface AssessmentIntegrityEventItem {
+  id: string;
+  eventType: string;
+  detail: string;
+  warningCount: number;
+  actionTaken: string;
+  createdAt: string | null;
+}
+
+export interface InterviewerProfile {
+  userId: string;
+  fullName: string;
+  accountRole: 'candidate' | 'interviewer' | 'hiring_manager' | 'employer';
+  organizationName: string;
+  headline: string;
+  expertise: string[];
+  availabilitySlots: string[];
+  verifiedEmployer: boolean;
+  bio: string;
+}
+
+export interface HumanRoomSummary {
+  id: string;
+  roomCode: string;
+  roomType: 'technical_1on1' | 'hr_1on1' | 'group_discussion' | 'presentation_panel';
+  title: string;
+  role: string;
+  topic: string;
+  status: 'scheduled' | 'waiting' | 'live' | 'ended';
+  strictMode: boolean;
+  isPublicOpenRoom: boolean;
+  isCreator: boolean;
+  scheduledFor: string | null;
+  participantCount: number;
+  createdAt: string | null;
+}
+
+export interface HumanRoomParticipant {
+  id: string;
+  userId: string;
+  displayName: string;
+  participantRole: string;
+  admissionStatus: 'invited' | 'waiting' | 'admitted' | 'rejected' | 'left';
+  handRaised: boolean;
+  isMuted: boolean;
+  cameraOn: boolean;
+  online: boolean;
+  joinedAt: string | null;
+}
+
+export interface HumanRoomMessage {
+  id: string;
+  userId: string;
+  senderName: string;
+  senderRole: string;
+  messageType: 'chat' | 'transcript' | 'moderation';
+  content: string;
+  createdAt: string | null;
+}
+
+export interface HumanEvaluationItem {
+  id: string;
+  roomId: string;
+  evaluatorUserId: string;
+  candidateUserId: string;
+  stageType: string;
+  rubricScores: Record<string, number>;
+  overallScore: number;
+  recommendation: string;
+  strengths: string;
+  improvements: string;
+  detailedFeedback: string;
+  createdAt: string | null;
+}
+
+export interface HumanInterviewRoomDetail {
+  id: string;
+  roomCode: string;
+  creatorUserId: string;
+  roomType: 'technical_1on1' | 'hr_1on1' | 'group_discussion' | 'presentation_panel';
+  title: string;
+  role: string;
+  topic: string;
+  description: string;
+  scheduledFor: string | null;
+  durationSec: number;
+  status: 'scheduled' | 'waiting' | 'live' | 'ended';
+  isPublicOpenRoom: boolean;
+  maxParticipants: number;
+  strictMode: boolean;
+  allowedEmails: string[];
+  activeSpeakerUserId: string | null;
+  currentSlideIndex: number;
+  isModerator: boolean;
+  myAdmissionStatus: 'invited' | 'waiting' | 'admitted' | 'rejected' | 'left' | null;
+  myParticipantRole: string | null;
+  participants: HumanRoomParticipant[];
+  messages: HumanRoomMessage[];
+  evaluations: HumanEvaluationItem[];
+  integrityEvents: Array<{
+    id: string;
+    userId: string;
+    eventType: string;
+    detail: string;
+    warningCount: number;
+    actionTaken: string;
+    createdAt: string | null;
+  }>;
+  humanPresenceNotice: string;
+  createdAt: string | null;
 }
 
 export function getExplanationForLevel(

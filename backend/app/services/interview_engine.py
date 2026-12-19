@@ -13,10 +13,13 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..core.database import (
+    AssessmentIntegrityEventModel,
+    InterviewPresentationModel,
     InterviewReportModel,
     InterviewRoundModel,
     InterviewSessionModel,
     InterviewTurnModel,
+    QuestionExposureModel,
 )
 from .ai_tutor import resolve_gemini_api_key, resolve_gemini_model
 from .battles_service import BATTLE_PROBLEMS, evaluate_sandbox_test_cases
@@ -121,10 +124,12 @@ def build_rounds_for_config(
     role: str,
     experience_level: str,
     include_gd: bool = True,
+    include_presentation: bool = True,
 ) -> List[Dict[str, Any]]:
     role_meta = ROLE_DEFINITIONS.get(role, ROLE_DEFINITIONS["Software Developer"])
     track = role_meta["track"]
     lvl = (experience_level or "fresher").lower()
+    base_threshold = 65.0 if lvl == "experienced" else 58.0
 
     rounds: List[Dict[str, Any]] = []
     if lvl in ("beginner", "fresher", "internship"):
@@ -134,14 +139,20 @@ def build_rounds_for_config(
                 "interviewer": "owl",
                 "title": "Aptitude & Analytical Reasoning",
                 "categories": ["aptitude", "logical"],
+                "passingThreshold": base_threshold,
+                "maxAttempts": 2,
+                "durationLimitSec": 600,
             }
         )
     rounds.append(
         {
             "roundType": "screening",
             "interviewer": "mayura",
-            "title": "Introduction & Background Screening",
+            "title": "Application, Background & Screening",
             "categories": ["introduction", "resume"],
+            "passingThreshold": 55.0,
+            "maxAttempts": 2,
+            "durationLimitSec": 600,
         }
     )
 
@@ -296,6 +307,27 @@ def build_rounds_for_config(
                 "interviewer": "owl",
                 "title": "Panel Group Discussion",
                 "categories": ["group_discussion"],
+                "passingThreshold": base_threshold,
+                "maxAttempts": 2,
+                "durationLimitSec": 720,
+            }
+        )
+
+    if include_presentation:
+        pres_title = (
+            "Business Case Presentation & Q&A"
+            if track in ("data", "product")
+            else "Project Presentation & Panel Q&A"
+        )
+        rounds.append(
+            {
+                "roundType": "presentation",
+                "interviewer": "lion",
+                "title": pres_title,
+                "categories": ["project", "presentation"],
+                "passingThreshold": 60.0,
+                "maxAttempts": 2,
+                "durationLimitSec": 420 if lvl == "experienced" else 300,
             }
         )
 
@@ -306,6 +338,9 @@ def build_rounds_for_config(
                 "interviewer": "elephant",
                 "title": "Managerial Ownership & Decision-Making",
                 "categories": ["managerial", "behavioural"],
+                "passingThreshold": base_threshold,
+                "maxAttempts": 2,
+                "durationLimitSec": 900,
             }
         )
 
@@ -313,10 +348,18 @@ def build_rounds_for_config(
         {
             "roundType": "final_hr",
             "interviewer": "elephant",
-            "title": "Behavioural & Final HR Panel",
+            "title": "Conversational HR Interview",
             "categories": ["behavioural", "hr"],
+            "passingThreshold": 58.0,
+            "maxAttempts": 2,
+            "durationLimitSec": 900,
         }
     )
+    for r in rounds:
+        r.setdefault("passingThreshold", base_threshold)
+        r.setdefault("isMandatory", True)
+        r.setdefault("maxAttempts", 2)
+        r.setdefault("durationLimitSec", 900)
     return rounds
 
 
@@ -1025,14 +1068,57 @@ def generate_interviewer_clarification(
     return {"reply": reply, "aiProvider": "adaptive-engine"}
 
 
-def get_user_historical_questions(db: Session, user_id: Optional[str], session_id: str, limit: int = 80) -> List[str]:
+def record_question_exposure(
+    db: Session,
+    user_id: Optional[str],
+    role: str,
+    category: str,
+    question_text: str,
+) -> None:
+    if not user_id or not question_text.strip():
+        return
+    fp = question_fingerprint(question_text)
+    exists = (
+        db.query(QuestionExposureModel.id)
+        .filter(QuestionExposureModel.user_id == user_id, QuestionExposureModel.question_fingerprint == fp)
+        .first()
+    )
+    if exists:
+        return
+    db.add(
+        QuestionExposureModel(
+            id=f"qexp_{uuid.uuid4().hex[:12]}",
+            user_id=user_id,
+            category=category,
+            role=role,
+            question_fingerprint=fp,
+            question_text=question_text,
+        )
+    )
+
+
+def get_user_historical_questions(db: Session, user_id: Optional[str], session_id: str, limit: int = 120) -> List[str]:
+    seen: List[str] = []
+    if user_id:
+        exp_rows = (
+            db.query(QuestionExposureModel.question_text)
+            .filter(QuestionExposureModel.user_id == user_id)
+            .order_by(QuestionExposureModel.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+        seen.extend(r[0] for r in exp_rows if r[0])
+
     q = db.query(InterviewTurnModel.question_text)
     if user_id:
-        q = q.filter(or_(InterviewTurnModel.user_id == user_id, InterviewTurnModel.session_id == session_id))
+        q = q.filter(InterviewTurnModel.user_id == user_id)
     else:
         q = q.filter(InterviewTurnModel.session_id == session_id)
     rows = q.order_by(InterviewTurnModel.created_at.desc()).limit(limit).all()
-    return [r[0] for r in rows if r[0]]
+    for r in rows:
+        if r[0] and r[0] not in seen:
+            seen.append(r[0])
+    return seen
 
 
 def generate_group_discussion_responses(
@@ -1040,45 +1126,94 @@ def generate_group_discussion_responses(
     user_message: str,
     existing_turns: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
+    sig = _extract_candidate_signals(user_message)
+    words = re.findall(r"[A-Za-z0-9']+", user_message or "")
+    unique_ratio = len({w.lower() for w in words}) / max(1, len(words))
+    is_spam = len(words) > 12 and unique_ratio < 0.35
+
+    if len(words) < 8 or is_spam:
+        owl_reply = (
+            "Moderator note (AI Practice): Please share a concise, reasoned point addressing the group discussion topic "
+            "directly rather than repeating words or filler."
+        )
+        return {
+            "panelTurns": [{"speaker": "owl", "speakerName": "Owl (Moderator · AI Practice)", "message": owl_reply}],
+            "evaluation": {
+                "overallScore": 36.0,
+                "criteria": {"technicalAccuracy": 35, "reasoning": 32, "clarity": 38, "practicalUnderstanding": 35},
+                "strengths": [],
+                "gaps": ["Present a focused argument with reasoning, respect previous viewpoints, or synthesize a trade-off."],
+                "summary": "Group discussion contribution was too brief or repetitive to satisfy constructive participation criteria.",
+                "aiProvider": "adaptive-engine",
+            },
+        }
+
+    api_key = resolve_gemini_api_key()
+    if api_key:
+        try:
+            client = genai.Client(api_key=api_key)
+            model_name = resolve_gemini_model()
+            prior = "\n".join(f"{t.get('speakerName', 'Panelist')}: {t.get('message', '')}" for t in existing_turns[-4:])
+            prompt = (
+                f"You are simulating a realistic Group Discussion PRACTICE session (never pretend panelists are real humans).\n"
+                f"Topic: {topic}\n"
+                f"Previous turns:\n{prior}\n\n"
+                f"Candidate just said: \"{user_message}\"\n\n"
+                "Generate 2-3 natural, realistic responses from distinct AI Practice Panelists "
+                "('Owl (Analytical · AI Practice)', 'Fox (Engineering · AI Practice)', 'Elephant (Moderator · AI Practice)') "
+                "where at least one builds on or constructively challenges a specific phrase from the candidate, "
+                "and return an objective evaluation JSON.\n"
+                "Strict JSON: {\"panelTurns\":[{\"speaker\":\"owl\",\"speakerName\":\"...\",\"message\":\"...\"}],\"evaluation\":{\"overallScore\":0-100,\"criteria\":{\"technicalAccuracy\":0-100,\"reasoning\":0-100,\"clarity\":0-100,\"practicalUnderstanding\":0-100},\"strengths\":[\"...\"],\"gaps\":[\"...\"],\"summary\":\"...\"}}"
+            )
+            resp = client.models.generate_content(model=model_name, contents=prompt)
+            raw = (resp.text or "").strip().strip("`")
+            if raw.lower().startswith("json"):
+                raw = raw[4:].strip()
+            parsed = json.loads(raw)
+            if isinstance(parsed.get("panelTurns"), list) and parsed.get("evaluation"):
+                ev = parsed["evaluation"]
+                ev["aiProvider"] = f"gemini:{model_name}"
+                return {"panelTurns": parsed["panelTurns"][:3], "evaluation": ev}
+        except Exception:
+            pass
+
     lower = user_message.lower()
     mentions_risk = any(k in lower for k in ("test", "review", "security", "bug", "hallucinat", "risk", "verify", "quality"))
     mentions_speed = any(k in lower for k in ("fast", "speed", "productiv", "boilerplate", "ship", "automate", "scale"))
 
     owl_reply = (
-        "I appreciate your point on verification and risk controls. Even if initial drafting is faster, "
-        "unreviewed assumptions in auth, SQL, or concurrency paths create compounding technical debt unless automated tests catch them."
+        "Building on your caution about verification: unreviewed assumptions in auth, SQL, or concurrency paths "
+        "compound debt rapidly unless automated regression suites catch them."
         if mentions_risk
-        else "Adding a conceptual lens to your point: speed only helps if correctness is measurable. What concrete quality gate—unit tests, static analysis, or code review—keeps defect rates bounded?"
+        else "Looking closely at the reasoning gap in what was just raised: speed only improves outcomes when correctness is measurable. What concrete verification gate keeps defects bounded?"
     )
     fox_reply = (
-        "Building on Owl's point and your stance: in day-to-day coding, pairing fast prototyping with deterministic test harnesses "
-        "gives the best of both worlds—boilerplate drops while edge cases stay verified."
+        "Taking the opposing trade-off: deterministic scaffolding and fast iteration let small teams ship and test earlier, provided engineers own every line."
         if mentions_speed
-        else "From a hands-on engineering view, automating repetitive scaffolding frees time for hard algorithmic and architecture problems, provided engineers still trace every line."
+        else "Adding an engineering angle: automating repetitive scaffolding frees time for harder system boundaries, as long as code review stays strict."
     )
     elephant_reply = (
-        "Looking at team ownership: tools don't own production outages—engineers do. How would you coach junior teammates so they learn fundamentals rather than blindly trusting generated code?"
+        "Moderator check-in: we have heard both velocity and risk perspectives. How would you summarize a balanced team standard everyone can follow?"
     )
 
-    sig = _extract_candidate_signals(user_message)
-    score = min(94, 48 + min(24, sig["wordCount"]) + (12 if sig["hasReasoning"] else 4) + (10 if (mentions_risk or mentions_speed) else 2))
+    score = min(92, 48 + min(20, sig["wordCount"] // 2) + (14 if sig["hasReasoning"] else 4) + (10 if (mentions_risk or mentions_speed) else 2))
     return {
         "panelTurns": [
-            {"speaker": "owl", "speakerName": "Owl (Analytical)", "message": owl_reply},
-            {"speaker": "fox", "speakerName": "Fox (Engineering)", "message": fox_reply},
-            {"speaker": "elephant", "speakerName": "Elephant (Leadership)", "message": elephant_reply},
+            {"speaker": "owl", "speakerName": "Owl (Analytical · AI Practice)", "message": owl_reply},
+            {"speaker": "fox", "speakerName": "Fox (Engineering · AI Practice)", "message": fox_reply},
+            {"speaker": "elephant", "speakerName": "Elephant (Moderator · AI Practice)", "message": elephant_reply},
         ],
         "evaluation": {
             "overallScore": float(score),
             "criteria": {
                 "technicalAccuracy": score,
                 "reasoning": min(95, score + (5 if sig["hasReasoning"] else -4)),
-                "clarity": min(95, 50 + min(35, sig["wordCount"])),
+                "clarity": min(95, 55 + min(30, int(unique_ratio * 40))),
                 "practicalUnderstanding": score,
             },
-            "strengths": ["Engaged constructively with the group topic."],
+            "strengths": ["Responded constructively to the group discussion prompt."],
             "gaps": [] if sig["hasReasoning"] else ["Support your stance with a concrete trade-off or team example."],
-            "summary": "Evaluated participation, relevance, and clarity in Group Discussion.",
+            "summary": "Evaluated reasoning quality, listening relevance, and clarity in Group Discussion (AI Practice).",
             "aiProvider": "adaptive-engine",
         },
     }
@@ -1105,8 +1240,24 @@ def compile_interview_report(db: Session, interview: InterviewSessionModel) -> I
     else:
         overall = round(sum(completed_scores) / len(completed_scores), 1)
 
-    pass_threshold = 64.0 if (interview.experience_level or "").lower() == "experienced" else 58.0
-    passed = overall >= pass_threshold and all(r.status != "failed" for r in rounds)
+    pass_threshold = 65.0 if (interview.experience_level or "").lower() == "experienced" else 58.0
+    mandatory_incomplete = any(
+        (r.is_mandatory if r.is_mandatory is not None else True) and r.status in ("locked", "active", "failed")
+        for r in rounds
+    )
+    passed = overall >= pass_threshold and not mandatory_incomplete and all(r.status != "failed" for r in rounds)
+
+    integrity_events = (
+        db.query(AssessmentIntegrityEventModel)
+        .filter(AssessmentIntegrityEventModel.interview_id == interview.id)
+        .order_by(AssessmentIntegrityEventModel.created_at.asc())
+        .all()
+    )
+    presentations = (
+        db.query(InterviewPresentationModel)
+        .filter(InterviewPresentationModel.interview_id == interview.id)
+        .all()
+    )
 
     strengths: List[str] = []
     weaknesses: List[str] = []
@@ -1144,10 +1295,17 @@ def compile_interview_report(db: Session, interview: InterviewSessionModel) -> I
         "domain": interview.domain,
         "experienceLevel": interview.experience_level,
         "difficulty": interview.difficulty,
+        "strictMode": bool(interview.strict_mode),
+        "stageFearPractice": bool(interview.stage_fear_practice),
+        "selectionStatus": (
+            "practice_completed"
+            if interview.stage_fear_practice
+            else ("passed_all_stages" if passed else "needs_improvement")
+        ),
         "overallScore": overall,
         "passed": passed,
         "disclaimer": (
-            "Practice Simulation Notice: All interviewers are AI characters and scores are practice "
+            "Practice Simulation Notice: All interviewers in AI Practice Mode are AI personas and scores are practice "
             "assessments designed to improve readiness — not official employer decisions or job offers."
         ),
         "rounds": [
@@ -1159,9 +1317,38 @@ def compile_interview_report(db: Session, interview: InterviewSessionModel) -> I
                 "interviewer": INTERVIEWER_PERSONAS.get(r.interviewer_animal, INTERVIEWER_PERSONAS["mayura"]),
                 "status": r.status,
                 "score": round(r.score or 0.0, 1),
+                "passingThreshold": round(r.passing_threshold or pass_threshold, 1),
+                "isMandatory": bool(r.is_mandatory if r.is_mandatory is not None else True),
+                "attemptCount": int(r.attempt_count or 0),
+                "maxAttempts": int(r.max_attempts or 2),
                 "feedback": r.feedback or "",
             }
             for r in rounds
+        ],
+        "integritySummary": {
+            "totalEvents": len(integrity_events),
+            "events": [
+                {
+                    "id": ev.id,
+                    "eventType": ev.event_type,
+                    "detail": ev.detail,
+                    "warningCount": ev.warning_count,
+                    "actionTaken": ev.action_taken,
+                    "createdAt": ev.created_at.isoformat() if ev.created_at else None,
+                }
+                for ev in integrity_events[:30]
+            ],
+        },
+        "presentations": [
+            {
+                "id": p.id,
+                "topic": p.topic,
+                "fileName": p.file_name,
+                "slideCount": p.slide_count,
+                "score": round(p.score or 0.0, 1),
+                "status": p.status,
+            }
+            for p in presentations
         ],
         "transcript": [
             {
@@ -1216,6 +1403,7 @@ def compile_interview_report(db: Session, interview: InterviewSessionModel) -> I
         db.add(report_row)
 
     interview.overall_score = overall
+    interview.selection_status = report_data["selectionStatus"]
     interview.status = "completed" if passed else "failed"
     interview.updated_at = datetime.now(timezone.utc)
     db.commit()

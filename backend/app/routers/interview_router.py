@@ -5,12 +5,14 @@ import json
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..core.database import (
+    AssessmentIntegrityEventModel,
+    InterviewPresentationModel,
     InterviewRecordingModel,
     InterviewReportModel,
     InterviewRoundModel,
@@ -39,6 +41,16 @@ from ..services.interview_engine import (
     get_user_historical_questions,
     pick_unique_question_for_category,
     question_fingerprint,
+    record_question_exposure,
+)
+from ..services.presentation_service import (
+    MAX_PRESENTATION_BYTES,
+    STAGE_FEAR_DRILLS,
+    build_presentation_assignment,
+    evaluate_presentation_delivery,
+    generate_presentation_qa_question,
+    save_uploaded_presentation_file,
+    serialize_presentation,
 )
 from ..services.recording_service import purge_expired_recordings, serialize_recording
 
@@ -70,7 +82,33 @@ class StartInterviewRequest(BaseModel):
     jobDescription: str = Field(default="", max_length=6000)
     skills: List[str] = Field(default_factory=list)
     includeGroupDiscussion: bool = Field(default=True)
+    includePresentation: bool = Field(default=True)
+    strictMode: bool = Field(default=False)
     topicFocus: str = Field(default="mixed", max_length=64)
+
+
+class StageFearPracticeRequest(BaseModel):
+    role: str = Field(default="Software Developer", min_length=2, max_length=120)
+    drillLevel: int = Field(default=1, ge=1, le=3)
+    customTopic: str = Field(default="", max_length=200)
+
+
+class PresentationSlidesSaveRequest(BaseModel):
+    presentationId: Optional[str] = None
+    slides: List[Dict[str, Any]] = Field(default_factory=list, min_length=1, max_length=40)
+
+
+class PresentationDeliverRequest(BaseModel):
+    presentationId: Optional[str] = None
+    explanationTranscript: str = Field(..., max_length=25000)
+    durationSec: float = Field(default=60.0, ge=0.0, le=3600.0)
+
+
+class IntegrityEventRequest(BaseModel):
+    eventType: str = Field(..., pattern="^(tab_switch|window_blur|fullscreen_exit|copy_attempt)$")
+    detail: str = Field(default="", max_length=500)
+    roundId: Optional[str] = None
+    roomId: Optional[str] = None
 
 
 class SubmitAnswerRequest(BaseModel):
@@ -87,6 +125,55 @@ class ClarifyTurnRequest(BaseModel):
     turnId: Optional[str] = None
     intent: str = Field(default="clarify", pattern="^(clarify|repeat)$")
     utterance: str = Field(default="", max_length=2000)
+
+
+def _ensure_presentation_for_round(
+    db: Session,
+    interview: InterviewSessionModel,
+    round_row: InterviewRoundModel,
+    uid: str,
+    stage_fear_practice: bool = False,
+    drill_level: int = 1,
+    custom_topic: str = "",
+) -> InterviewPresentationModel:
+    existing = (
+        db.query(InterviewPresentationModel)
+        .filter(
+            InterviewPresentationModel.interview_id == interview.id,
+            InterviewPresentationModel.round_id == round_row.id,
+        )
+        .first()
+    )
+    if existing:
+        return existing
+
+    spec = build_presentation_assignment(
+        role=interview.role,
+        company_style=interview.company_style,
+        experience_level=interview.experience_level,
+        stage_fear_practice=stage_fear_practice,
+        drill_level=drill_level,
+    )
+    topic = custom_topic.strip() or spec["topic"]
+    row = InterviewPresentationModel(
+        id=f"pres_{uuid.uuid4().hex[:10]}",
+        interview_id=interview.id,
+        round_id=round_row.id,
+        user_id=uid,
+        role=interview.role,
+        title=round_row.title,
+        topic=topic,
+        problem_statement=spec["problemStatement"],
+        expected_content_json=json.dumps(spec["expectedContent"]),
+        evaluation_criteria_json=json.dumps(spec["evaluationCriteria"]),
+        slides_json=json.dumps(spec["defaultSlides"]),
+        slide_count=len(spec["defaultSlides"]),
+        stage_fear_practice=stage_fear_practice,
+        status="assigned",
+    )
+    db.add(row)
+    db.flush()
+    return row
 
 
 def _serialize_interview(interview: InterviewSessionModel, db: Session) -> Dict[str, Any]:
@@ -109,12 +196,29 @@ def _serialize_interview(interview: InterviewSessionModel, db: Session) -> Dict[
         .order_by(InterviewRecordingModel.created_at.desc())
         .first()
     )
+    presentations = (
+        db.query(InterviewPresentationModel)
+        .filter(InterviewPresentationModel.interview_id == interview.id)
+        .order_by(InterviewPresentationModel.created_at.asc())
+        .all()
+    )
+    integrity_events = (
+        db.query(AssessmentIntegrityEventModel)
+        .filter(AssessmentIntegrityEventModel.interview_id == interview.id)
+        .order_by(AssessmentIntegrityEventModel.created_at.asc())
+        .all()
+    )
     cfg = json.loads(interview.config_json or "{}")
     active_round = next((r for r in rounds if r.status == "active"), None)
     coding_problem = None
     if active_round and active_round.round_type == "live_coding":
         prob_id = cfg.get("codingProblemId") or BATTLE_PROBLEMS[0]["id"]
         coding_problem = get_battle_problem(prob_id) or BATTLE_PROBLEMS[0]
+    active_presentation = None
+    if active_round and active_round.round_type == "presentation":
+        active_pres_row = next((p for p in presentations if p.round_id == active_round.id), None)
+        if active_pres_row:
+            active_presentation = serialize_presentation(active_pres_row)
 
     return {
         "id": interview.id,
@@ -132,9 +236,25 @@ def _serialize_interview(interview: InterviewSessionModel, db: Session) -> Dict[
         "jobDescription": interview.job_description or "",
         "skills": json.loads(interview.skills_json or "[]"),
         "status": interview.status,
+        "strictMode": bool(interview.strict_mode),
+        "stageFearPractice": bool(interview.stage_fear_practice),
+        "selectionStatus": interview.selection_status or "in_progress",
         "currentRoundIndex": interview.current_round_index,
         "overallScore": round(interview.overall_score or 0.0, 1),
         "codingProblem": coding_problem,
+        "activePresentation": active_presentation,
+        "presentations": [serialize_presentation(p) for p in presentations],
+        "integrityEvents": [
+            {
+                "id": ev.id,
+                "eventType": ev.event_type,
+                "detail": ev.detail,
+                "warningCount": ev.warning_count,
+                "actionTaken": ev.action_taken,
+                "createdAt": ev.created_at.isoformat() if ev.created_at else None,
+            }
+            for ev in integrity_events[-30:]
+        ],
         "latestRecording": serialize_recording(latest_rec, db) if latest_rec else None,
         "rounds": [
             {
@@ -145,6 +265,11 @@ def _serialize_interview(interview: InterviewSessionModel, db: Session) -> Dict[
                 "title": r.title,
                 "status": r.status,
                 "score": round(r.score or 0.0, 1),
+                "passingThreshold": round(r.passing_threshold or 60.0, 1),
+                "isMandatory": bool(r.is_mandatory if r.is_mandatory is not None else True),
+                "attemptCount": int(r.attempt_count or 0),
+                "maxAttempts": int(r.max_attempts or 2),
+                "durationLimitSec": int(r.duration_limit_sec or 900),
                 "feedback": r.feedback or "",
             }
             for r in rounds
@@ -316,11 +441,16 @@ def start_interview(
         config_json=json.dumps(
             {
                 "includeGroupDiscussion": req.includeGroupDiscussion,
+                "includePresentation": req.includePresentation,
+                "strictMode": req.strictMode,
                 "topicFocus": req.topicFocus,
                 "codingProblemId": chosen_prob["id"],
             }
         ),
         status="active",
+        strict_mode=req.strictMode,
+        stage_fear_practice=False,
+        selection_status="in_progress",
         current_round_index=0,
         created_at=now,
         updated_at=now,
@@ -339,6 +469,10 @@ def start_interview(
             interviewer_animal="mayura",
             title=f"Interview Readiness Practice ({req.role})",
             status="active",
+            is_mandatory=False,
+            passing_threshold=55.0,
+            max_attempts=5,
+            duration_limit_sec=1200,
             started_at=now,
         )
         db.add(round_row)
@@ -356,6 +490,7 @@ def start_interview(
             existing_questions=history_questions,
             job_description=req.jobDescription,
         )
+        record_question_exposure(db, uid, req.role, q_data["category"], q_data["question"])
         turn = InterviewTurnModel(
             id=f"trn_{uuid.uuid4().hex[:10]}",
             interview_id=iid,
@@ -380,6 +515,7 @@ def start_interview(
             role=req.role,
             experience_level=req.experienceLevel,
             include_gd=req.includeGroupDiscussion,
+            include_presentation=req.includePresentation,
         )
         round_rows: List[InterviewRoundModel] = []
         for idx, spec in enumerate(blueprint):
@@ -391,6 +527,10 @@ def start_interview(
                 interviewer_animal=spec["interviewer"],
                 title=spec["title"],
                 status="active" if idx == 0 else "locked",
+                passing_threshold=float(spec.get("passingThreshold", 60.0)),
+                is_mandatory=bool(spec.get("isMandatory", True)),
+                max_attempts=int(spec.get("maxAttempts", 2)),
+                duration_limit_sec=int(spec.get("durationLimitSec", 900)),
                 started_at=now if idx == 0 else None,
             )
             db.add(rr)
@@ -409,6 +549,7 @@ def start_interview(
             existing_questions=history_questions,
             job_description=req.jobDescription,
         )
+        record_question_exposure(db, uid, req.role, q_data["category"], q_data["question"])
         turn = InterviewTurnModel(
             id=f"trn_{uuid.uuid4().hex[:10]}",
             interview_id=iid,
@@ -429,6 +570,96 @@ def start_interview(
         )
         db.add(turn)
 
+    db.commit()
+    return _serialize_interview(interview, db)
+
+
+@router.get("/presentations/drills")
+def get_stage_fear_drills(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
+    return {"drills": STAGE_FEAR_DRILLS}
+
+
+@router.post("/stage-fear-practice")
+def start_stage_fear_practice(
+    req: StageFearPracticeRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _user, uid, sid = _resolve_identity(authorization, x_session_id, db)
+    iid = f"int_{uuid.uuid4().hex[:10]}"
+    now = datetime.now(timezone.utc)
+    interview = InterviewSessionModel(
+        id=iid,
+        user_id=uid,
+        session_id=sid,
+        mode="preparation",
+        role=req.role.strip(),
+        company_style="Stage-Fear Confidence Practice",
+        domain="Communication & Presentation",
+        experience_level="fresher",
+        difficulty="adaptive",
+        language="python",
+        job_description="Optional presentation confidence practice (does not count toward official selection).",
+        skills_json="[]",
+        config_json=json.dumps({"drillLevel": req.drillLevel, "includePresentation": True, "includeGroupDiscussion": False}),
+        status="active",
+        strict_mode=False,
+        stage_fear_practice=True,
+        selection_status="practice_completed",
+        current_round_index=0,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(interview)
+    db.flush()
+    rr = InterviewRoundModel(
+        id=f"rnd_{uuid.uuid4().hex[:10]}",
+        interview_id=iid,
+        round_index=0,
+        round_type="presentation",
+        interviewer_animal="mayura",
+        title=f"Stage-Fear Practice — Level {req.drillLevel}",
+        status="active",
+        is_mandatory=False,
+        passing_threshold=50.0,
+        max_attempts=5,
+        duration_limit_sec=300,
+        started_at=now,
+    )
+    db.add(rr)
+    db.flush()
+    pres = _ensure_presentation_for_round(
+        db,
+        interview,
+        rr,
+        uid,
+        stage_fear_practice=True,
+        drill_level=req.drillLevel,
+        custom_topic=req.customTopic,
+    )
+    db.add(
+        InterviewTurnModel(
+            id=f"trn_{uuid.uuid4().hex[:10]}",
+            interview_id=iid,
+            round_id=rr.id,
+            user_id=uid,
+            session_id=sid,
+            turn_index=0,
+            speaker="interviewer",
+            speaker_name="Mayura (AI Presentation Coach · Practice Only)",
+            category="presentation",
+            question_kind="presentation",
+            question_text=f"Practice Presentation: {pres.topic}. Review or upload slides, then explain your solution aloud clearly within the timer.",
+            question_fingerprint=question_fingerprint(pres.topic),
+            why_asked="Builds calm presentation structure and Q&A readiness without affecting official recruitment scores.",
+            competencies_json=json.dumps(["Clarity", "Structure", "Confidence"]),
+        )
+    )
     db.commit()
     return _serialize_interview(interview, db)
 
@@ -487,13 +718,33 @@ def submit_interview_answer(
     target_turn = None
     if req.turnId:
         target_turn = next((t for t in all_turns if t.id == req.turnId), None)
+        if target_turn and target_turn.round_id != active_round.id:
+            raise HTTPException(status_code=403, detail="Cannot submit answers for a locked or inactive stage.")
     if target_turn is None:
-        target_turn = next((t for t in reversed(all_turns) if not (t.candidate_answer or "").strip()), None)
+        target_turn = next(
+            (t for t in reversed(all_turns) if t.round_id == active_round.id and not (t.candidate_answer or "").strip()),
+            None,
+        )
     if target_turn is None:
         raise HTTPException(status_code=400, detail="All questions in the current round are already answered.")
 
     if not req.answer.strip() and not req.codeSubmission.strip() and req.mcqSelectedIndex is None:
         raise HTTPException(status_code=400, detail="Please enter an answer, select an MCQ option, or submit code.")
+
+    if active_round.round_type == "presentation":
+        pres_row = (
+            db.query(InterviewPresentationModel)
+            .filter(
+                InterviewPresentationModel.interview_id == interview.id,
+                InterviewPresentationModel.round_id == active_round.id,
+            )
+            .first()
+        )
+        if pres_row and pres_row.status in ("assigned", "slides_ready"):
+            raise HTTPException(
+                status_code=400,
+                detail="Deliver and explain your presentation verbally first before answering presentation Q&A.",
+            )
 
     cfg = json.loads(interview.config_json or "{}")
     skills = json.loads(interview.skills_json or "[]")
@@ -576,6 +827,7 @@ def submit_interview_answer(
 
     # Store GD panelist comments as transcript turns for complete history
     for gp in gd_panels:
+        record_question_exposure(db, uid, interview.role, next_q["category"], next_q["question"])
         db.add(
             InterviewTurnModel(
                 id=f"trn_{uuid.uuid4().hex[:10]}",
@@ -624,6 +876,7 @@ def submit_interview_answer(
                 existing_questions=avoid_questions,
                 job_description=interview.job_description or "",
             )
+        record_question_exposure(db, uid, interview.role, next_q["category"], next_q["question"])
         db.add(
             InterviewTurnModel(
                 id=f"trn_{uuid.uuid4().hex[:10]}",
@@ -647,8 +900,20 @@ def submit_interview_answer(
         active_round.score = round(sum(t.score or 0 for t in answered_in_round) / max(1, len(answered_in_round)), 1)
         interview.overall_score = active_round.score
     else:
-        max_turns_for_round = 1 if active_round.round_type in ("live_coding", "group_discussion") else 2
-        if len(answered_in_round) < max_turns_for_round:
+        max_turns_for_round = 1 if active_round.round_type in ("live_coding", "group_discussion", "presentation") else 2
+        if active_round.round_type == "presentation":
+            pres_row = (
+                db.query(InterviewPresentationModel)
+                .filter(InterviewPresentationModel.interview_id == interview.id, InterviewPresentationModel.round_id == active_round.id)
+                .first()
+            )
+            if pres_row and pres_row.status in ("assigned", "slides_ready"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Deliver and explain your presentation verbally first before answering presentation Q&A.",
+                )
+
+        if len(answered_in_round) < max_turns_for_round * max(1, (active_round.attempt_count or 0) + 1):
             persona = INTERVIEWER_PERSONAS.get(active_round.interviewer_animal, INTERVIEWER_PERSONAS["owl"])
             if followup:
                 next_q = {
@@ -658,7 +923,12 @@ def submit_interview_answer(
                     "category": target_turn.category,
                 }
             else:
-                blueprint = build_rounds_for_config(interview.role, interview.experience_level, cfg.get("includeGroupDiscussion", True))
+                blueprint = build_rounds_for_config(
+                    interview.role,
+                    interview.experience_level,
+                    cfg.get("includeGroupDiscussion", True),
+                    cfg.get("includePresentation", True),
+                )
                 cats = blueprint[min(active_round.round_index, len(blueprint) - 1)]["categories"]
                 next_cat = cats[len(answered_in_round) % len(cats)]
                 next_q = pick_unique_question_for_category(
@@ -670,6 +940,7 @@ def submit_interview_answer(
                     existing_questions=avoid_questions,
                     job_description=interview.job_description or "",
                 )
+            record_question_exposure(db, uid, interview.role, next_q["category"], next_q["question"])
             db.add(
                 InterviewTurnModel(
                     id=f"trn_{uuid.uuid4().hex[:10]}",
@@ -691,21 +962,38 @@ def submit_interview_answer(
                 )
             )
         else:
-            # Evaluate round pass/fail gate
-            round_avg = round(sum(t.score or 0 for t in answered_in_round) / max(1, len(answered_in_round)), 1)
-            pass_threshold = 64.0 if (interview.experience_level or "").lower() == "experienced" else 58.0
+            # Evaluate round pass/fail gate strictly using latest attempt turns & round threshold
+            attempt_slice = answered_in_round[-max_turns_for_round:]
+            round_avg = round(sum(t.score or 0 for t in attempt_slice) / max(1, len(attempt_slice)), 1)
+            if active_round.round_type == "presentation":
+                pres_row = (
+                    db.query(InterviewPresentationModel)
+                    .filter(InterviewPresentationModel.interview_id == interview.id, InterviewPresentationModel.round_id == active_round.id)
+                    .first()
+                )
+                if pres_row and (pres_row.score or 0) > 0:
+                    round_avg = round((pres_row.score * 0.55) + (round_avg * 0.45), 1)
+                    pres_row.status = "evaluated"
+
+            pass_threshold = float(active_round.passing_threshold or (65.0 if (interview.experience_level or "").lower() == "experienced" else 58.0))
+            active_round.attempt_count = int(active_round.attempt_count or 0) + 1
             active_round.score = round_avg
             active_round.completed_at = datetime.now(timezone.utc)
 
             if round_avg >= pass_threshold:
                 active_round.status = "passed"
-                active_round.feedback = f"Passed {active_round.title} ({round_avg}/100)."
+                active_round.feedback = f"Passed {active_round.title} ({round_avg}/100 >= {pass_threshold})."
                 next_round = next((r for r in rounds if r.round_index == active_round.round_index + 1), None)
                 if next_round:
                     next_round.status = "active"
                     next_round.started_at = datetime.now(timezone.utc)
                     interview.current_round_index = next_round.round_index
-                    blueprint = build_rounds_for_config(interview.role, interview.experience_level, cfg.get("includeGroupDiscussion", True))
+                    blueprint = build_rounds_for_config(
+                        interview.role,
+                        interview.experience_level,
+                        cfg.get("includeGroupDiscussion", True),
+                        cfg.get("includePresentation", True),
+                    )
                     next_cats = blueprint[min(next_round.round_index, len(blueprint) - 1)]["categories"]
                     next_persona = INTERVIEWER_PERSONAS.get(next_round.interviewer_animal, INTERVIEWER_PERSONAS["owl"])
                     if next_round.round_type == "live_coding":
@@ -717,6 +1005,16 @@ def submit_interview_answer(
                             "competencies": ["Live coding", "Algorithmic correctness", "Complexity"],
                             "category": "live_coding",
                         }
+                        q_kind = "coding"
+                    elif next_round.round_type == "presentation":
+                        pres = _ensure_presentation_for_round(db, interview, next_round, uid)
+                        next_q = {
+                            "question": f"Presentation Stage: {pres.topic}. Upload a PDF/PPTX or prepare slides, then deliver your explanation aloud before answering panel Q&A.",
+                            "whyAsked": "Evaluates project ownership, structured technical communication, and handling follow-up questions.",
+                            "competencies": ["Presentation structure", "Technical depth", "Q&A defense"],
+                            "category": "presentation",
+                        }
+                        q_kind = "presentation"
                     else:
                         next_q = pick_unique_question_for_category(
                             role=interview.role,
@@ -727,6 +1025,8 @@ def submit_interview_answer(
                             existing_questions=avoid_questions,
                             job_description=interview.job_description or "",
                         )
+                        q_kind = next_q.get("questionKind", "open")
+                    record_question_exposure(db, uid, interview.role, next_q["category"], next_q["question"])
                     db.add(
                         InterviewTurnModel(
                             id=f"trn_{uuid.uuid4().hex[:10]}",
@@ -738,7 +1038,7 @@ def submit_interview_answer(
                             speaker="interviewer",
                             speaker_name=f"{next_persona['name']} ({next_persona['title']})",
                             category=next_q["category"],
-                            question_kind="coding" if next_round.round_type == "live_coding" else next_q.get("questionKind", "open"),
+                            question_kind=q_kind,
                             mcq_options_json=json.dumps(next_q.get("mcqOptions") or []),
                             mcq_correct_index=next_q.get("mcqCorrectIndex"),
                             question_text=next_q["question"],
@@ -748,7 +1048,6 @@ def submit_interview_answer(
                         )
                     )
                 else:
-                    # Final round completed!
                     compile_interview_report(db, interview)
                     prog = get_or_create_progress(db, uid)
                     prog.xp = (prog.xp or 0) + 80
@@ -764,11 +1063,14 @@ def submit_interview_answer(
             else:
                 active_round.status = "failed"
                 weaknesses = "; ".join(evaluation.get("gaps", [])) or "Insufficient depth or missing verification."
+                retakes_left = max(0, int(active_round.max_attempts or 2) - int(active_round.attempt_count or 0))
                 active_round.feedback = (
                     f"Score {round_avg}/100 did not meet the {pass_threshold} threshold for {active_round.title}. "
-                    f"Focus areas: {weaknesses}"
+                    f"Focus areas: {weaknesses}. "
+                    + (f"({retakes_left} retake available with fresh questions.)" if retakes_left > 0 else "(Maximum retake attempts reached for this stage.)")
                 )
                 interview.status = "failed"
+                interview.selection_status = "rejected" if retakes_left <= 0 else "needs_improvement"
 
     interview.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -804,27 +1106,50 @@ def retake_failed_round(
     )
     if not failed_round:
         raise HTTPException(status_code=400, detail="No failed round to retake.")
+    if int(failed_round.attempt_count or 0) >= int(failed_round.max_attempts or 2):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Maximum retake attempts ({failed_round.max_attempts or 2}) reached for {failed_round.title}.",
+        )
 
     failed_round.status = "active"
     failed_round.feedback = ""
     interview.status = "active"
+    interview.selection_status = "in_progress"
     cfg = json.loads(interview.config_json or "{}")
     skills = json.loads(interview.skills_json or "[]")
     all_turns = db.query(InterviewTurnModel).filter(InterviewTurnModel.interview_id == interview.id).all()
     avoid = list(dict.fromkeys([t.question_text for t in all_turns] + get_user_historical_questions(db, uid, sid)))
 
-    blueprint = build_rounds_for_config(interview.role, interview.experience_level, cfg.get("includeGroupDiscussion", True))
+    blueprint = build_rounds_for_config(
+        interview.role,
+        interview.experience_level,
+        cfg.get("includeGroupDiscussion", True),
+        cfg.get("includePresentation", True),
+    )
     cats = blueprint[min(failed_round.round_index, len(blueprint) - 1)]["categories"]
     persona = INTERVIEWER_PERSONAS.get(failed_round.interviewer_animal, INTERVIEWER_PERSONAS["owl"])
-    next_q = pick_unique_question_for_category(
-        role=interview.role,
-        company_style=interview.company_style,
-        experience_level=interview.experience_level,
-        category=cats[-1],
-        skills=skills,
-        existing_questions=avoid,
-        job_description=interview.job_description or "",
-    )
+    if failed_round.round_type == "presentation":
+        pres = _ensure_presentation_for_round(db, interview, failed_round, uid)
+        pres.status = "slides_ready" if pres.slide_count else "assigned"
+        next_q = {
+            "question": f"Retake Presentation: {pres.topic}. Deliver a deeper verbal explanation focusing on trade-offs and measurable outcomes.",
+            "whyAsked": "Re-assesses presentation clarity and technical reasoning.",
+            "competencies": ["Presentation structure", "Technical depth"],
+            "category": "presentation",
+            "questionKind": "presentation",
+        }
+    else:
+        next_q = pick_unique_question_for_category(
+            role=interview.role,
+            company_style=interview.company_style,
+            experience_level=interview.experience_level,
+            category=cats[-1],
+            skills=skills,
+            existing_questions=avoid,
+            job_description=interview.job_description or "",
+        )
+    record_question_exposure(db, uid, interview.role, next_q["category"], next_q["question"])
     next_idx = max((t.turn_index for t in all_turns), default=0) + 1
     db.add(
         InterviewTurnModel(
@@ -949,3 +1274,228 @@ def get_interview_report(
     if not report_row:
         report_row = compile_interview_report(db, interview)
     return {"report": json.loads(report_row.report_json)}
+
+
+@router.post("/{interview_id}/integrity-event")
+def log_integrity_event(
+    interview_id: str,
+    req: IntegrityEventRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _user, uid, sid = _resolve_identity(authorization, x_session_id, db)
+    interview = (
+        db.query(InterviewSessionModel)
+        .filter(InterviewSessionModel.id == interview_id, _owner_filter(InterviewSessionModel, uid, sid))
+        .first()
+    )
+    if not interview:
+        raise HTTPException(status_code=404, detail="Interview session not found.")
+
+    prev_count = (
+        db.query(AssessmentIntegrityEventModel)
+        .filter(AssessmentIntegrityEventModel.interview_id == interview.id)
+        .count()
+    )
+    next_count = prev_count + 1
+    action = "logged"
+    if next_count == 1:
+        action = "warned"
+    elif next_count in (2, 3):
+        action = "flagged_for_review"
+    else:
+        action = "flagged_repeated"
+
+    ev = AssessmentIntegrityEventModel(
+        id=f"ieg_{uuid.uuid4().hex[:10]}",
+        interview_id=interview.id,
+        room_id=req.roomId,
+        round_id=req.roundId,
+        user_id=uid,
+        event_type=req.eventType,
+        detail=req.detail,
+        warning_count=next_count,
+        action_taken=action,
+    )
+    db.add(ev)
+    db.commit()
+    return {
+        "id": ev.id,
+        "eventType": ev.event_type,
+        "warningCount": next_count,
+        "actionTaken": action,
+        "createdAt": ev.created_at.isoformat() if ev.created_at else None,
+    }
+
+
+def _get_active_presentation_for_interview(
+    db: Session,
+    interview: InterviewSessionModel,
+    uid: str,
+    presentation_id: Optional[str] = None,
+) -> InterviewPresentationModel:
+    if presentation_id:
+        row = (
+            db.query(InterviewPresentationModel)
+            .filter(
+                InterviewPresentationModel.id == presentation_id,
+                InterviewPresentationModel.interview_id == interview.id,
+                InterviewPresentationModel.user_id == uid,
+            )
+            .first()
+        )
+        if not row:
+            raise HTTPException(status_code=404, detail="Presentation not found.")
+        return row
+    rounds = (
+        db.query(InterviewRoundModel)
+        .filter(InterviewRoundModel.interview_id == interview.id)
+        .order_by(InterviewRoundModel.round_index.asc())
+        .all()
+    )
+    pres_round = next((r for r in rounds if r.round_type == "presentation" and r.status == "active"), None)
+    if not pres_round:
+        raise HTTPException(status_code=400, detail="No active presentation round in this interview.")
+    return _ensure_presentation_for_round(db, interview, pres_round, uid, stage_fear_practice=bool(interview.stage_fear_practice))
+
+
+@router.post("/{interview_id}/presentation/upload")
+async def upload_presentation_slides(
+    interview_id: str,
+    file: UploadFile = File(...),
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _user, uid, sid = _resolve_identity(authorization, x_session_id, db)
+    interview = (
+        db.query(InterviewSessionModel)
+        .filter(InterviewSessionModel.id == interview_id, _owner_filter(InterviewSessionModel, uid, sid))
+        .first()
+    )
+    if not interview:
+        raise HTTPException(status_code=404, detail="Interview session not found.")
+    pres = _get_active_presentation_for_interview(db, interview, uid)
+    raw = await file.read(MAX_PRESENTATION_BYTES + 1)
+    if len(raw) > MAX_PRESENTATION_BYTES:
+        raise HTTPException(status_code=413, detail='Presentation file must be 15 MB or smaller.')
+    try:
+        save_uploaded_presentation_file(pres, raw, file.filename or "presentation.pdf", file.content_type or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    db.commit()
+    return {"presentation": serialize_presentation(pres), "interview": _serialize_interview(interview, db)}
+
+
+@router.post("/{interview_id}/presentation/slides")
+def save_custom_presentation_slides(
+    interview_id: str,
+    req: PresentationSlidesSaveRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _user, uid, sid = _resolve_identity(authorization, x_session_id, db)
+    interview = (
+        db.query(InterviewSessionModel)
+        .filter(InterviewSessionModel.id == interview_id, _owner_filter(InterviewSessionModel, uid, sid))
+        .first()
+    )
+    if not interview:
+        raise HTTPException(status_code=404, detail="Interview session not found.")
+    pres = _get_active_presentation_for_interview(db, interview, uid, req.presentationId)
+    cleaned = []
+    for i, slide in enumerate(req.slides):
+        cleaned.append(
+            {
+                "index": i + 1,
+                "title": str(slide.get("title") or f"Slide {i + 1}")[:140],
+                "bullets": [str(b)[:400] for b in (slide.get("bullets") or []) if str(b).strip()][:10],
+                "speakerNotes": str(slide.get("speakerNotes") or "")[:1500],
+            }
+        )
+    pres.slides_json = json.dumps(cleaned)
+    pres.slide_count = len(cleaned)
+    pres.status = "slides_ready"
+    pres.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"presentation": serialize_presentation(pres), "interview": _serialize_interview(interview, db)}
+
+
+@router.post("/{interview_id}/presentation/deliver")
+def submit_presentation_delivery(
+    interview_id: str,
+    req: PresentationDeliverRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _user, uid, sid = _resolve_identity(authorization, x_session_id, db)
+    interview = (
+        db.query(InterviewSessionModel)
+        .filter(InterviewSessionModel.id == interview_id, _owner_filter(InterviewSessionModel, uid, sid))
+        .first()
+    )
+    if not interview:
+        raise HTTPException(status_code=404, detail="Interview session not found.")
+    pres = _get_active_presentation_for_interview(db, interview, uid, req.presentationId)
+    slides = json.loads(pres.slides_json or "[]")
+    eval_res = evaluate_presentation_delivery(
+        pres,
+        slides=slides,
+        transcript=req.explanationTranscript,
+        duration_sec=req.durationSec,
+        role=interview.role,
+    )
+    pres.explanation_transcript = req.explanationTranscript.strip()
+    pres.delivery_duration_sec = req.durationSec
+    pres.score = float(eval_res.get("overallScore", 0.0))
+    pres.evaluation_json = json.dumps(eval_res)
+    pres.updated_at = datetime.now(timezone.utc)
+
+    if not eval_res.get("passed"):
+        db.commit()
+        return {
+            "delivered": False,
+            "evaluation": eval_res,
+            "presentation": serialize_presentation(pres),
+            "interview": _serialize_interview(interview, db),
+        }
+
+    pres.status = "delivered"
+    # Replace/update active presentation turn prompt with grounded Slide Q&A question
+    rounds = db.query(InterviewRoundModel).filter(InterviewRoundModel.interview_id == interview.id).all()
+    pres_round = next((r for r in rounds if r.id == pres.round_id), None)
+    if pres_round:
+        qa = generate_presentation_qa_question(
+            role=interview.role,
+            topic=pres.topic,
+            slides=slides,
+            explanation_transcript=pres.explanation_transcript,
+        )
+        unanswered_turn = (
+            db.query(InterviewTurnModel)
+            .filter(
+                InterviewTurnModel.interview_id == interview.id,
+                InterviewTurnModel.round_id == pres_round.id,
+                InterviewTurnModel.speaker == "interviewer",
+                InterviewTurnModel.candidate_answer == "",
+            )
+            .order_by(InterviewTurnModel.turn_index.desc())
+            .first()
+        )
+        if unanswered_turn:
+            unanswered_turn.question_text = f"Presentation Panel Q&A: {qa['question']}"
+            unanswered_turn.question_kind = "open"
+            unanswered_turn.why_asked = qa["whyAsked"]
+            unanswered_turn.competencies_json = json.dumps(qa["competencies"])
+            unanswered_turn.question_fingerprint = question_fingerprint(unanswered_turn.question_text)
+
+    db.commit()
+    return {
+        "delivered": True,
+        "evaluation": eval_res,
+        "presentation": serialize_presentation(pres),
+        "interview": _serialize_interview(interview, db),
+    }

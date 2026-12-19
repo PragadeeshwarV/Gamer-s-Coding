@@ -289,6 +289,10 @@ class InterviewSessionModel(Base):
     status = Column(String(32), default="active")  # active | completed | failed
     current_round_index = Column(Integer, default=0)
     overall_score = Column(Float, default=0.0)
+    strict_mode = Column(Boolean, default=False)
+    stage_fear_practice = Column(Boolean, default=False)
+    room_id = Column(String(64), nullable=True, index=True)
+    selection_status = Column(String(32), default="in_progress")  # in_progress | selected | rejected | on_hold | practice_completed
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
@@ -305,6 +309,11 @@ class InterviewRoundModel(Base):
     status = Column(String(32), default="locked")  # locked | active | passed | failed
     score = Column(Float, default=0.0)
     feedback = Column(Text, default="")
+    passing_threshold = Column(Float, default=60.0)
+    is_mandatory = Column(Boolean, default=True)
+    attempt_count = Column(Integer, default=0)
+    max_attempts = Column(Integer, default=2)
+    duration_limit_sec = Column(Integer, default=900)
     started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
 
@@ -490,6 +499,147 @@ class OfflineSyncRecordModel(Base):
     synced_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class QuestionExposureModel(Base):
+    __tablename__ = "question_exposures"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    category = Column(String(64), nullable=False, index=True)
+    role = Column(String(120), default="Software Developer", index=True)
+    question_fingerprint = Column(String(128), nullable=False, index=True)
+    question_text = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class InterviewPresentationModel(Base):
+    __tablename__ = "interview_presentations"
+
+    id = Column(String(64), primary_key=True, index=True)
+    interview_id = Column(String(64), ForeignKey("interview_sessions.id", ondelete="CASCADE"), nullable=True, index=True)
+    round_id = Column(String(64), nullable=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    role = Column(String(120), default="Software Developer")
+    title = Column(String(200), nullable=False)
+    topic = Column(String(240), nullable=False)
+    problem_statement = Column(Text, default="")
+    expected_content_json = Column(Text, default="[]")
+    evaluation_criteria_json = Column(Text, default="[]")
+    file_name = Column(String(240), default="")
+    file_mime = Column(String(120), default="")
+    storage_rel_path = Column(String(320), default="")
+    slides_json = Column(Text, default="[]")
+    slide_count = Column(Integer, default=0)
+    explanation_transcript = Column(Text, default="")
+    delivery_duration_sec = Column(Float, default=0.0)
+    stage_fear_practice = Column(Boolean, default=False)
+    status = Column(String(32), default="assigned")  # assigned | slides_ready | delivered | evaluated
+    score = Column(Float, default=0.0)
+    evaluation_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class AssessmentIntegrityEventModel(Base):
+    __tablename__ = "assessment_integrity_events"
+
+    id = Column(String(64), primary_key=True, index=True)
+    interview_id = Column(String(64), nullable=True, index=True)
+    room_id = Column(String(64), nullable=True, index=True)
+    round_id = Column(String(64), nullable=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    event_type = Column(String(64), nullable=False)  # tab_switch | window_blur | fullscreen_exit | copy_attempt
+    detail = Column(Text, default="")
+    warning_count = Column(Integer, default=1)
+    action_taken = Column(String(40), default="warned")  # logged | warned | flagged_for_review | assessment_locked
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class InterviewerProfileModel(Base):
+    __tablename__ = "interviewer_profiles"
+
+    user_id = Column(String(64), primary_key=True, index=True)
+    account_role = Column(String(32), default="candidate")  # candidate | interviewer | hiring_manager | employer
+    organization_name = Column(String(160), default="")
+    headline = Column(String(200), default="")
+    expertise_json = Column(Text, default="[]")
+    availability_json = Column(Text, default="[]")
+    verified_employer = Column(Boolean, default=False)
+    bio = Column(Text, default="")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class HumanInterviewRoomModel(Base):
+    __tablename__ = "human_interview_rooms"
+
+    id = Column(String(64), primary_key=True, index=True)
+    room_code = Column(String(24), unique=True, nullable=False, index=True)
+    creator_user_id = Column(String(64), nullable=False, index=True)
+    room_type = Column(String(40), nullable=False)  # technical_1on1 | hr_1on1 | group_discussion | presentation_panel
+    title = Column(String(200), nullable=False)
+    role = Column(String(120), default="Software Developer")
+    topic = Column(Text, default="")
+    description = Column(Text, default="")
+    scheduled_for = Column(DateTime, nullable=True)
+    duration_sec = Column(Integer, default=1800)
+    status = Column(String(32), default="waiting", index=True)  # scheduled | waiting | live | ended
+    is_public_open_room = Column(Boolean, default=False)
+    max_participants = Column(Integer, default=8)
+    strict_mode = Column(Boolean, default=False)
+    allowed_emails_json = Column(Text, default="[]")
+    active_speaker_user_id = Column(String(64), nullable=True)
+    current_slide_index = Column(Integer, default=0)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class HumanRoomParticipantModel(Base):
+    __tablename__ = "human_room_participants"
+
+    id = Column(String(64), primary_key=True, index=True)
+    room_id = Column(String(64), ForeignKey("human_interview_rooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    display_name = Column(String(120), nullable=False)
+    participant_role = Column(String(40), default="candidate")  # candidate | interviewer | hr | moderator | panelist | gd_participant
+    admission_status = Column(String(32), default="waiting")  # invited | waiting | admitted | rejected | left
+    hand_raised = Column(Boolean, default=False)
+    is_muted = Column(Boolean, default=False)
+    camera_on = Column(Boolean, default=True)
+    joined_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class HumanRoomMessageModel(Base):
+    __tablename__ = "human_room_messages"
+
+    id = Column(String(64), primary_key=True, index=True)
+    room_id = Column(String(64), ForeignKey("human_interview_rooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    sender_name = Column(String(120), nullable=False)
+    sender_role = Column(String(40), default="participant")
+    message_type = Column(String(32), default="chat")  # chat | transcript | moderation | slide_sync | integrity
+    content = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class HumanEvaluationModel(Base):
+    __tablename__ = "human_evaluations"
+
+    id = Column(String(64), primary_key=True, index=True)
+    room_id = Column(String(64), ForeignKey("human_interview_rooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    interview_id = Column(String(64), nullable=True, index=True)
+    evaluator_user_id = Column(String(64), nullable=False, index=True)
+    candidate_user_id = Column(String(64), nullable=False, index=True)
+    stage_type = Column(String(64), default="hr_interview")
+    rubric_json = Column(Text, default="{}")
+    overall_score = Column(Float, default=0.0)
+    recommendation = Column(String(40), default="hold")  # strong_hire | hire | hold | no_hire | pass | needs_improvement
+    strengths = Column(Text, default="")
+    improvements = Column(Text, default="")
+    detailed_feedback = Column(Text, default="")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 def _migrate_missing_columns() -> None:
     """Safely add newly introduced columns to existing SQLite/Postgres tables without losing user data."""
     inspector = inspect(engine)
@@ -537,6 +687,19 @@ def _migrate_missing_columns() -> None:
             "mcq_selected_index": "INTEGER",
             "timestamp_offset_sec": "REAL DEFAULT 0.0",
             "interrupted_by_candidate": "BOOLEAN DEFAULT 0",
+        },
+        "interview_sessions": {
+            "strict_mode": "BOOLEAN DEFAULT 0",
+            "stage_fear_practice": "BOOLEAN DEFAULT 0",
+            "room_id": "VARCHAR(64)",
+            "selection_status": "VARCHAR(32) DEFAULT 'in_progress'",
+        },
+        "interview_rounds": {
+            "passing_threshold": "REAL DEFAULT 60.0",
+            "is_mandatory": "BOOLEAN DEFAULT 1",
+            "attempt_count": "INTEGER DEFAULT 0",
+            "max_attempts": "INTEGER DEFAULT 2",
+            "duration_limit_sec": "INTEGER DEFAULT 900",
         },
     }
     with engine.begin() as conn:

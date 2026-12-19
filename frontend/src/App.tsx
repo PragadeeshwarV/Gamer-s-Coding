@@ -98,6 +98,7 @@ export function App() {
   );
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [strictInterviewLocked, setStrictInterviewLocked] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
@@ -202,6 +203,7 @@ export function App() {
       setNotificationsOpen(false);
       setTutorOpen(false);
       setMobileMenuOpen(false);
+      setStrictInterviewLocked(false);
       setAuthNotice('Your session expired or was revoked. Please sign in again.');
       setView('home');
     });
@@ -264,6 +266,7 @@ export function App() {
     setNotificationsOpen(false);
     setTutorOpen(false);
     setMobileMenuOpen(false);
+    setStrictInterviewLocked(false);
     setView('home');
   };
 
@@ -287,12 +290,14 @@ export function App() {
   };
 
   const openTutor = (prompt?: string, lessonTitle?: string) => {
+    if (strictInterviewLocked) return;
     if (lessonTitle) setCtxLessonTitle(lessonTitle);
     setTutorInitialPrompt(prompt);
     setTutorOpen(true);
   };
 
   const navigateWithTopic = (nextView: NavView, topicId?: string) => {
+    if (strictInterviewLocked && nextView !== 'interview') return;
     setLearnTopicId(topicId);
     setView(nextView);
     setMobileMenuOpen(false);
@@ -379,80 +384,91 @@ export function App() {
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <button
             type="button"
+            disabled={strictInterviewLocked}
             onClick={() => navigateWithTopic('home')}
-            className="flex items-center text-left focus:outline-none"
+            className="flex items-center text-left focus:outline-none disabled:cursor-default"
           >
             <GCWordmark />
           </button>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden items-center gap-1 lg:flex">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateWithTopic(item.id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-                  view === item.id
-                    ? 'bg-[#0D9488] text-white'
-                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                {item.icon}
-                {item.label}
-              </button>
-            ))}
-          </nav>
+          {/* Desktop Navigation — locked during Strict Interview Mode */}
+          {strictInterviewLocked ? (
+            <div className="inline-flex items-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#FFFBEB] px-3 py-1.5 text-xs font-bold text-[#92400E] dark:bg-[#451A03]/40 dark:text-[#FDE68A]">
+              Strict Interview Mode Active — Other Platform Sections Locked
+            </div>
+          ) : (
+            <nav className="hidden items-center gap-1 lg:flex">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateWithTopic(item.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                    view === item.id
+                      ? 'bg-[#0D9488] text-white'
+                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+          )}
 
           {/* Right Controls: New Chat, Level (inside workspaces), Motion, Theme */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleStartNewChat()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#115E59]"
-            >
-              <SectionLogo section="chat" variant="glyph" size={16} />
-              <span className="hidden sm:inline">New Chat</span>
-            </button>
+            {!strictInterviewLocked && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleStartNewChat()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#115E59]"
+                >
+                  <SectionLogo section="chat" variant="glyph" size={16} />
+                  <span className="hidden sm:inline">New Chat</span>
+                </button>
 
-            {view !== 'home' && (
-              <select
-                value={level}
-                onChange={(e) => setLevel(e.target.value as LearningLevel)}
-                aria-label="Learning level"
-                className="hidden sm:block rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
-              >
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="advanced">Advanced</option>
-              </select>
+                {view !== 'home' && (
+                  <select
+                    value={level}
+                    onChange={(e) => setLevel(e.target.value as LearningLevel)}
+                    aria-label="Learning level"
+                    className="hidden sm:block rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
+                  >
+                    <option value="beginner">Beginner</option>
+                    <option value="intermediate">Intermediate</option>
+                    <option value="advanced">Advanced</option>
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen(true)}
+                  aria-label="Open notifications"
+                  title="Notifications"
+                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#0F766E]"
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadNotifications > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0F766E] px-1 text-[9px] font-bold text-white">
+                      {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => (user ? navigateWithTopic('dashboard') : setAuthModalOpen(true))}
+                  aria-label={user ? 'Open account dashboard' : 'Sign in'}
+                  title={user ? `Signed in as ${user.fullName}` : 'Sign in or register'}
+                  className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0F766E]"
+                >
+                  {user ? <UserCircle2 className="h-4 w-4 text-[#0F766E]" /> : <LogIn className="h-3.5 w-3.5 text-[#0F766E]" />}
+                  <span className="hidden xl:inline max-w-[90px] truncate">{user ? user.fullName : 'Sign In'}</span>
+                </button>
+              </>
             )}
-
-            <button
-              type="button"
-              onClick={() => setNotificationsOpen(true)}
-              aria-label="Open notifications"
-              title="Notifications"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#0F766E]"
-            >
-              <Bell className="h-4 w-4" />
-              {unreadNotifications > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0F766E] px-1 text-[9px] font-bold text-white">
-                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => (user ? navigateWithTopic('dashboard') : setAuthModalOpen(true))}
-              aria-label={user ? 'Open account dashboard' : 'Sign in'}
-              title={user ? `Signed in as ${user.fullName}` : 'Sign in or register'}
-              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0F766E]"
-            >
-              {user ? <UserCircle2 className="h-4 w-4 text-[#0F766E]" /> : <LogIn className="h-3.5 w-3.5 text-[#0F766E]" />}
-              <span className="hidden xl:inline max-w-[90px] truncate">{user ? user.fullName : 'Sign In'}</span>
-            </button>
 
             <button
               type="button"
@@ -487,19 +503,21 @@ export function App() {
               {themeMode === 'dark' ? <Sun className="h-4 w-4 text-[#FBBF24]" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((o) => !o)}
-              aria-label="Toggle navigation menu"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] lg:hidden"
-            >
-              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            </button>
+            {!strictInterviewLocked && (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((o) => !o)}
+                aria-label="Toggle navigation menu"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] lg:hidden"
+              >
+                {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              </button>
+            )}
           </div>
         </div>
 
         {/* Mobile Drawer Nav */}
-        {mobileMenuOpen && (
+        {mobileMenuOpen && !strictInterviewLocked && (
           <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2 lg:hidden">
             <div className="flex flex-col gap-1">
               {navItems.map((item) => (
@@ -583,6 +601,7 @@ export function App() {
         )}
 
         {/* Secondary Desktop Studio Strip (Roadmaps, Playground, Interview, Battles, Offline, Dashboard) */}
+        {!strictInterviewLocked && (
         <div className="hidden border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 lg:block">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-1.5 px-6 py-1.5">
             {studioQuickItems.map((item) => (
@@ -602,6 +621,7 @@ export function App() {
             ))}
           </div>
         </div>
+        )}
       </header>
 
       {/* Main Content with Unique Section Entrances */}
@@ -759,6 +779,15 @@ export function App() {
             <InterviewStudioView
               reducedMotion={reducedMotion}
               themeMode={themeMode}
+              myUserId={user.id}
+              onStrictChange={(locked) => {
+                setStrictInterviewLocked(locked);
+                if (locked) {
+                  setTutorOpen(false);
+                  setNotificationsOpen(false);
+                  setMobileMenuOpen(false);
+                }
+              }}
               onRefreshNotifications={refreshNotifications}
             />
           </SectionEntrance>

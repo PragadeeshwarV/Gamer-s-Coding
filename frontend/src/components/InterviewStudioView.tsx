@@ -41,6 +41,7 @@ import {
   type InterviewSessionDetail,
   type PlaygroundRunResult,
   type RuntimeLanguageInfo,
+  type StageFearDrillItem,
 } from '../services/api';
 import {
   formatCountdownRemaining,
@@ -56,22 +57,30 @@ import {
 import { SpeechRecognitionController } from '../services/speechTranscript';
 import { CodeEditorPane } from './CodeEditorPane';
 import { ConsentAndSafetyModal, type ConsentSetupResult } from './ConsentAndSafetyModal';
+import { HumanRecruitmentHub } from './HumanRecruitmentHub';
 import { InterviewerAvatar, type InterviewerAnimalId } from './InterviewerAvatar';
 import { InterviewReplayView } from './InterviewReplayView';
 import { LanguageSelector } from './LanguageSelector';
+import { PresentationRoundPanel } from './PresentationRoundPanel';
 import { RealWorldRecorderPanel } from './RealWorldRecorderPanel';
+import { StrictInterviewGuard } from './StrictInterviewGuard';
 
 interface Props {
   reducedMotion: boolean;
   themeMode: 'light' | 'dark';
+  myUserId?: string;
+  onStrictChange?: (locked: boolean) => void;
   onRefreshNotifications?: () => void;
 }
 
 export const InterviewStudioView: React.FC<Props> = ({
   reducedMotion,
   themeMode,
+  myUserId = '',
+  onStrictChange,
   onRefreshNotifications,
 }) => {
+  const [studioTrack, setStudioTrack] = useState<'ai_practice' | 'human_recruitment'>('ai_practice');
   const [catalog, setCatalog] = useState<InterviewCatalog | null>(null);
   const [historyList, setHistoryList] = useState<InterviewListSummary[]>([]);
   const [reportsList, setReportsList] = useState<InterviewReportSummary[]>([]);
@@ -90,6 +99,12 @@ export const InterviewStudioView: React.FC<Props> = ({
   const [jobDescription, setJobDescription] = useState('');
   const [topicFocus, setTopicFocus] = useState('mixed');
   const [includeGD, setIncludeGD] = useState(true);
+  const [includePresentation, setIncludePresentation] = useState(true);
+  const [strictModeConfig, setStrictModeConfig] = useState(false);
+  const [stageFearMode, setStageFearMode] = useState(false);
+  const [stageFearDrills, setStageFearDrills] = useState<StageFearDrillItem[]>([]);
+  const [selectedDrillLevel, setSelectedDrillLevel] = useState(1);
+  const [customDrillTopic, setCustomDrillTopic] = useState('');
 
   // Active interview & replay view
   const [activeInterview, setActiveInterview] = useState<InterviewSessionDetail | null>(null);
@@ -165,11 +180,12 @@ export const InterviewStudioView: React.FC<Props> = ({
 
   const loadCatalogAndHistory = useCallback(async () => {
     try {
-      const [cat, list, recs, langs] = await Promise.all([
+      const [cat, list, recs, langs, drills] = await Promise.all([
         apiClient.getInterviewCatalog(),
         apiClient.listInterviews(),
         apiClient.listRecordings(),
         apiClient.getPlaygroundLanguages().catch(() => ({ languages: [] })),
+        apiClient.getStageFearDrills().catch(() => ({ drills: [] })),
       ]);
       setCatalog(cat);
       setHistoryList(list.interviews);
@@ -177,10 +193,23 @@ export const InterviewStudioView: React.FC<Props> = ({
       setRecordingsList(recs.recordings);
       setWeakAreas(list.weakAreas);
       if (langs.languages?.length) setRuntimeCatalog(langs.languages);
+      if (drills.drills?.length) setStageFearDrills(drills.drills);
     } catch {
       // ignore offline
     }
   }, []);
+
+  useEffect(() => {
+    const isStrict = Boolean(
+      activeInterview?.strictMode &&
+        activeInterview.status === 'active' &&
+        !activeInterview.report
+    );
+    onStrictChange?.(isStrict);
+    return () => {
+      if (!isStrict) onStrictChange?.(false);
+    };
+  }, [activeInterview?.strictMode, activeInterview?.status, activeInterview?.report, onStrictChange]);
 
   useEffect(() => {
     void loadCatalogAndHistory();
@@ -338,6 +367,8 @@ export const InterviewStudioView: React.FC<Props> = ({
         jobDescription,
         skills: skillsInput.split(',').map((s) => s.trim()).filter(Boolean),
         includeGroupDiscussion: includeGD,
+        includePresentation,
+        strictMode: mode === 'simulation' ? strictModeConfig : false,
         topicFocus,
       });
 
@@ -700,47 +731,101 @@ export const InterviewStudioView: React.FC<Props> = ({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FDFA] dark:bg-[#042F2E] px-2.5 py-0.5 text-[11px] font-bold text-[#0F766E] dark:text-[#5EEAD4]">
               <ShieldCheck className="h-3.5 w-3.5" />
-              AI Video/Voice Interview Room &amp; 30-Min Private Replay
+              {studioTrack === 'human_recruitment'
+                ? 'Real Human Recruitment & Live Rooms'
+                : 'AI Practice Studio · Clearly Labelled Simulation'}
             </div>
             <h1 className="font-display text-2xl font-extrabold text-[var(--ink-primary)]">
-              Adaptive Interview Studio
+              Adaptive Interview &amp; Recruitment Studio
             </h1>
             <p className="text-xs text-[var(--ink-secondary)]">
-              Real camera/mic interviews with AI panel personas (never disguised as humans), adaptive follow-ups, MCQs, live coding, explicit consent, and 30-minute auto-expiring recordings.
+              {studioTrack === 'human_recruitment'
+                ? 'Connect live with real human interviewers, HR reviewers, and group discussion peers via invite codes, waiting rooms, and WebRTC video/chat.'
+                : 'Structured multi-round AI practice, timed MCQs, coding sandbox, presentation delivery & Q&A drills, with consented 30-minute temporary replay.'}
             </p>
           </div>
 
-          <div className="flex rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                void releaseHardwareAndRecorder(false);
-                setMode('simulation');
-                setActiveInterview(null);
-              }}
-              className={`rounded-xl px-3.5 py-2 transition-colors ${
-                mode === 'simulation'
-                  ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
-                  : 'text-[var(--ink-secondary)]'
-              }`}
-            >
-              Multi-Round Simulator
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void releaseHardwareAndRecorder(false);
-                setMode('preparation');
-                setActiveInterview(null);
-              }}
-              className={`rounded-xl px-3.5 py-2 transition-colors ${
-                mode === 'preparation'
-                  ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
-                  : 'text-[var(--ink-secondary)]'
-              }`}
-            >
-              Interview Prep Mode
-            </button>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <div className="flex rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setStudioTrack('ai_practice')}
+                className={`rounded-xl px-3.5 py-2 transition-colors ${
+                  studioTrack === 'ai_practice'
+                    ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
+                    : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                AI Practice Mode
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void releaseHardwareAndRecorder(false);
+                  setActiveInterview(null);
+                  setStudioTrack('human_recruitment');
+                }}
+                className={`rounded-xl px-3.5 py-2 transition-colors ${
+                  studioTrack === 'human_recruitment'
+                    ? 'bg-[var(--bg-surface)] text-[#1D4ED8] shadow-2xs'
+                    : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                Real Human Interview Mode
+              </button>
+            </div>
+
+            {studioTrack === 'ai_practice' && (
+              <div className="flex rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void releaseHardwareAndRecorder(false);
+                    setStageFearMode(false);
+                    setMode('simulation');
+                    setActiveInterview(null);
+                  }}
+                  className={`rounded-xl px-3 py-2 transition-colors ${
+                    !stageFearMode && mode === 'simulation'
+                      ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
+                      : 'text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  Pipeline Simulator
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void releaseHardwareAndRecorder(false);
+                    setStageFearMode(false);
+                    setMode('preparation');
+                    setActiveInterview(null);
+                  }}
+                  className={`rounded-xl px-3 py-2 transition-colors ${
+                    !stageFearMode && mode === 'preparation'
+                      ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
+                      : 'text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  Prep Mode
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void releaseHardwareAndRecorder(false);
+                    setStageFearMode(true);
+                    setActiveInterview(null);
+                  }}
+                  className={`rounded-xl px-3 py-2 transition-colors ${
+                    stageFearMode
+                      ? 'bg-[var(--bg-surface)] text-[#B45309] shadow-2xs'
+                      : 'text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  Stage-Fear Practice
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -752,7 +837,75 @@ export const InterviewStudioView: React.FC<Props> = ({
         )}
       </section>
 
-      {!activeInterview ? (
+      {studioTrack === 'human_recruitment' ? (
+        <HumanRecruitmentHub
+          myUserId={myUserId}
+          reducedMotion={reducedMotion}
+          onStrictChange={onStrictChange}
+        />
+      ) : !activeInterview && stageFearMode ? (
+        <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
+          <div>
+            <span className="rounded-full bg-[#FFFBEB] px-3 py-1 text-[11px] font-bold text-[#92400E]">
+              Optional Stage-Fear Confidence Practice · Never Impacts Official Selection
+            </span>
+            <h2 className="mt-2 font-display text-xl font-bold text-[var(--ink-primary)]">
+              Build Presentation Confidence Gradually
+            </h2>
+            <p className="text-xs text-[var(--ink-secondary)]">
+              Start with a calm 90-second problem summary and progress to a 5-minute architecture walkthrough with Q&amp;A.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {stageFearDrills.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setSelectedDrillLevel(d.level)}
+                className={`rounded-2xl border p-4 text-left transition-all ${
+                  selectedDrillLevel === d.level
+                    ? 'border-[#0F766E] bg-[#0F766E]/10'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)]'
+                }`}
+              >
+                <div className="text-xs font-bold text-[#0F766E]">{d.title}</div>
+                <p className="mt-1 text-xs text-[var(--ink-secondary)]">{d.prompt}</p>
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <input
+              type="text"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              placeholder="Role focus (e.g. Software Developer)"
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              value={customDrillTopic}
+              onChange={(e) => setCustomDrillTopic(e.target.value)}
+              placeholder="Optional custom topic or project name"
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={starting}
+            onClick={() => {
+              setStarting(true);
+              void apiClient
+                .startStageFearPractice({ role, drillLevel: selectedDrillLevel, customTopic: customDrillTopic })
+                .then((created) => setActiveInterview(created))
+                .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Failed to start practice.'))
+                .finally(() => setStarting(false));
+            }}
+            className="inline-flex items-center gap-2 rounded-2xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white"
+          >
+            Start Presentation Confidence Practice
+          </button>
+        </section>
+      ) : !activeInterview ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Setup Card */}
@@ -870,14 +1023,32 @@ export const InterviewStudioView: React.FC<Props> = ({
               </label>
 
               {mode === 'simulation' && (
-                <label className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
-                  <input
-                    type="checkbox"
-                    checked={includeGD}
-                    onChange={(e) => setIncludeGD(e.target.checked)}
-                  />
-                  Include Multi-Panelist Group Discussion Round
-                </label>
+                <div className="space-y-2 pt-1">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={includeGD}
+                      onChange={(e) => setIncludeGD(e.target.checked)}
+                    />
+                    Include Multi-Panelist Group Discussion Round (AI Practice)
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={includePresentation}
+                      onChange={(e) => setIncludePresentation(e.target.checked)}
+                    />
+                    Include Project / Case Presentation Round &amp; Panel Q&amp;A
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-[#B45309]">
+                    <input
+                      type="checkbox"
+                      checked={strictModeConfig}
+                      onChange={(e) => setStrictModeConfig(e.target.checked)}
+                    />
+                    Activate Strict Interview Mode (locks navigation &amp; logs tab-switch / focus-loss events)
+                  </label>
+                </div>
               )}
 
               {/* Animal Panel Preview */}
@@ -1035,6 +1206,18 @@ export const InterviewStudioView: React.FC<Props> = ({
       ) : (
         /* Live Video & Voice Interview / Prep Room */
         <div className="space-y-5">
+          <StrictInterviewGuard
+            active={Boolean(activeInterview.strictMode && activeInterview.status === 'active' && !activeInterview.report)}
+            label={`${activeInterview.role} · Round ${(activeRound?.roundIndex ?? 0) + 1}`}
+            existingWarningCount={activeInterview.integrityEvents?.length || 0}
+            onIntegrityEvent={(eventType, detail) =>
+              apiClient.logInterviewIntegrityEvent(activeInterview.id, {
+                eventType,
+                detail,
+                roundId: activeRound?.id,
+              })
+            }
+          />
           {/* Top Call Bar + Persistent Recording Status */}
           <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1314,6 +1497,11 @@ export const InterviewStudioView: React.FC<Props> = ({
                   <span>
                     {idx + 1}. {r.title}
                   </span>
+                  {r.passingThreshold && (
+                    <span className="opacity-70 text-[10px]">
+                      (Min {r.passingThreshold}%)
+                    </span>
+                  )}
                   {r.score > 0 && <span className="font-mono">({r.score})</span>}
                 </div>
               ))}
@@ -1343,6 +1531,18 @@ export const InterviewStudioView: React.FC<Props> = ({
           {!activeInterview.report && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               <div className="lg:col-span-7 space-y-4">
+                {activeRound?.roundType === 'presentation' && activeInterview.activePresentation && (
+                  <PresentationRoundPanel
+                    interviewId={activeInterview.id}
+                    presentation={activeInterview.activePresentation}
+                    durationLimitSec={activeRound.durationLimitSec || 300}
+                    reducedMotion={reducedMotion}
+                    micActive={listeningMic}
+                    liveTranscript={[answerText, interimSpeech].filter(Boolean).join(' ')}
+                    onToggleMic={toggleMicSpeechToText}
+                    onInterviewUpdated={setActiveInterview}
+                  />
+                )}
                 {pendingTurn && (
                   <motion.div
                     key={pendingTurn.id}
@@ -1457,7 +1657,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                   </div>
                 )}
 
-                {pendingTurn && (
+                {pendingTurn && pendingTurn.questionKind !== 'presentation' && (
                   <form
                     onSubmit={(e) => void handleSubmitAnswer(e)}
                     className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3"

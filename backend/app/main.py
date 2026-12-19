@@ -24,6 +24,8 @@ from .core.database import (
     ChallengeSessionModel,
     ConversationMessageModel,
     ConversationModel,
+    HumanInterviewRoomModel,
+    HumanRoomParticipantModel,
     LearningSessionModel,
     NoteModel,
     SessionLocal,
@@ -36,6 +38,7 @@ from .routers.auth_router import router as auth_router
 from .routers.interview_router import router as interview_router
 from .routers.platform_router import router as platform_router
 from .routers.recording_router import router as recording_router
+from .routers.recruitment_router import room_signal_hub, router as recruitment_router
 from .services.recording_service import purge_expired_recordings
 from .services.achievements_service import evaluate_and_unlock_achievements, get_or_create_progress
 from .services.auth_service import require_user_from_bearer
@@ -399,6 +402,110 @@ async def websocket_trace(websocket: WebSocket):
             await websocket.send_json(result)
     except WebSocketDisconnect:
         return
+
+
+@app.websocket("/ws/interview-room/{room_id}")
+async def websocket_interview_room(websocket: WebSocket, room_id: str):
+    token = websocket.query_params.get("token", "").strip()
+    db = SessionLocal()
+    try:
+        user = require_user_from_bearer(db, f"Bearer {token}" if token else None)
+        room = db.query(HumanInterviewRoomModel).filter(HumanInterviewRoomModel.id == room_id).first()
+        if not room:
+            await websocket.close(code=4404)
+            return
+        part = (
+            db.query(HumanRoomParticipantModel)
+            .filter(HumanRoomParticipantModel.room_id == room.id, HumanRoomParticipantModel.user_id == user.id)
+            .first()
+        )
+        if not part and room.creator_user_id != user.id:
+            await websocket.close(code=4403)
+            return
+        uid = user.id
+        display_name = user.full_name
+        is_admitted = bool(room.creator_user_id == uid or (part and part.admission_status == "admitted"))
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+    finally:
+        db.close()
+
+    await room_signal_hub.connect(room_id, uid, websocket)
+    await room_signal_hub.broadcast(
+        room_id,
+        {
+            "type": "presence",
+            "event": "joined",
+            "userId": uid,
+            "displayName": display_name,
+            "admitted": is_admitted,
+            "onlineUserIds": room_signal_hub.connected_user_ids(room_id),
+        },
+    )
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            data = json.loads(raw)
+            msg_type = str(data.get("type") or "")
+
+            # Refresh admission check if previously in waiting room
+            if not is_admitted:
+                chk = SessionLocal()
+                try:
+                    p = (
+                        chk.query(HumanRoomParticipantModel)
+                        .filter(
+                            HumanRoomParticipantModel.room_id == room_id,
+                            HumanRoomParticipantModel.user_id == uid,
+                            HumanRoomParticipantModel.admission_status == "admitted",
+                        )
+                        .first()
+                    )
+                    is_admitted = bool(p)
+                finally:
+                    chk.close()
+            if not is_admitted:
+                await websocket.send_json({"type": "error", "detail": "Waiting for moderator admission."})
+                continue
+
+            if msg_type in ("webrtc_offer", "webrtc_answer", "webrtc_ice") and data.get("toUserId"):
+                await room_signal_hub.send_to_user(
+                    room_id,
+                    str(data["toUserId"]),
+                    {
+                        "type": msg_type,
+                        "fromUserId": uid,
+                        "fromDisplayName": display_name,
+                        "sdp": data.get("sdp"),
+                        "candidate": data.get("candidate"),
+                    },
+                )
+            elif msg_type == "speaking_level":
+                level = max(0.0, min(1.0, float(data.get("level", 0.0) or 0.0)))
+                await room_signal_hub.broadcast(
+                    room_id,
+                    {"type": "speaking_level", "userId": uid, "level": level},
+                    exclude_user_id=uid,
+                )
+            elif msg_type == "slide_sync":
+                slide_idx = max(0, min(200, int(data.get("slideIndex", 0) or 0)))
+                await room_signal_hub.broadcast(
+                    room_id,
+                    {"type": "slide_sync", "userId": uid, "slideIndex": slide_idx},
+                    exclude_user_id=uid,
+                )
+    except WebSocketDisconnect:
+        room_signal_hub.disconnect(room_id, uid, websocket)
+        await room_signal_hub.broadcast(
+            room_id,
+            {
+                "type": "presence",
+                "event": "left",
+                "userId": uid,
+                "onlineUserIds": room_signal_hub.connected_user_ids(room_id),
+            },
+        )
 
 
 @app.post("/api/questions/analyze")
@@ -1716,6 +1823,7 @@ app.include_router(auth_router)
 app.include_router(platform_router)
 app.include_router(recording_router)
 app.include_router(interview_router)
+app.include_router(recruitment_router)
 
 
 # ----------------- Standalone Production SPA Serving -----------------
