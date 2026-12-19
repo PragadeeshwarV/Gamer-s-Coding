@@ -6,6 +6,10 @@
 **/.env.*
 !**/.env.example
 
+# Temporary test output files
+test_ws_out.txt
+test_ws_err.txt
+
 # Python
 __pycache__/
 **/__pycache__/
