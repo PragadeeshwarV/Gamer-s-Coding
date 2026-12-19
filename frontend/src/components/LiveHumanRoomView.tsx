@@ -207,9 +207,19 @@ export const LiveHumanRoomView: React.FC<Props> = ({
         }
       };
       pc.ontrack = (ev) => {
-        const [stream] = ev.streams;
-        if (stream) {
-          setRemoteStreams((prev) => ({ ...prev, [peerUserId]: stream }));
+        // ev.streams[0] is set on most desktop browsers.
+        // On some mobile browsers (Android WebView, some iOS Safari versions)
+        // the stream is attached but empty — handle both patterns.
+        if (ev.streams && ev.streams.length > 0) {
+          setRemoteStreams((prev) => ({ ...prev, [peerUserId]: ev.streams[0] }));
+        } else if (ev.track) {
+          // Build a synthetic MediaStream from individual tracks for mobile compat.
+          setRemoteStreams((prev) => {
+            const existing = prev[peerUserId];
+            const stream = existing instanceof MediaStream ? existing : new MediaStream();
+            stream.addTrack(ev.track);
+            return { ...prev, [peerUserId]: stream };
+          });
         }
       };
       pcsRef.current[peerUserId] = pc;
@@ -572,7 +582,17 @@ export const LiveHumanRoomView: React.FC<Props> = ({
                           autoPlay
                           playsInline
                           ref={(el) => {
-                            if (el && el.srcObject !== stream) el.srcObject = stream;
+                            if (el) {
+                              if (el.srcObject !== stream) {
+                                el.srcObject = stream;
+                                // Explicitly call play() for Android WebView and
+                                // mobile browsers that don't auto-play on srcObject set.
+                                el.play().catch(() => {
+                                  // Autoplay blocked — user will see the video element
+                                  // and can tap to play. This is expected browser behavior.
+                                });
+                              }
+                            }
                           }}
                           className="h-full w-full object-cover"
                         />
