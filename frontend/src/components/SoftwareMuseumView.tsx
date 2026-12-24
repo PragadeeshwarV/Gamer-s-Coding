@@ -64,7 +64,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'Fetch, decode, execute, write-back inside clocked silicon stages',
     summary: 'Modern CPUs overlap multiple instructions simultaneously across pipeline stages instead of finishing one instruction completely before starting the next.',
     failureCase: 'Branch misprediction flushes in-flight stages and wastes 12-20 clock cycles.',
-    accentHex: 0x32d583,
+    accentHex: 0xdc415f,
     icon: <Cpu className="h-4 w-4" />,
     steps: [
       { title: 'Instruction Fetch (IF)', caption: 'Program Counter (PC) reads raw opcode bytes from L1 instruction cache.', layerTag: 'L1-I Cache -> IR', activeNodeIndex: 0, metrics: [{ label: 'L1 Hit', value: '~4 cycles' }, { label: 'Width', value: '64-bit' }] },
@@ -88,7 +88,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'Boolean NAND, XOR & Half-Adders forming binary computation',
     summary: 'Every subtraction, hash, and floating-point shader reduces down to voltage rails switching billions of CMOS NAND/XOR transistors.',
     failureCase: 'Integer overflow wraps two-complement bits silently when carry-out bit is discarded.',
-    accentHex: 0xc8f382,
+    accentHex: 0xf5b0be,
     icon: <Cpu className="h-4 w-4" />,
     steps: [
       { title: 'CMOS Voltage Rails', caption: '0V (LOW / 0) and 0.9V (HIGH / 1) switch pMOS and nMOS gates.', layerTag: 'Gate Oxide', activeNodeIndex: 0, metrics: [{ label: 'Node', value: '4nm' }, { label: 'Vcore', value: '0.92V' }] },
@@ -111,7 +111,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'LIFO call frames, dynamic allocations & MMU address translation',
     summary: 'The stack moves a single pointer deterministically for function locals; the heap tracks free blocks across arbitrary lifetimes; virtual memory isolates every process.',
     failureCase: 'Unbounded recursion exhausts stack guard pages cleanly via StackOverflow; leaked heap blocks trigger OOM killer.',
-    accentHex: 0x32d583,
+    accentHex: 0xdc415f,
     icon: <Layers className="h-4 w-4" />,
     steps: [
       { title: 'Stack Frame Push', caption: 'Calling a function pushes return address and local variables onto contiguous high memory.', layerTag: 'RSP Frame', activeNodeIndex: 0, metrics: [{ label: 'Alloc Time', value: 'O(1)' }, { label: 'Guard', value: '8 MB' }] },
@@ -157,7 +157,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'Privilege boundaries (Ring 3 vs Ring 0), syscalls & interrupts',
     summary: 'User programs never touch disks or NICs directly; every I/O crosses an explicit syscall trap into Kernel Space where isolation and scheduling live.',
     failureCase: 'Excessive tiny syscalls starve throughput via user/kernel context-switch TLB churn.',
-    accentHex: 0x32d583,
+    accentHex: 0xdc415f,
     icon: <Server className="h-4 w-4" />,
     steps: [
       { title: 'Ring 3 User Space', caption: 'Applications run isolated with restricted virtual address spaces and unprivileged instructions.', layerTag: 'Ring 3 Sandbox', activeNodeIndex: 0, metrics: [{ label: 'Privilege', value: 'CPL=3' }, { label: 'Safety', value: 'Isolated' }] },
@@ -203,7 +203,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'Lexing, ASTs, SSA IR optimization, JIT tiers & garbage collection',
     summary: 'Source characters transform into tokens, Abstract Syntax Trees, SSA intermediate form, and either native machine code or JIT-compiled bytecode.',
     failureCase: 'Unbounded object graphs trigger Stop-The-World GC pauses violating P99 tail latency SLAs.',
-    accentHex: 0xc8f382,
+    accentHex: 0xf5b0be,
     icon: <Terminal className="h-4 w-4" />,
     steps: [
       { title: 'Lexer & Parser -> AST', caption: 'Source text becomes structured syntax nodes with scope and type metadata.', layerTag: 'AST Graph', activeNodeIndex: 0, metrics: [{ label: 'Pass', value: 'Front-end' }, { label: 'Checks', value: 'Typecheck' }] },
@@ -226,7 +226,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'DNS resolution, TCP 3-way handshake, congestion windows & BGP hops',
     summary: 'Every packet hops dynamically across autonomous routers via IP headers while TCP guarantees ordered, lossless byte streams using ACKs and congestion control.',
     failureCase: 'High packet loss collapses TCP congestion windows, causing head-of-line stalling.',
-    accentHex: 0x32d583,
+    accentHex: 0xdc415f,
     icon: <Globe className="h-4 w-4" />,
     steps: [
       { title: 'DNS Lookup & Anycast', caption: 'Recursive resolver walks Root -> TLD -> Authoritative nameserver to return server IP.', layerTag: 'UDP :53 / DoH', activeNodeIndex: 0, metrics: [{ label: 'Cached TTL', value: '300s' }, { label: 'Lookup', value: '14ms' }] },
@@ -272,7 +272,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'Reverse proxies, auth middleware, rate limits, FastAPI & WebSockets',
     summary: 'Inbound API traffic passes edge TLS termination, rate-limiting buckets, Pydantic schema validation, database pools, and structured JSON/stream responses.',
     failureCase: 'Unindexed N+1 endpoint queries exhaust DB connection pools under concurrency spikes.',
-    accentHex: 0x32d583,
+    accentHex: 0xdc415f,
     icon: <Network className="h-4 w-4" />,
     steps: [
       { title: 'Edge Ingress & TLS Termination', caption: 'Load balancer validates TLS, sets X-Forwarded headers, and enforces request quotas.', layerTag: 'Reverse Proxy', activeNodeIndex: 0, metrics: [{ label: 'Proto', value: 'HTTP/2' }, { label: 'Rate', value: 'Safe' }] },
@@ -295,7 +295,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'Slotted heap pages, balanced B+Trees, WAL & query planners',
     summary: 'Relational engines store rows in disk pages and index keys inside shallow B+Trees so million-row lookups complete in 3-4 page reads.',
     failureCase: 'Missing WHERE indexes force full sequential table scans across gigabytes of disk.',
-    accentHex: 0xc8f382,
+    accentHex: 0xf5b0be,
     icon: <Database className="h-4 w-4" />,
     steps: [
       { title: 'SQL Parser & Cost Planner', caption: 'Planner estimates row selectivity from column histograms and picks Index vs Seq Scan.', layerTag: 'Query Optimizer', activeNodeIndex: 0, metrics: [{ label: 'Plan', value: 'Index Scan' }, { label: 'Cost', value: '12.4' }] },
@@ -318,7 +318,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'MVCC snapshots, Write-Ahead Logs (WAL), LRU caches & isolation',
     summary: 'Transactions pair Write-Ahead Logging with Multi-Version Concurrency Control (MVCC) so readers never block writers while preserving ACID guarantees.',
     failureCase: 'Cache stampede on hot expired key thunders straight into primary DB if unguarded.',
-    accentHex: 0x32d583,
+    accentHex: 0xdc415f,
     icon: <Database className="h-4 w-4" />,
     steps: [
       { title: 'Write-Ahead Log (WAL)', caption: 'Changes append sequentially to WAL storage before random heap pages are dirtied.', layerTag: 'WAL Append', activeNodeIndex: 0, metrics: [{ label: 'Atomicity', value: 'ACID' }, { label: 'Durability', value: 'Synced' }] },
@@ -387,7 +387,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'Blobs, trees, commits & branch pointers inside a hash graph',
     summary: 'Git is an immutable content-addressed database: every file is a hashed blob, directories are trees, and branches are lightweight 40-char commit pointers.',
     failureCase: 'Force-pushing shared main rewrites DAG ancestry and strands teammate local branches.',
-    accentHex: 0x32d583,
+    accentHex: 0xdc415f,
     icon: <Terminal className="h-4 w-4" />,
     steps: [
       { title: 'Blob Object Hashing', caption: 'File contents compress with zlib and address under SHA-1/SHA-256 digest.', layerTag: 'Object Store', activeNodeIndex: 0, metrics: [{ label: 'Type', value: 'Blob' }, { label: 'Dedup', value: 'Auto' }] },
@@ -433,7 +433,7 @@ const EXHIBITS: ExhibitSpec[] = [
     subtitle: 'Attention layers, dense vector spaces & citation-grounded retrieval',
     summary: 'Transformers project tokens into semantic vectors; RAG indexes external knowledge chunks into vector space so generated answers stay grounded and citable.',
     failureCase: 'Skipping chunk retrieval lets models fabricate confident unsupported facts (hallucination).',
-    accentHex: 0xc8f382,
+    accentHex: 0xf5b0be,
     icon: <Sparkles className="h-4 w-4" />,
     steps: [
       { title: 'Chunking & Vector Projection', caption: 'Documents split along semantic boundaries and embed into normalized floating-point coordinates.', layerTag: '192D / 768D', activeNodeIndex: 0, metrics: [{ label: 'Overlap', value: '120 ch' }, { label: 'Norm', value: 'L2=1.0' }] },
@@ -471,73 +471,105 @@ const Museum3DStage: React.FC<{
     }
 
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1b1a1f);
     const w = host.clientWidth || 560;
     const h = host.clientHeight || 300;
-    const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
     camera.position.set(0, 1.85, 5.8);
     camera.lookAt(0, 0.1, 0);
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(w, h);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.7));
-    const key = new THREE.DirectionalLight(0xffffff, 1.65);
+    // Warm gallery plaster walls + architectural ceiling illumination (zero PMREM/neon void)
+    scene.add(new THREE.HemisphereLight(0xf6efe7, 0x26252b, 1.2));
+    const key = new THREE.DirectionalLight(0xfff2e0, 1.9);
     key.position.set(4, 6, 4);
     scene.add(key);
 
-    const rim = new THREE.PointLight(exhibit.accentHex, 3.6, 15);
-    rim.position.set(-3, 2.5, -2);
+    const rim = new THREE.PointLight(0xdc415f, 2.0, 14);
+    rim.position.set(-3, 2.2, -1.5);
     scene.add(rim);
 
-    const grid = new THREE.GridHelper(12, 20, exhibit.accentHex, 0x1e293b);
-    grid.position.y = -1.2;
+    const galleryWall = new THREE.Mesh(
+      new THREE.BoxGeometry(20, 9, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0xe6dfd6, roughness: 0.92 })
+    );
+    galleryWall.position.set(0, 1.8, -3.4);
+    scene.add(galleryWall);
+
+    const floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 14),
+      new THREE.MeshStandardMaterial({ color: 0xcab9a4, roughness: 0.74 })
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.y = -1.35;
+    scene.add(floorMesh);
+
+    const grid = new THREE.GridHelper(14, 24, 0x9f9284, 0xd8cfc4);
+    grid.position.y = -1.34;
     (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.28;
+    (grid.material as THREE.Material).opacity = 0.25;
     scene.add(grid);
 
     const root = new THREE.Group();
     scene.add(root);
 
+    // Architectural exhibition display plinth & brushed aluminum interconnect bus
+    const chassis = new THREE.Mesh(
+      new THREE.BoxGeometry(5.8, 0.28, 2.8),
+      new THREE.MeshStandardMaterial({ color: 0x24242a, metalness: 0.45, roughness: 0.42 })
+    );
+    chassis.position.y = -0.95;
+    root.add(chassis);
+
+    const busRail = new THREE.Mesh(
+      new THREE.BoxGeometry(4.8, 0.045, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0xdc415f, metalness: 0.2, roughness: 0.35 })
+    );
+    busRail.position.y = -0.78;
+    root.add(busRail);
+
     const nodes: THREE.Mesh[] = [];
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.28 });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9, roughness: 0.18 });
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x32323a, metalness: 0.55, roughness: 0.35 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe4e4e7, metalness: 0.78, roughness: 0.22 });
     const activeMat = new THREE.MeshStandardMaterial({
-      color: exhibit.accentHex,
-      emissive: exhibit.accentHex,
-      emissiveIntensity: 0.45,
-      metalness: 0.35,
-      roughness: 0.2,
+      color: 0xdc415f,
+      metalness: 0.22,
+      roughness: 0.32,
     });
 
     const nodeCount = Math.max(3, exhibit.steps.length);
     for (let i = 0; i < nodeCount; i++) {
       let mesh: THREE.Mesh;
       if (exhibit.topology === 'pipeline') {
-        mesh = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.95), i === 0 ? activeMat : baseMat);
-        mesh.position.set((i - (nodeCount - 1) / 2) * 1.35, 0, 0);
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.68, 0.96), i === 0 ? activeMat : baseMat);
+        mesh.position.set((i - (nodeCount - 1) / 2) * 1.38, -0.15, 0);
       } else if (exhibit.topology === 'memory') {
-        mesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.38, 1.35), i === 0 ? activeMat : chromeMat);
-        mesh.position.set(0, (i - (nodeCount - 1) / 2) * 0.56, 0);
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.34, 1.4), i === 0 ? activeMat : chromeMat);
+        mesh.position.set(0, (i - (nodeCount - 1) / 2) * 0.52, 0);
       } else if (exhibit.topology === 'tree') {
         mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.46), i === 0 ? activeMat : chromeMat);
         const angle = (i / nodeCount) * Math.PI * 1.4 - 0.7;
-        mesh.position.set(i === 0 ? 0 : Math.sin(angle) * 1.8, i === 0 ? 0.85 : -0.45, i === 0 ? 0 : Math.cos(angle) * 0.7);
+        mesh.position.set(i === 0 ? 0 : Math.sin(angle) * 1.85, i === 0 ? 0.85 : -0.32, i === 0 ? 0 : Math.cos(angle) * 0.7);
       } else if (exhibit.topology === 'globe') {
         const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.92, 1), baseMat);
         if (i === 0) root.add(core);
-        mesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), i === 0 ? activeMat : chromeMat);
+        mesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 18), i === 0 ? activeMat : chromeMat);
         const a = (i / nodeCount) * Math.PI * 2;
         mesh.position.set(Math.cos(a) * 1.75, Math.sin(a * 2) * 0.45, Math.sin(a) * 1.75);
       } else if (exhibit.topology === 'lattice') {
-        mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), i === 0 ? activeMat : chromeMat);
+        mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.44, 0), i === 0 ? activeMat : chromeMat);
         const a = (i / nodeCount) * Math.PI * 2;
-        mesh.position.set(Math.cos(a) * 1.45, (i - 1) * 0.38, Math.sin(a) * 1.45);
+        mesh.position.set(Math.cos(a) * 1.5, (i - 1) * 0.38, Math.sin(a) * 1.5);
       } else {
         mesh = new THREE.Mesh(new THREE.TorusKnotGeometry(0.32, 0.1, 48, 8), i === 0 ? activeMat : chromeMat);
         const a = (i / nodeCount) * Math.PI * 2;
-        mesh.position.set(Math.cos(a) * 1.45, 0, Math.sin(a) * 1.45);
+        mesh.position.set(Math.cos(a) * 1.48, 0, Math.sin(a) * 1.48);
       }
       root.add(mesh);
       nodes.push(mesh);
@@ -625,10 +657,10 @@ const Museum3DStage: React.FC<{
 
   if (!webglOk) {
     return (
-      <div className="flex h-[260px] flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#090F0D] p-6 text-center text-slate-300">
+      <div className="flex h-[260px] flex-col items-center justify-center rounded-2xl border border-[var(--border-hairline)] bg-[#1B1A1F] p-6 text-center text-zinc-300">
         {exhibit.icon}
         <div className="mt-2 text-sm font-bold text-white">{exhibit.title} (2D Fallback)</div>
-        <p className="mt-1 max-w-sm text-xs text-slate-400">
+        <p className="mt-1 max-w-sm text-xs text-zinc-400">
           Stage {activeStepIdx + 1}: {exhibit.steps[activeStepIdx]?.layerTag}
         </p>
       </div>
@@ -636,9 +668,9 @@ const Museum3DStage: React.FC<{
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-[#080D0C]">
+    <div className="relative overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[#1B1A1F]">
       <div ref={hostRef} className="h-[260px] w-full cursor-grab active:cursor-grabbing sm:h-[310px]" />
-      <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-white/15 bg-black/65 px-2.5 py-1 font-mono text-[10px] font-bold text-[#C8F382] backdrop-blur-xs">
+      <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-white/15 bg-[#141418]/80 px-2.5 py-1 font-mono text-[10px] font-bold text-[#F5B0BE] backdrop-blur-xs">
         DRAG TO ORBIT · LAYER: {exhibit.steps[activeStepIdx]?.layerTag}
       </div>
     </div>
@@ -693,19 +725,19 @@ export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
       <section className="overflow-hidden rounded-3xl border border-white/15 bg-obsidian-studio p-6 text-white shadow-xl sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl space-y-2">
-            <div className="editorial-kicker text-[#32D583]">
+            <div className="editorial-kicker text-[#DC415F]">
               SOFTWARE MUSEUM · 17 INTERACTIVE ARCHITECTURE EXHIBITS
             </div>
             <h1 className="font-display text-2xl font-bold tracking-tight sm:text-4xl">
               How software actually executes, from silicon gates to distributed systems.
             </h1>
-            <p className="text-xs leading-relaxed text-slate-300 sm:text-sm">
+            <p className="text-xs leading-relaxed text-zinc-300 sm:text-sm">
               Orbit real-time 3D hardware and system topologies, inspect failure modes, and step through execution layers across all 17 core computer science galleries.
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-black/50 px-3.5 py-2 font-mono text-xs">
-            <span className="text-[#C8F382]">{exhibit.index}</span>
-            <span className="text-slate-500">/</span>
+            <span className="text-[#DC415F]">{exhibit.index}</span>
+            <span className="text-zinc-500">/</span>
             <span>{String(EXHIBITS.length).padStart(2, '0')}</span>
           </div>
         </div>
@@ -728,8 +760,8 @@ export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
                 onClick={() => setCategory(cat.id)}
                 className={`rounded-xl px-3 py-1.5 font-mono text-[11px] font-bold transition-colors ${
                   category === cat.id
-                    ? 'bg-[#C8F382] text-[#090F0D]'
-                    : 'border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                    ? 'bg-[#DC415F] text-white'
+                    : 'border border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
                 }`}
               >
                 {cat.label}
@@ -768,16 +800,16 @@ export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
                 onClick={() => selectExhibit(item.id)}
                 className={`flex min-w-[205px] shrink-0 flex-col justify-between rounded-2xl border p-3.5 text-left transition-all ${
                   active
-                    ? 'border-[#C8F382] bg-[#0F7E5C]/25 shadow-lg'
+                    ? 'border-[#DC415F] bg-[#DC415F]/20 shadow-lg'
                     : 'border-white/10 bg-black/35 hover:border-white/30'
                 }`}
               >
                 <div className="flex items-center justify-between font-mono text-[10px] font-bold">
-                  <span className={active ? 'text-[#C8F382]' : 'text-[#32D583]'}>{item.index}</span>
+                  <span className={active ? 'text-[#F5B0BE]' : 'text-[#DC415F]'}>{item.index}</span>
                   {item.icon}
                 </div>
                 <div className="mt-2 font-display text-xs font-bold text-white">{item.title}</div>
-                <div className="mt-1 line-clamp-1 text-[10px] text-slate-400">{item.subtitle}</div>
+                <div className="mt-1 line-clamp-1 text-[10px] text-zinc-400">{item.subtitle}</div>
               </button>
             );
           })}
@@ -795,7 +827,7 @@ export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
               <button
                 type="button"
                 onClick={() => setPlaying((p) => !p)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F7E5C] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0B5D44]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
               >
                 {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 {playing ? 'Pause Cycle' : 'Animate Pipeline'}
@@ -841,12 +873,12 @@ export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
                   }}
                   className={`flex w-full items-start justify-between gap-4 rounded-2xl border p-4 text-left transition-all ${
                     active
-                      ? 'border-[#0F7E5C] bg-[#0F7E5C]/8 dark:bg-[#32D583]/10'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-slate-400/50'
+                      ? 'border-[#DC415F] bg-[#DC415F]/8 dark:bg-[#DC415F]/12'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-zinc-400/50'
                   }`}
                 >
                   <div>
-                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold text-[#0F7E5C] dark:text-[#32D583]">
+                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold text-[#DC415F]">
                       <span>STAGE 0{idx + 1}</span>
                       <span>·</span>
                       <span>{st.layerTag}</span>
@@ -876,7 +908,7 @@ export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
         <div className="space-y-4 lg:col-span-5">
           <div className="bg-arch-grid rounded-3xl border border-[var(--border-hairline)] p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
-              <span className="editorial-kicker text-[#0F7E5C] dark:text-[#32D583]">
+              <span className="editorial-kicker text-[#DC415F]">
                 EXHIBIT {exhibit.index} · ARCHITECTURE BRIEF
               </span>
               <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[var(--ink-secondary)]">
@@ -907,7 +939,7 @@ export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
 
           {/* Interactive Concept Verification */}
           <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
-            <div className="editorial-kicker text-[#0F7E5C] dark:text-[#32D583]">
+            <div className="editorial-kicker text-[#DC415F]">
               ARCHITECTURE CONCEPT CHECK
             </div>
             <p className="text-sm font-semibold text-[var(--ink-primary)]">{exhibit.quiz.question}</p>
@@ -941,8 +973,8 @@ export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
             )}
           </div>
 
-          <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#090F0D] p-4 text-white">
-            <div className="flex items-center justify-between font-mono text-[10px] text-[#32D583]">
+          <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#16161B] p-4 text-white">
+            <div className="flex items-center justify-between font-mono text-[10px] text-[#F5B0BE]">
               <span>LIVE HARDWARE TOPOLOGY WAVE</span>
               <span>17 / 17 ARCHIVED</span>
             </div>

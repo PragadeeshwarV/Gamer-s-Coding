@@ -3,12 +3,13 @@ import { AnimatePresence, motion } from 'framer-motion';
 import * as THREE from 'three';
 import { Box, Layers } from 'lucide-react';
 import type { StackFrameSnapshot } from '@shared/types';
-import { SPRING_SNAPPY } from '@engine/themeTokens';
 
 interface Props {
   stack: StackFrameSnapshot[];
   reducedMotion?: boolean;
 }
+
+const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
 const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[]; reducedMotion?: boolean }> = ({
   stack,
@@ -23,14 +24,14 @@ const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[]; reducedMotion?: bo
     setWebglUnavailable(false);
 
     const width = Math.max(240, container.clientWidth || 360);
-    const height = 210;
+    const height = 220;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#FAF8F5');
+    scene.background = new THREE.Color('#16161B');
 
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
-    camera.position.set(3.2, 2.4 + stack.length * 0.35, 5.2);
-    camera.lookAt(0, stack.length * 0.35, 0);
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+    camera.position.set(3.4, 2.3 + stack.length * 0.35, 5.4);
+    camera.lookAt(0, stack.length * 0.3, 0);
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -44,23 +45,39 @@ const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[]; reducedMotion?: bo
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.85);
+    const ambient = new THREE.AmbientLight(0xdbeafe, 0.7);
     scene.add(ambient);
-    const dir = new THREE.DirectionalLight(0xffffff, 0.7);
+    const dir = new THREE.DirectionalLight(0xffffff, 1.3);
     dir.position.set(4, 8, 5);
     scene.add(dir);
+    const rim = new THREE.PointLight(0xdc415f, 2.6, 14);
+    rim.position.set(-3, 2, -2);
+    scene.add(rim);
+
+    const grid = new THREE.GridHelper(10, 16, 0xdc415f, 0x1e293b);
+    grid.position.y = -0.35;
+    (grid.material as THREE.Material).transparent = true;
+    (grid.material as THREE.Material).opacity = 0.25;
+    scene.add(grid);
 
     const meshes: THREE.Mesh[] = [];
     stack.forEach((frame, idx) => {
-      const geo = new THREE.BoxGeometry(2.6 - idx * 0.12, 0.48, 1.4);
-      const color = frame.isActive ? 0xea580c : 0x2563eb;
+      const geo = new THREE.BoxGeometry(Math.max(1.2, 2.7 - idx * 0.16), 0.44, 1.45);
+      const color = frame.isActive ? 0xdc415f : 0x1e293b;
       const mat = new THREE.MeshStandardMaterial({
         color,
-        roughness: 0.35,
-        metalness: 0.08,
+        roughness: frame.isActive ? 0.2 : 0.35,
+        metalness: 0.7,
+        emissive: frame.isActive ? 0xdc415f : 0x000000,
+        emissiveIntensity: frame.isActive ? 0.45 : 0,
       });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(0, idx * 0.65, 0);
+      mesh.position.set(0, idx * 0.62, 0);
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo),
+        new THREE.LineBasicMaterial({ color: frame.isActive ? 0xf5b0be : 0x64748b, transparent: true, opacity: 0.6 })
+      );
+      mesh.add(edges);
       scene.add(mesh);
       meshes.push(mesh);
     });
@@ -69,7 +86,7 @@ const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[]; reducedMotion?: bo
     let angle = 0;
     const renderFrame = () => {
       meshes.forEach((m, i) => {
-        m.rotation.y = Math.sin(angle + i * 0.2) * 0.25;
+        m.rotation.y = Math.sin(angle + i * 0.22) * 0.16;
       });
       renderer.render(scene, camera);
     };
@@ -85,7 +102,6 @@ const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[]; reducedMotion?: bo
       rafId = window.requestAnimationFrame(animate);
     };
 
-    // Always draw one static frame; only loop when motion is allowed and the tab is visible.
     renderFrame();
     start();
 
@@ -118,17 +134,16 @@ const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[]; reducedMotion?: bo
 
   return (
     <div className="space-y-1.5">
-      <div className="relative h-[210px] w-full overflow-hidden rounded-lg border border-[#FDBA74]">
+      <div className="relative h-[220px] w-full overflow-hidden rounded-lg border border-white/15">
         <div ref={mountRef} className="h-full w-full" />
         {webglUnavailable && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#FAF8F5] px-4 text-center text-xs text-[#7C2D12]">
-            3D stack preview is unavailable on this device. Switch back to 2D Cards View to inspect the call stack.
+          <div className="absolute inset-0 flex items-center justify-center bg-[#16161B] px-4 text-center text-xs text-slate-300">
+            3D stack depth unavailable on this viewport. Switch back to 2D Frames View.
           </div>
         )}
       </div>
-      <p className="text-[11px] text-[#7C2D12]">
-        3D Call Stack Depth: Each stacked block is an active function frame (orange = currently executing top frame).
-        {reducedMotion ? ' Static preview (reduced motion is on).' : ''}
+      <p className="font-mono text-[10px] text-[var(--ink-secondary)]">
+        Top illuminated slab = active executing function frame.
       </p>
     </div>
   );
@@ -140,24 +155,22 @@ export const FunctionStackStage: React.FC<Props> = ({ stack, reducedMotion }) =>
   if (!stack || stack.length === 0) return null;
 
   return (
-    <div className="space-y-3 rounded-xl border border-[#FDBA74] bg-[#FFF7ED] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[#FFEDD5] text-[#EA580C]">
-            <Layers className="h-3.5 w-3.5" />
-          </span>
-          <h4 className="text-sm font-semibold text-[#7C2D12]">
-            Call Stack & Function Frames (Depth: {stack.length})
+          <Layers className="h-4 w-4 text-[#DC415F] dark:text-[#DC415F]" />
+          <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+            Call Stack &amp; Scope Chain (Depth: {stack.length})
           </h4>
         </div>
 
         <button
           type="button"
           onClick={() => setShow3D((s) => !s)}
-          className="inline-flex items-center gap-1 rounded-lg border border-[#FDBA74] bg-white px-2.5 py-1 text-xs font-medium text-[#9A3412] hover:bg-[#FFEDD5] transition-colors"
+          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[11px] font-bold text-[var(--ink-primary)] hover:border-[#DC415F]"
         >
           <Box className="h-3.5 w-3.5" />
-          {show3D ? '2D Cards View' : '3D Stack Depth'}
+          {show3D ? '2D Frame Trace' : '3D Stack Depth'}
         </button>
       </div>
 
@@ -170,36 +183,39 @@ export const FunctionStackStage: React.FC<Props> = ({ stack, reducedMotion }) =>
               <motion.div
                 key={frame.frameId}
                 layout={!reducedMotion}
-                initial={reducedMotion ? false : { opacity: 0, y: -14, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -12, scale: 0.95 }}
-                transition={SPRING_SNAPPY}
+                initial={reducedMotion ? false : { opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.24, ease: EASE_CALM }}
                 style={{ marginLeft: `${Math.min(frame.depth * 14, 56)}px` }}
-                className={`rounded-xl border bg-white p-3 shadow-xs ${
+                className={`rounded-xl border bg-[var(--bg-canvas)] p-3 transition-colors ${
                   frame.isActive
-                    ? 'border-[#EA580C] ring-2 ring-[#FED7AA]'
-                    : 'border-[#E5DFD5] opacity-85'
+                    ? 'border-[#DC415F] ring-1 ring-[#DC415F]/30 dark:border-[#DC415F]'
+                    : 'border-[var(--border-hairline)] opacity-80'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-[#FFEDD5] px-2 py-0.5 font-mono text-xs font-bold text-[#9A3412]">
-                      {frame.functionName === '<module>' ? 'main (global)' : `${frame.functionName}()`}
+                    <span className="rounded bg-[#DC415F]/12 px-2 py-0.5 font-mono text-xs font-bold text-[#DC415F] dark:text-[#DC415F]">
+                      {frame.functionName === '<module>' ? 'main (global scope)' : `${frame.functionName}()`}
                     </span>
-                    <span className="text-xs text-[#78716C]">line {frame.line}</span>
+                    <span className="font-mono text-[11px] text-[var(--ink-secondary)]">line {frame.line}</span>
                   </div>
                   {frame.isActive && (
-                    <span className="rounded-full bg-[#EA580C] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                      Active Frame
+                    <span className="rounded bg-[#DC415F] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
+                      ACTIVE FRAME
                     </span>
                   )}
                 </div>
 
                 {Object.keys(frame.args).length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-                    <span className="text-[#78716C]">Inputs:</span>
+                    <span className="font-mono text-[11px] text-[var(--ink-secondary)]">Args:</span>
                     {Object.entries(frame.args).map(([k, v]) => (
-                      <span key={k} className="rounded bg-[#FAF8F5] px-1.5 py-0.5 font-mono text-[#1C1917] border border-[#E5DFD5]">
+                      <span
+                        key={k}
+                        className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-primary)]"
+                      >
                         {k}={v}
                       </span>
                     ))}
@@ -211,7 +227,7 @@ export const FunctionStackStage: React.FC<Props> = ({ stack, reducedMotion }) =>
                     {frame.locals.map((loc) => (
                       <span
                         key={loc.name}
-                        className="rounded-md bg-[#FAF8F5] px-2 py-0.5 font-mono text-[11px] text-[#44403C] border border-[#E5DFD5]"
+                        className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-primary)]"
                       >
                         {loc.name}: <strong>{loc.displayValue}</strong>
                       </span>

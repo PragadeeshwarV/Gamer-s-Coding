@@ -87,15 +87,15 @@ export const LanguageSelector: React.FC<Props> = ({
         aria-expanded={open}
         className={`flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 ${
           compact ? 'py-1.5 text-xs' : 'py-2 text-xs'
-        } font-bold text-[var(--ink-primary)] hover:border-[#0F766E] transition-colors`}
+        } font-bold text-[var(--ink-primary)] hover:border-[#DC415F] transition-colors`}
       >
         <span className="flex items-center gap-1.5 truncate">
           {currentDef.category === 'query' ? (
-            <Database className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" />
+            <Database className="h-3.5 w-3.5 shrink-0 text-[#DC415F]" />
           ) : currentDef.category === 'markup_style' ? (
             <Globe className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
           ) : (
-            <Code2 className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" />
+            <Code2 className="h-3.5 w-3.5 shrink-0 text-[#DC415F]" />
           )}
           <span className="truncate">{currentDef.label}</span>
           <span
@@ -123,7 +123,7 @@ export const LanguageSelector: React.FC<Props> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search Python, C++, Java, SQL, Kotlin..."
-              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs text-[var(--ink-primary)] focus:border-[#DC415F] focus:outline-none"
             />
           </div>
 
@@ -155,7 +155,7 @@ export const LanguageSelector: React.FC<Props> = ({
                         }}
                         className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
                           isSelected
-                            ? 'bg-[#F0FDFA] dark:bg-[#042F2E]/60 text-[#0F766E] dark:text-[#5EEAD4]'
+                            ? 'bg-[#FDF2F4] dark:bg-[#2A151B]/60 text-[#DC415F] dark:text-[#F5B0BE]'
                             : 'hover:bg-[var(--bg-muted)] text-[var(--ink-primary)]'
                         }`}
                       >
@@ -180,7 +180,7 @@ export const LanguageSelector: React.FC<Props> = ({
                           >
                             {supported ? (lang.category === 'markup_style' ? 'Preview' : lang.category === 'query' ? 'SQLite' : 'Ready') : 'No Runtime'}
                           </span>
-                          {isSelected && <Check className="h-3.5 w-3.5 text-[#0F766E]" />}
+                          {isSelected && <Check className="h-3.5 w-3.5 text-[#DC415F]" />}
                         </div>
                       </button>
                     );

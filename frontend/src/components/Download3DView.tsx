@@ -19,6 +19,7 @@ import {
 } from '../services/api';
 import { usePwaInstall } from '../services/usePwaInstall';
 import { MayuraMascot } from './MayuraMascot';
+import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
 
 interface Props {
   reducedMotion: boolean;
@@ -227,23 +228,31 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      <MiniStudioHeader3D
+        kind="vault"
+        kicker="CROSS-PLATFORM RELEASES"
+        title="Download Applications & Sync Across Platforms"
+        subtitle="Run Gamer's Coding on Web, install the Windows Desktop software, or install the Android APK (com.gamerscoding.app)."
+        reducedMotion={reducedMotion}
+      />
+
       <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-7 shadow-xs space-y-6">
-        {/* Clean Header with Subtle Mayura Presence + Refresh Release Check */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
+        {/* Editorial Release Manifest Header */}
+        <div className="flex flex-col justify-between gap-4 border-b border-[var(--border-hairline)] pb-5 sm:flex-row sm:items-center">
           <div className="space-y-1.5 min-w-0">
-            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--ink-primary)]">
-              Download Applications &amp; Sync Across Platforms
+            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[var(--ink-primary)]">
+              Verified Native Builds &amp; Integrity Checksums
             </h2>
             <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-              Run Gamer&apos;s Coding on Web, install the Windows Desktop software, or install the Android APK (<code className="font-mono">com.gamerscoding.app</code>). Your account, chats, code, and interview history synchronize automatically.
+              Your account, chats, code, and interview history synchronize automatically across Web, Windows (.exe), and Android (<code className="font-mono">com.gamerscoding.app</code>).
             </p>
             <button
               type="button"
               onClick={loadVerifiedDownloads}
               disabled={loadingBuilds}
-              className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-primary)] hover:border-[#0F766E] disabled:opacity-60"
+              className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-primary)] hover:border-[#DC415F] disabled:opacity-60"
             >
-              <RefreshCw className={`h-3 w-3 text-[#0F766E] ${loadingBuilds ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3 w-3 text-[#DC415F] ${loadingBuilds ? 'animate-spin' : ''}`} />
               {loadingBuilds ? 'Verifying Builds...' : 'Verify Latest Release Builds'}
             </button>
           </div>
@@ -260,7 +269,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
         {/* Download Progress & Global Feedback Banners */}
         {activeDownload && (
           <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-3.5">
-            <div className="flex justify-between text-xs font-semibold text-[#0F766E]">
+            <div className="flex justify-between text-xs font-semibold text-[#DC415F]">
               <span className="inline-flex items-center gap-1.5">
                 <Download className="h-3.5 w-3.5 animate-bounce" />
                 Downloading {activeDownload.label}...
@@ -269,7 +278,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-black/10">
               <div
-                className="h-full bg-[#0F766E] transition-all duration-200"
+                className="h-full bg-[#DC415F] transition-all duration-200"
                 style={{ width: `${activeDownload.percent}%` }}
               />
             </div>
@@ -294,7 +303,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
           <article className="flex flex-col justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-5 shadow-2xs min-w-0 space-y-5">
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F0FDFA] text-[#0F766E] border border-[#0F766E]/20 dark:bg-[#042F2E]/60 dark:text-[#5EEAD4]">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF2F4] text-[#DC415F] border border-[#DC415F]/20 dark:bg-[#2A151B]/60 dark:text-[#F5B0BE]">
                   <Globe className="h-6 w-6" />
                 </div>
                 <span className="rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-bold text-[#065F46] dark:bg-[#064E3B]/50 dark:text-[#6EE7B7]">
@@ -305,7 +314,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
               <div>
                 <h3 className="font-display text-lg font-bold text-[var(--ink-primary)]">Web</h3>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  Launch the full visual coding studio, Mayura AI tutor, code animations, notes, and challenges straight in your browser.
+                  Launch the full visual coding studio, AI Mentor, code tracer, roadmaps, and adaptive interviews straight in your browser.
                 </p>
               </div>
             </div>
@@ -314,7 +323,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
               <button
                 type="button"
                 onClick={onUseWeb}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#115E59] transition-colors"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49] transition-colors"
               >
                 <Globe className="h-4 w-4 shrink-0" />
                 Use on Web
@@ -327,7 +336,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
                     const outcome = await triggerInstall();
                     if (outcome === 'accepted') setStatusMessage("Gamer's Coding installed as a Web App!");
                   }}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#0F766E] bg-[#F0FDFA] dark:bg-[#042F2E]/40 px-4 py-2 text-xs font-bold text-[#0F766E] dark:text-[#5EEAD4]"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#DC415F] bg-[#FDF2F4] dark:bg-[#2A151B]/40 px-4 py-2 text-xs font-bold text-[#DC415F] dark:text-[#F5B0BE]"
                 >
                   <Sparkles className="h-4 w-4 shrink-0" />
                   Install App (PWA)
@@ -386,7 +395,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
                         SHA-256: {windowsBuild.sha256.slice(0, 20)}...
                       </div>
                     )}
-                    <div className="text-[10px] text-[#0F766E] font-semibold">
+                    <div className="text-[10px] text-[#DC415F] font-semibold">
                       Install: Run the .exe installer, choose install folder, then launch Gamer&apos;s Coding from Desktop/Start Menu.
                     </div>
                   </>
@@ -527,12 +536,12 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
                 value={serverUrlInput}
                 onChange={(e) => setServerUrlInput(e.target.value)}
                 placeholder="https://api.yourdomain.com or http://192.168.1.50:8000"
-                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-base sm:text-xs text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-base sm:text-xs text-[var(--ink-primary)] focus:border-[#DC415F] focus:outline-none"
               />
               <div className="flex flex-wrap gap-2">
                 <button
                   type="submit"
-                  className="flex-1 rounded-lg bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#115E59]"
+                  className="flex-1 rounded-lg bg-[#DC415F] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#B82E49]"
                 >
                   Save URL
                 </button>
@@ -540,7 +549,7 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
                   type="button"
                   onClick={() => void handleTestConnection()}
                   disabled={testingConnection}
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-primary)] hover:border-[#0F766E] disabled:opacity-50"
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-[11px] font-bold text-[var(--ink-primary)] hover:border-[#DC415F] disabled:opacity-50"
                 >
                   {testingConnection ? (
                     <Loader2 className="h-3 w-3 animate-spin" />

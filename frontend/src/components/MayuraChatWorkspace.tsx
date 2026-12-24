@@ -34,6 +34,7 @@ import {
 import { ChatMessageContent } from './ChatMessageContent';
 import { MayuraEmblem, SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
+import { TutorDiagramScene3D } from './scene3d/AnimeStudioScenes';
 
 interface Props {
   level: LearningLevel;
@@ -287,7 +288,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
       }
       setStreamingText('');
       setPendingUserText(null);
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to reach Mayura backend.');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reach AI Mentor backend.');
       setLastFailedPrompt({ text: trimmed, retryLast });
     } finally {
       abortRef.current = null;
@@ -387,7 +388,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => void handleNewChat()}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-[#115E59]"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#DC415F] px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-[#B82E49]"
         >
           <SectionLogo section="chat" variant="glyph" size={16} />
           New Chat
@@ -414,7 +415,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
           }}
           placeholder="Search chat history..."
           aria-label="Search chat history"
-          className="mt-2 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
+          className="mt-2 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)] focus:border-[#DC415F] focus:outline-none"
         />
 
         <div className="mt-2 flex-1 space-y-1.5 overflow-y-auto pr-1">
@@ -423,7 +424,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
           )}
           {!loadingList && conversations.length === 0 && (
             <p className="rounded-xl border border-dashed border-[var(--border-hairline)] p-3 text-xs text-[var(--ink-secondary)]">
-              No saved chats yet. Say hi or ask Mayura a coding question to start!
+              No saved chats yet. Ask a coding, debugging, or architecture question to begin.
             </p>
           )}
           {conversations.map((conv) => {
@@ -433,7 +434,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
                 key={conv.id}
                 className={`group rounded-xl border p-2.5 transition-colors ${
                   isActive
-                    ? 'border-[#0D9488] bg-[#F0FDFA] dark:bg-[#042F2E]/50'
+                    ? 'border-[#DC415F] bg-[#DC415F]/8'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] hover:bg-[var(--bg-surface)]'
                 }`}
               >
@@ -443,7 +444,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
                       value={renameText}
                       onChange={(e) => setRenameText(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && void handleSaveRename(conv.id)}
-                      className="flex-1 rounded border border-[#0D9488] bg-white px-2 py-1 text-xs text-[#1C1917]"
+                      className="flex-1 rounded border border-[#DC415F] bg-white px-2 py-1 text-xs text-[#1C1917]"
                       autoFocus
                     />
                     <button
@@ -560,7 +561,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                     provider === 'gemini' && tutorStatus?.geminiConfigured
-                      ? 'bg-[#CCFBF1] text-[#0F766E] dark:bg-[#042F2E] dark:text-[#5EEAD4]'
+                      ? 'bg-[#DC415F]/15 text-[#DC415F]'
                       : provider === 'gemini' && tutorStatus && !tutorStatus.geminiConfigured
                         ? 'bg-[#FEF3C7] text-[#92400E]'
                         : 'bg-[var(--bg-muted)] text-[var(--ink-secondary)]'
@@ -585,7 +586,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setAttachCodeContext((v) => !v)}
-                title="Include active Code Studio code & step in Mayura's context"
+                title="Include active Code Studio code & step in AI Mentor context"
                 className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
                   attachCodeContext
                     ? 'border-[#2563EB] bg-[#EFF6FF] text-[#1E40AF] dark:bg-[#1E3A8A]/40 dark:text-[#BFDBFE]'
@@ -602,7 +603,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
               onClick={() => setAutoSpeak((a) => !a)}
               className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
                 autoSpeak
-                  ? 'border-[#0D9488] bg-[#0D9488] text-white'
+                  ? 'border-[#DC415F] bg-[#DC415F] text-white'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
               }`}
             >
@@ -731,7 +732,14 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Messages Feed */}
+        {/* Contextual 3D Concept Model + Messages Feed */}
+        <div className="border-b border-[var(--border-hairline)] p-3">
+          <TutorDiagramScene3D
+            topicHint={lessonTitle || problemTitle || input || activeConv?.title || 'Algorithms & Debugging'}
+            language={language}
+            reducedMotion={reducedMotion}
+          />
+        </div>
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {loadingMsgs && (
             <p className="text-xs text-[var(--ink-secondary)]">Loading conversation messages...</p>
@@ -741,7 +749,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
             <div className="flex h-full flex-col items-center justify-center py-8 text-center">
               <MayuraMascot
                 state="welcome"
-                message="Hey! I'm Mayura. Ask me a question, paste tricky code, or say hi—let's learn together step by step!"
+                message="Ask an engineering question, paste tricky code, or walk through execution step by step."
                 size="lg"
                 reducedMotion={reducedMotion}
               />
@@ -751,7 +759,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
                     key={sp}
                     type="button"
                     onClick={() => void runSendOrRetry(sp)}
-                    className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0D9488]"
+                    className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F]"
                   >
                     {sp}
                   </button>
@@ -827,16 +835,16 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
 
           {/* Live streaming assistant bubble or typing indicator */}
           {sending && (
-            <div className="mr-auto max-w-3xl rounded-2xl border border-[#99F6E4] dark:border-[#115E59] bg-[var(--bg-muted)] p-3.5 text-sm text-[var(--ink-primary)]">
+            <div className="mr-auto max-w-3xl rounded-2xl border border-[#F5B0BE] dark:border-[#B82E49] bg-[var(--bg-muted)] p-3.5 text-sm text-[var(--ink-primary)]">
               {streamingText ? (
                 <ChatMessageContent content={streamingText} />
               ) : (
                 <div className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
-                  <span>Mayura is thinking</span>
+                  <span>AI Mentor is analyzing</span>
                   <span className="inline-flex gap-1" aria-hidden="true">
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488]" />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488] [animation-delay:120ms]" />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488] [animation-delay:240ms]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#DC415F]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#DC415F] [animation-delay:120ms]" />
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#DC415F] [animation-delay:240ms]" />
                   </span>
                 </div>
               )}
@@ -870,8 +878,8 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Mayura anything—coding concepts, debugging, your code, or say hi..."
-            className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3.5 text-sm text-[var(--ink-primary)] focus:border-[#0D9488] focus:outline-none"
+            placeholder="Ask AI Mentor about algorithms, debugging, architecture, or code steps..."
+            className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3.5 text-sm text-[var(--ink-primary)] focus:border-[#DC415F] focus:outline-none"
           />
           {sending ? (
             <button
@@ -886,7 +894,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
             <button
               type="submit"
               disabled={!input.trim()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-40"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-40"
             >
               <Send className="h-4 w-4" />
               Send

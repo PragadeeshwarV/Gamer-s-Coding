@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import confetti from 'canvas-confetti';
 import {
   AlertCircle,
   BookOpen,
@@ -35,6 +34,7 @@ import { SectionLogo } from './BrandSystem';
 import { MayuraMascot, type MayuraState } from './MayuraMascot';
 import { CodeEditorPane } from './CodeEditorPane';
 import { ExecutionStageOrchestrator } from './visualizers/ExecutionStageOrchestrator';
+import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
 
 interface Props {
   level: LearningLevel;
@@ -214,9 +214,6 @@ export const QuestionStudioView: React.FC<Props> = ({
       setTrace(res);
       setStepIdx(0);
       onStepContextChange?.(code, language, res, 0, analysis?.title);
-      if (res.success && !reducedMotion) {
-        confetti({ particleCount: 40, spread: 55, origin: { y: 0.7 } });
-      }
     } catch (err) {
       setTrace(null);
       setAnalyzeError(err instanceof Error ? err.message : 'Execution failed.');
@@ -245,9 +242,6 @@ export const QuestionStudioView: React.FC<Props> = ({
         errorMsg,
       });
       onStepContextChange?.(code, language, res.trace, 0, analysis?.title);
-      if (harnessAvailable && res.passed && !reducedMotion) {
-        confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
-      }
     } catch (err) {
       setTrace(null);
       setTestResult(null);
@@ -303,7 +297,7 @@ export const QuestionStudioView: React.FC<Props> = ({
               </h2>
             </div>
             <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-              Upload a screenshot, PDF, DOCX, or paste a problem. Mayura teaches one clear step at a time — never dumping the answer all at once.
+              Upload a screenshot, PDF, DOCX, or paste a problem statement. Work sequentially through extraction, I/O specification, logic hints, and code verification.
             </p>
           </div>
 
@@ -333,12 +327,20 @@ export const QuestionStudioView: React.FC<Props> = ({
                 setPrompt(q.prompt);
                 void handleAnalyze(q.prompt);
               }}
-              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0F766E] transition-colors"
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F] transition-colors"
             >
               {q.title} <span className="ml-1 opacity-60">· {q.topic}</span>
             </button>
           ))}
         </div>
+
+        <MiniStudioHeader3D
+          kind="question"
+          kicker="UNDERSTAND A QUESTION · PROBLEM BOARD"
+          title="Screenshot OCR & Guided Problem Breakdown"
+          subtitle="Upload screenshots, PDFs, or problem text, verify extracted constraints, and trace solutions line by line."
+          reducedMotion={reducedMotion}
+        />
 
         {/* Real Drag-and-Drop Image / PDF / Text Upload */}
         <div
@@ -355,13 +357,13 @@ export const QuestionStudioView: React.FC<Props> = ({
           }}
           className={`rounded-2xl border-2 border-dashed p-4 transition-colors ${
             dragActive
-              ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#042F2E]/30'
+              ? 'border-[#DC415F] bg-[#DC415F]/8'
               : 'border-[var(--border-hairline)] bg-[var(--bg-muted)]'
           }`}
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F766E]/10 text-[#0F766E]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#DC415F]/10 text-[#DC415F]">
                 <ImageIcon className="h-5 w-5" />
               </div>
               <div className="min-w-0">
@@ -374,7 +376,7 @@ export const QuestionStudioView: React.FC<Props> = ({
               </div>
             </div>
 
-            <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#115E59]">
+            <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#B82E49]">
               <Upload className="h-3.5 w-3.5" />
               Choose File / Screenshot
               <input
@@ -392,12 +394,12 @@ export const QuestionStudioView: React.FC<Props> = ({
 
           {uploadProgress !== null && (
             <div className="mt-3 space-y-1">
-              <div className="flex justify-between text-[11px] font-semibold text-[#0F766E]">
+              <div className="flex justify-between text-[11px] font-semibold text-[#DC415F]">
                 <span>Reading image/document text...</span>
                 <span>{uploadProgress}%</span>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-black/10">
-                <div className="h-full bg-[#0F766E] transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
+                <div className="h-full bg-[#DC415F] transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
               </div>
             </div>
           )}
@@ -421,7 +423,7 @@ export const QuestionStudioView: React.FC<Props> = ({
               {uploadInfo && (
                 <div className="text-xs space-y-0.5 min-w-0">
                   <div className="flex items-center gap-1.5 font-bold text-[var(--ink-primary)] truncate">
-                    <FileText className="h-3.5 w-3.5 text-[#0F766E] shrink-0" />
+                    <FileText className="h-3.5 w-3.5 text-[#DC415F] shrink-0" />
                     <span className="truncate">{uploadInfo.filename}</span>
                   </div>
                   <div className="text-[11px] text-[var(--ink-secondary)]">
@@ -442,7 +444,7 @@ export const QuestionStudioView: React.FC<Props> = ({
             onChange={(e) => setPrompt(e.target.value)}
             rows={4}
             placeholder="Paste any coding question here, or upload a screenshot above..."
-            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-3 text-base sm:text-sm leading-relaxed text-[var(--ink-primary)] focus:border-[#0F766E] focus:bg-[var(--bg-surface)] focus:outline-none"
+            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-3 text-base sm:text-sm leading-relaxed text-[var(--ink-primary)] focus:border-[#DC415F] focus:bg-[var(--bg-surface)] focus:outline-none"
           />
           {analyzeError && (
             <div className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-2.5 text-xs text-[#7F1D1D]">
@@ -457,7 +459,7 @@ export const QuestionStudioView: React.FC<Props> = ({
               type="button"
               onClick={() => void handleAnalyze(prompt)}
               disabled={loading || !prompt.trim()}
-              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#115E59] disabled:opacity-50"
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#DC415F] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#B82E49] disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4" />
               {loading ? 'Preparing Step-by-Step Guide...' : 'Start Step-by-Step Lesson'}
@@ -478,7 +480,7 @@ export const QuestionStudioView: React.FC<Props> = ({
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-3 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-[#0F766E] px-2.5 py-0.5 text-xs font-bold text-white">
+                <span className="rounded-full bg-[#DC415F] px-2.5 py-0.5 text-xs font-bold text-white">
                   {analysis.difficulty}
                 </span>
                 <h3 className="text-base sm:text-lg font-bold text-[var(--ink-primary)]">{analysis.title}</h3>
@@ -490,9 +492,9 @@ export const QuestionStudioView: React.FC<Props> = ({
                     `Help me understand "${analysis.title}" specifically on ${currentStepMeta.title}. Give me one short hint without giving away the whole solution.`
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#0F766E]/35 bg-[#F0FDFA] dark:bg-[#042F2E]/50 px-3 py-1.5 text-xs font-semibold text-[#0F766E] dark:text-[#5EEAD4]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DC415F]/35 bg-[#FDF2F4] dark:bg-[#2A151B]/50 px-3 py-1.5 text-xs font-semibold text-[#DC415F] dark:text-[#F5B0BE]"
               >
-                <MessageSquare className="h-3.5 w-3.5" /> Ask Mayura About Step {teachingStep}
+                <MessageSquare className="h-3.5 w-3.5" /> Ask AI Mentor About Step {teachingStep}
               </button>
             </div>
 
@@ -508,10 +510,10 @@ export const QuestionStudioView: React.FC<Props> = ({
                     onClick={() => setTeachingStep(st.id)}
                     className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-[11px] font-semibold transition-colors ${
                       isActive
-                        ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                        ? 'border-[#DC415F] bg-[#DC415F] text-white'
                         : isPast
                         ? 'border-[#6EE7B7] bg-[#ECFDF5] text-[#065F46] dark:bg-[#064E3B]/40 dark:text-[#6EE7B7]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-secondary)] hover:border-[#0F766E]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-secondary)] hover:border-[#DC415F]'
                     }`}
                   >
                     <span className="font-bold">{st.id}</span>
@@ -526,7 +528,7 @@ export const QuestionStudioView: React.FC<Props> = ({
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-6 space-y-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#DC415F]">
                   Teaching Step {teachingStep} of 8
                 </div>
                 <h4 className="text-base sm:text-lg font-extrabold text-[var(--ink-primary)]">
@@ -550,7 +552,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                   <div className="space-y-2 lg:col-span-7">
                     <div className="text-xs font-bold text-[var(--ink-secondary)] flex items-center gap-1.5">
-                      <BookOpen className="h-3.5 w-3.5 text-[#0F766E]" />
+                      <BookOpen className="h-3.5 w-3.5 text-[#DC415F]" />
                       Click any sentence from the original question to inspect it:
                     </div>
                     {analysis.sentences.map((s, idx) => (
@@ -560,12 +562,12 @@ export const QuestionStudioView: React.FC<Props> = ({
                         onClick={() => setSelectedSentenceIdx(idx)}
                         className={`w-full rounded-xl border p-3 text-left transition-colors ${
                           selectedSentenceIdx === idx
-                            ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#042F2E]/40'
+                            ? 'border-[#DC415F] bg-[#FDF2F4] dark:bg-[#2A151B]/40'
                             : 'border-[var(--border-hairline)] bg-[var(--bg-muted)]'
                         }`}
                       >
                         <div className="mb-1 flex items-center justify-between">
-                          <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold uppercase text-[#0F766E] border border-[#0F766E]/30">
+                          <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold uppercase text-[#DC415F] border border-[#DC415F]/30">
                             {s.role}
                           </span>
                           <ChevronRight className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
@@ -618,7 +620,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                 {activeExample && (
                   <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-4 text-xs sm:text-sm">
                     <strong>Actual Input Sample:</strong>{' '}
-                    <code className="font-mono font-bold text-[#0F766E]">{activeExample.inputDisplay}</code>
+                    <code className="font-mono font-bold text-[#DC415F]">{activeExample.inputDisplay}</code>
                   </div>
                 )}
               </div>
@@ -764,7 +766,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                 </div>
 
                 <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#0F766E] dark:text-[#5EEAD4]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#DC415F] dark:text-[#F5B0BE]">
                     <span>
                       Stage {exampleStepIdx + 1}/{exampleTotalSteps}: {activeExample.steps[exampleStepIdx]?.label}
                     </span>
@@ -806,7 +808,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                           key={i}
                           className={`flex flex-col items-center rounded-lg border px-3 py-1.5 text-[#1C1917] ${
                             activeExample.steps[exampleStepIdx].state.index === i
-                              ? 'border-[#0F766E] bg-[#CCFBF1]'
+                              ? 'border-[#DC415F] bg-[#FCE7EB]'
                               : 'border-[#93C5FD] bg-white'
                           }`}
                         >
@@ -847,7 +849,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                         if (exampleStepIdx >= exampleTotalSteps - 1) setExampleStepIdx(0);
                         setExamplePlaying((p) => !p);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] px-3.5 py-1.5 text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#DC415F] px-3.5 py-1.5 text-xs font-semibold text-white"
                     >
                       {examplePlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                       {examplePlaying ? 'Pause' : 'Play'}
@@ -872,7 +874,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                         type="button"
                         onClick={() => setExampleSpeed(spd)}
                         className={`rounded px-2 py-1 font-bold ${
-                          exampleSpeed === spd ? 'bg-[#0F766E] text-white' : 'bg-[var(--bg-muted)] text-[var(--ink-secondary)]'
+                          exampleSpeed === spd ? 'bg-[#DC415F] text-white' : 'bg-[var(--bg-muted)] text-[var(--ink-secondary)]'
                         }`}
                       >
                         {spd}x
@@ -892,7 +894,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                     onClick={() => setCodeStage('pseudocode')}
                     className={`rounded-xl px-3.5 py-2 text-xs font-bold ${
                       codeStage === 'pseudocode'
-                        ? 'bg-[#0F766E] text-white'
+                        ? 'bg-[#DC415F] text-white'
                         : 'border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
                     }`}
                   >
@@ -903,7 +905,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                     onClick={() => setCodeStage('editor')}
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold ${
                       codeStage === 'editor'
-                        ? 'bg-[#0F766E] text-white'
+                        ? 'bg-[#DC415F] text-white'
                         : 'border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
                     }`}
                   >
@@ -918,7 +920,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                       <div key={i} className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-4 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-bold text-[var(--ink-primary)]">{ap.name}</span>
-                          <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px] text-[#0F766E] border border-[var(--border-hairline)]">
+                          <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px] text-[#DC415F] border border-[var(--border-hairline)]">
                             {ap.timeComplexity} · {ap.spaceComplexity}
                           </span>
                         </div>
@@ -952,7 +954,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                             }}
                             className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize ${
                               language === lang
-                                ? 'bg-[#0F766E] text-white'
+                                ? 'bg-[#DC415F] text-white'
                                 : 'bg-[var(--bg-muted)] text-[var(--ink-secondary)]'
                             }`}
                           >
@@ -1056,16 +1058,13 @@ export const QuestionStudioView: React.FC<Props> = ({
                             type="button"
                             onClick={() => {
                               setQuizSelection(i);
-                              if (isCorrect && !reducedMotion) {
-                                confetti({ particleCount: 30, spread: 45, origin: { y: 0.7 } });
-                              }
                             }}
                             className={`w-full rounded-xl border px-3.5 py-2.5 text-left text-xs sm:text-sm transition-colors ${
                               picked
                                 ? isCorrect
                                   ? 'border-[#059669] bg-[#ECFDF5] text-[#065F46] font-semibold'
                                   : 'border-[#DC2626] bg-[#FEF2F2] text-[#7F1D1D]'
-                                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[#0F766E]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:border-[#DC415F]'
                             }`}
                           >
                             {opt}
@@ -1105,7 +1104,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setTeachingStep((s) => Math.min(8, s + 1))}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#115E59]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49]"
                 >
                   Next Step: {TEACHING_STEPS[teachingStep]?.shortLabel} <ChevronRight className="h-4 w-4" />
                 </button>
@@ -1113,7 +1112,7 @@ export const QuestionStudioView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setTeachingStep(1)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#0F766E] bg-[#F0FDFA] px-4 py-2.5 text-xs font-bold text-[#0F766E]"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#DC415F] bg-[#FDF2F4] px-4 py-2.5 text-xs font-bold text-[#DC415F]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> Review from Step 1
                 </button>

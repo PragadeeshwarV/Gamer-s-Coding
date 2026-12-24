@@ -64,6 +64,7 @@ import { LanguageSelector } from './LanguageSelector';
 import { PresentationRoundPanel } from './PresentationRoundPanel';
 import { RealWorldRecorderPanel } from './RealWorldRecorderPanel';
 import { StrictInterviewGuard } from './StrictInterviewGuard';
+import { InterviewRoomScene3D } from './scene3d/AnimeStudioScenes';
 
 interface Props {
   reducedMotion: boolean;
@@ -127,6 +128,18 @@ export const InterviewStudioView: React.FC<Props> = ({
   const [clarifyNote, setClarifyNote] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastSubmittedTurnIdRef = useRef<string | null>(null);
+
+  const [studioCalibrated, setStudioCalibrated] = useState<boolean>(() => {
+    if (reducedMotion || typeof window === 'undefined') return true;
+    return window.sessionStorage.getItem('gc_studio_calibrated_v1') === '1';
+  });
+
+  const completeCalibration = () => {
+    setStudioCalibrated(true);
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem('gc_studio_calibrated_v1', '1');
+    }
+  };
 
   // Pre-start consent modal
   const [showConsentModal, setShowConsentModal] = useState(false);
@@ -724,36 +737,39 @@ export const InterviewStudioView: React.FC<Props> = ({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      {/* Header + Mode Switch */}
-      <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
+    <div className="env-studio mx-auto max-w-6xl space-y-6 rounded-3xl p-1 sm:p-2">
+      {!studioCalibrated && !activeInterview && (
+        <InterviewRoomScene3D reducedMotion={reducedMotion} onComplete={completeCalibration} />
+      )}
+      {/* Studio Telemetry Header + Mode Switch */}
+      <section className="rounded-3xl border border-white/15 bg-obsidian-studio p-5 text-white shadow-xl space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="min-w-0 space-y-1">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FDFA] dark:bg-[#042F2E] px-2.5 py-0.5 text-[11px] font-bold text-[#0F766E] dark:text-[#5EEAD4]">
-              <ShieldCheck className="h-3.5 w-3.5" />
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#DC415F]/40 bg-[#DC415F]/15 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#F5B0BE]">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#DC415F]" />
               {studioTrack === 'human_recruitment'
-                ? 'Real Human Recruitment & Live Rooms'
-                : 'AI Practice Studio · Clearly Labelled Simulation'}
+                ? 'REAL HUMAN RECRUITMENT & LIVE WEBRTC ROOMS'
+                : 'AI PRACTICE STUDIO · LABELLED SIMULATION'}
             </div>
-            <h1 className="font-display text-2xl font-extrabold text-[var(--ink-primary)]">
+            <h1 className="font-display text-2xl font-bold text-white">
               Adaptive Interview &amp; Recruitment Studio
             </h1>
-            <p className="text-xs text-[var(--ink-secondary)]">
+            <p className="text-xs text-zinc-300">
               {studioTrack === 'human_recruitment'
                 ? 'Connect live with real human interviewers, HR reviewers, and group discussion peers via invite codes, waiting rooms, and WebRTC video/chat.'
-                : 'Structured multi-round AI practice, timed MCQs, coding sandbox, presentation delivery & Q&A drills, with consented 30-minute temporary replay.'}
+                : 'Role-calibrated AI panel rounds, timed MCQs, sandboxed coding, presentation delivery & Q&A drills, with consented 30-minute temporary replay.'}
             </p>
           </div>
 
           <div className="flex min-w-0 max-w-full flex-wrap gap-2 xl:shrink-0">
-            <div className="flex max-w-full flex-wrap gap-1 rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold">
+            <div className="flex max-w-full flex-wrap gap-1 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setStudioTrack('ai_practice')}
                 className={`rounded-xl px-3.5 py-2 transition-colors ${
                   studioTrack === 'ai_practice'
-                    ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
-                    : 'text-[var(--ink-secondary)]'
+                    ? 'bg-[#DC415F] text-white'
+                    : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 AI Practice Mode
@@ -767,8 +783,8 @@ export const InterviewStudioView: React.FC<Props> = ({
                 }}
                 className={`rounded-xl px-3.5 py-2 transition-colors ${
                   studioTrack === 'human_recruitment'
-                    ? 'bg-[var(--bg-surface)] text-[#1D4ED8] shadow-2xs'
-                    : 'text-[var(--ink-secondary)]'
+                    ? 'bg-[#DC415F] text-white'
+                    : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 Real Human Interview Mode
@@ -776,7 +792,7 @@ export const InterviewStudioView: React.FC<Props> = ({
             </div>
 
             {studioTrack === 'ai_practice' && (
-              <div className="flex max-w-full flex-wrap gap-1 rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold">
+              <div className="flex max-w-full flex-wrap gap-1 rounded-2xl border border-white/15 bg-black/45 p-1 text-xs font-bold">
                 <button
                   type="button"
                   onClick={() => {
@@ -787,8 +803,8 @@ export const InterviewStudioView: React.FC<Props> = ({
                   }}
                   className={`rounded-xl px-3 py-2 transition-colors ${
                     !stageFearMode && mode === 'simulation'
-                      ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
-                      : 'text-[var(--ink-secondary)]'
+                      ? 'bg-white text-[#18181B]'
+                      : 'text-zinc-300 hover:text-white'
                   }`}
                 >
                   Pipeline Simulator
@@ -803,8 +819,8 @@ export const InterviewStudioView: React.FC<Props> = ({
                   }}
                   className={`rounded-xl px-3 py-2 transition-colors ${
                     !stageFearMode && mode === 'preparation'
-                      ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
-                      : 'text-[var(--ink-secondary)]'
+                      ? 'bg-white text-[#18181B]'
+                      : 'text-zinc-300 hover:text-white'
                   }`}
                 >
                   Prep Mode
@@ -818,8 +834,8 @@ export const InterviewStudioView: React.FC<Props> = ({
                   }}
                   className={`rounded-xl px-3 py-2 transition-colors ${
                     stageFearMode
-                      ? 'bg-[var(--bg-surface)] text-[#B45309] shadow-2xs'
-                      : 'text-[var(--ink-secondary)]'
+                      ? 'bg-[#DC415F] text-white shadow-2xs'
+                      : 'text-zinc-300 hover:text-white'
                   }`}
                 >
                   Stage-Fear Practice
@@ -864,11 +880,11 @@ export const InterviewStudioView: React.FC<Props> = ({
                 onClick={() => setSelectedDrillLevel(d.level)}
                 className={`rounded-2xl border p-4 text-left transition-all ${
                   selectedDrillLevel === d.level
-                    ? 'border-[#0F766E] bg-[#0F766E]/10'
+                    ? 'border-[#DC415F] bg-[#DC415F]/10'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)]'
                 }`}
               >
-                <div className="text-xs font-bold text-[#0F766E]">{d.title}</div>
+                <div className="text-xs font-bold text-[#DC415F]">{d.title}</div>
                 <p className="mt-1 text-xs text-[var(--ink-secondary)]">{d.prompt}</p>
               </button>
             ))}
@@ -900,7 +916,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                 .catch((err) => setErrorMsg(err instanceof Error ? err.message : 'Failed to start practice.'))
                 .finally(() => setStarting(false));
             }}
-            className="inline-flex items-center gap-2 rounded-2xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white"
+            className="inline-flex items-center gap-2 rounded-2xl bg-[#DC415F] px-5 py-2.5 text-xs font-bold text-white"
           >
             Start Presentation Confidence Practice
           </button>
@@ -1051,16 +1067,16 @@ export const InterviewStudioView: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Animal Panel Preview */}
+              {/* AI Panel Simulation Roster */}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 pt-2">
                 {(catalog?.personas || []).map((p) => (
                   <div
                     key={p.id}
-                    className="flex flex-col items-center rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-center"
+                    className="flex flex-col items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-center"
                   >
                     <InterviewerAvatar animal={p.id} size="sm" reducedMotion={reducedMotion} />
                     <div className="mt-1.5 text-xs font-bold text-[var(--ink-primary)]">{p.name}</div>
-                    <div className="text-[10px] text-[var(--ink-secondary)] line-clamp-2">{p.title}</div>
+                    <div className="font-mono text-[9.5px] text-[var(--ink-secondary)] line-clamp-2">{p.title}</div>
                   </div>
                 ))}
               </div>
@@ -1069,7 +1085,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                 type="button"
                 onClick={() => setShowConsentModal(true)}
                 disabled={starting}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0F766E] px-5 py-3 text-sm font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#DC415F] px-5 py-3 text-sm font-bold text-white hover:bg-[#B82E49] disabled:opacity-60"
               >
                 <Video className="h-4 w-4" />
                 {starting
@@ -1083,8 +1099,8 @@ export const InterviewStudioView: React.FC<Props> = ({
             {/* Weak Areas + Recordings + Saved History */}
             <aside className="lg:col-span-4 space-y-4">
               {recordingsList.some((r) => r.availableForReplay) && (
-                <div className="rounded-3xl border border-[#0F766E]/40 bg-[#F0FDFA] dark:bg-[#042F2E]/50 p-4 space-y-2.5">
-                  <div className="text-xs font-extrabold text-[#0F766E] dark:text-[#5EEAD4] flex items-center gap-1.5">
+                <div className="rounded-3xl border border-[#DC415F]/35 bg-[#DC415F]/8 p-4 space-y-2.5">
+                  <div className="text-xs font-extrabold text-[#DC415F] flex items-center gap-1.5">
                     <Video className="h-4 w-4" /> Temporary 30-Min Recordings Ready
                   </div>
                   {recordingsList
@@ -1095,7 +1111,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                       return (
                         <div
                           key={rec.id}
-                          className="rounded-2xl border border-[#0F766E]/25 bg-[var(--bg-surface)] p-3 text-xs space-y-1.5"
+                          className="rounded-2xl border border-[#DC415F]/25 bg-[var(--bg-surface)] p-3 text-xs space-y-1.5"
                         >
                           <div className="flex items-center justify-between font-bold text-[var(--ink-primary)]">
                             <span className="truncate">{rec.title}</span>
@@ -1104,7 +1120,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => void openReplayForInterview(rec)}
-                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white"
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#DC415F] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#B82E49]"
                           >
                             <Play className="h-3 w-3" /> Replay &amp; Download Recording
                           </button>
@@ -1133,7 +1149,7 @@ export const InterviewStudioView: React.FC<Props> = ({
 
               <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3">
                 <h3 className="flex items-center gap-1.5 font-display text-sm font-bold text-[var(--ink-primary)]">
-                  <History className="h-4 w-4 text-[#0F766E]" />
+                  <History className="h-4 w-4 text-[#DC415F]" />
                   Saved Interviews &amp; Reports ({historyList.length})
                 </h3>
                 <div className="max-h-72 overflow-y-auto space-y-2">
@@ -1146,7 +1162,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                       return (
                         <div
                           key={item.id}
-                          className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs space-y-1.5 hover:border-[#0F766E]"
+                          className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs space-y-1.5 hover:border-[#DC415F]"
                         >
                           <button
                             type="button"
@@ -1157,7 +1173,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                           >
                             <div className="flex items-center justify-between font-bold text-[var(--ink-primary)]">
                               <span>{item.role}</span>
-                              <span className="text-[#0F766E]">{item.overallScore}/100</span>
+                              <span className="text-[#DC415F]">{item.overallScore}/100</span>
                             </div>
                             <div className="mt-0.5 text-[10px] uppercase tracking-wider text-[var(--ink-secondary)]">
                               {item.mode} · {item.experienceLevel} · {item.status}
@@ -1223,7 +1239,7 @@ export const InterviewStudioView: React.FC<Props> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#F0FDFA] dark:bg-[#042F2E] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0F766E] dark:text-[#5EEAD4]">
+                  <span className="rounded-full bg-[#FDF2F4] dark:bg-[#2A151B] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#DC415F] dark:text-[#F5B0BE]">
                     AI Interview Simulation · Practice Only (Not a Human Recruiter)
                   </span>
                   <span className="rounded-full bg-[var(--bg-muted)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--ink-primary)]">
@@ -1237,7 +1253,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                   )}
                 </div>
                 <h2 className="mt-1 font-display text-lg font-extrabold text-[var(--ink-primary)]">
-                  {activeRound?.interviewer.name || 'Mayura'} ({activeRound?.interviewer.title || 'AI Simulation Guide'}) — {activeInterview.role}
+                  {activeRound?.interviewer.name || 'AI Coordinator'} ({activeRound?.interviewer.title || 'AI Simulation Guide'}) — {activeInterview.role}
                 </h2>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
                   <span
@@ -1268,7 +1284,7 @@ export const InterviewStudioView: React.FC<Props> = ({
 
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-muted)] px-3 py-1.5 font-mono text-xs font-bold text-[var(--ink-primary)]">
-                  <Clock className="h-3.5 w-3.5 text-[#0F766E]" />
+                  <Clock className="h-3.5 w-3.5 text-[#DC415F]" />
                   {formatDurationClock(elapsedSec)}
                 </span>
 
@@ -1277,7 +1293,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                   onClick={() => void toggleMicHardware()}
                   className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                     micStream && !micMuted
-                      ? 'border-[#0F766E] bg-[#ECFDF5] text-[#065F46]'
+                      ? 'border-[#DC415F] bg-[#ECFDF5] text-[#065F46]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
                   }`}
                 >
@@ -1290,7 +1306,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                   onClick={() => void toggleCameraLive()}
                   className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                     camStream && camEnabled
-                      ? 'border-[#0F766E] bg-[#ECFDF5] text-[#065F46]'
+                      ? 'border-[#DC415F] bg-[#ECFDF5] text-[#065F46]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
                   }`}
                 >
@@ -1310,7 +1326,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                   }}
                   className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
                 >
-                  {aiVoiceEnabled ? <Volume2 className="h-3.5 w-3.5 text-[#0F766E]" /> : <VolumeX className="h-3.5 w-3.5" />}
+                  {aiVoiceEnabled ? <Volume2 className="h-3.5 w-3.5 text-[#DC415F]" /> : <VolumeX className="h-3.5 w-3.5" />}
                   {aiVoiceEnabled ? 'Speaker On' : 'Speaker Off'}
                 </button>
 
@@ -1319,7 +1335,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                   onClick={() => setCaptionsEnabled((v) => !v)}
                   className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
                 >
-                  <Subtitles className="h-3.5 w-3.5 text-[#0F766E]" />
+                  <Subtitles className="h-3.5 w-3.5 text-[#DC415F]" />
                   {captionsEnabled ? 'Captions' : 'No Captions'}
                 </button>
 
@@ -1372,8 +1388,8 @@ export const InterviewStudioView: React.FC<Props> = ({
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4 rounded-2xl bg-[#0F172A] p-4 text-white">
                 <div className="md:col-span-8 flex flex-col justify-between gap-3 rounded-2xl bg-[#1E293B] p-4">
                   <div className="flex items-center justify-between text-[11px] text-slate-300">
-                    <span className="font-bold text-[#5EEAD4]">
-                      {activeRound?.interviewer.name || 'Mayura'} · {activeRound?.interviewer.title || 'AI Panel'}
+                    <span className="font-bold text-[#F5B0BE]">
+                      {activeRound?.interviewer.name || 'AI Coordinator'} · {activeRound?.interviewer.title || 'AI Panel'}
                     </span>
                     <span>
                       {speakingAi
@@ -1422,7 +1438,7 @@ export const InterviewStudioView: React.FC<Props> = ({
 
                   {captionsEnabled && (liveCaptionText || pendingTurn?.questionText) && (
                     <div className="rounded-xl bg-black/50 px-3 py-2 text-xs text-slate-100 leading-relaxed">
-                      <span className="font-bold text-[#5EEAD4] mr-1.5">Live Caption:</span>
+                      <span className="font-bold text-[#F5B0BE] mr-1.5">Live Caption:</span>
                       {liveCaptionText || pendingTurn?.questionText}
                     </div>
                   )}
@@ -1481,7 +1497,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                       : r.status === 'failed'
                       ? 'border-[#FCA5A5] bg-[#FEF2F2] text-[#7F1D1D]'
                       : r.status === 'active'
-                      ? 'border-[#0F766E] bg-[#0F766E]/10 text-[var(--ink-primary)]'
+                      ? 'border-[#DC415F] bg-[#DC415F]/10 text-[var(--ink-primary)]'
                       : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] opacity-70'
                   }`}
                 >
@@ -1492,7 +1508,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                   ) : r.status === 'locked' ? (
                     <Lock className="h-3 w-3" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5 text-[#0F766E]" />
+                    <Sparkles className="h-3.5 w-3.5 text-[#DC415F]" />
                   )}
                   <span>
                     {idx + 1}. {r.title}
@@ -1548,9 +1564,9 @@ export const InterviewStudioView: React.FC<Props> = ({
                     key={pendingTurn.id}
                     initial={reducedMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="rounded-3xl border border-[#0F766E]/35 bg-[var(--bg-surface)] p-5 space-y-3"
+                    className="rounded-3xl border border-[#DC415F]/35 bg-[var(--bg-surface)] p-5 space-y-3"
                   >
-                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
+                    <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#DC415F]">
                       <span>
                         {pendingTurn.speakerName} · {pendingTurn.category}
                         {pendingTurn.questionKind === 'mcq' ? ' · MCQ Assessment' : ''}
@@ -1568,7 +1584,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                             key={idx}
                             className={`flex items-start gap-2.5 rounded-2xl border p-3 text-xs cursor-pointer transition-colors ${
                               selectedMcqIdx === idx
-                                ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#042F2E]/50 font-semibold text-[var(--ink-primary)]'
+                                ? 'border-[#DC415F] bg-[#FDF2F4] dark:bg-[#2A151B]/50 font-semibold text-[var(--ink-primary)]'
                                 : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
                             }`}
                           >
@@ -1588,7 +1604,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                     {activeInterview.mode === 'preparation' && pendingTurn.whyAsked && (
                       <div className="rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] p-3 text-xs space-y-1">
                         <div>
-                          <strong className="text-[#0F766E]">Why this is asked: </strong>
+                          <strong className="text-[#DC415F]">Why this is asked: </strong>
                           <span className="text-[var(--ink-secondary)]">{pendingTurn.whyAsked}</span>
                         </div>
                         {pendingTurn.competencies.length > 0 && (
@@ -1663,7 +1679,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                     className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3"
                   >
                     {listeningMic && (
-                      <div className="rounded-xl border border-[#0F766E]/30 bg-[#F0FDFA] dark:bg-[#042F2E]/50 px-3 py-2 text-xs text-[#0F766E] dark:text-[#5EEAD4]">
+                      <div className="rounded-xl border border-[#DC415F]/30 bg-[#FDF2F4] dark:bg-[#2A151B]/50 px-3 py-2 text-xs text-[#DC415F] dark:text-[#F5B0BE]">
                         <strong className="mr-1.5">Hearing live:</strong>
                         <span className="italic">
                           {interimSpeech || 'Listening... speak naturally; finalized sentences commit below without duplicates.'}
@@ -1683,7 +1699,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                           ? 'Optional: explain why you chose that MCQ option...'
                           : 'Click "Speak Answer" to dictate naturally or type your response here...'
                       }
-                      className="w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--ink-primary)] focus:border-[#0F766E] focus:outline-none"
+                      className="w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--ink-primary)] focus:border-[#DC415F] focus:outline-none"
                     />
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1712,7 +1728,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                       <button
                         type="submit"
                         disabled={submitting}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-60"
                       >
                         <Send className="h-3.5 w-3.5" />
                         {submitting ? 'Evaluating Answer...' : 'Submit Response'}
@@ -1755,7 +1771,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                         className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs space-y-1"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-[#0F766E]">{t.speakerName}</span>
+                          <span className="font-bold text-[#DC415F]">{t.speakerName}</span>
                           {t.timestampOffsetSec > 0 && (
                             <span className="font-mono text-[10px] text-[var(--ink-secondary)]">
                               {formatDurationClock(t.timestampOffsetSec)}
@@ -1784,9 +1800,9 @@ export const InterviewStudioView: React.FC<Props> = ({
               className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-5"
             >
               {activeInterview.latestRecording && (
-                <div className="rounded-2xl border border-[#0F766E]/40 bg-[#F0FDFA] dark:bg-[#042F2E]/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="rounded-2xl border border-[#DC415F]/40 bg-[#FDF2F4] dark:bg-[#2A151B]/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-0.5 text-xs">
-                    <div className="font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+                    <div className="font-bold text-[#DC415F] dark:text-[#F5B0BE]">
                       {activeInterview.latestRecording.availableForReplay
                         ? 'Your latest interview recording is ready for the next 30 minutes'
                         : 'Temporary audio/video recording expired or deleted — your full report & transcript remain permanently saved'}
@@ -1810,7 +1826,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                     onClick={() =>
                       void openReplayForInterview(activeInterview.latestRecording!, activeInterview)
                     }
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white"
                   >
                     <Play className="h-3.5 w-3.5" />
                     {activeInterview.latestRecording.availableForReplay
@@ -1842,7 +1858,7 @@ export const InterviewStudioView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={downloadReport}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-bold text-white"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-3.5 py-2 text-xs font-bold text-white"
                   >
                     <Download className="h-3.5 w-3.5" /> Export Report
                   </button>

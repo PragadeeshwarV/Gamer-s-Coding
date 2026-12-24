@@ -2,96 +2,97 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, GitBranch, XCircle } from 'lucide-react';
 import type { ConditionDetail } from '@shared/types';
-import { SPRING_SNAPPY } from '@engine/themeTokens';
 
 interface Props {
   detail: ConditionDetail;
   reducedMotion?: boolean;
 }
 
+const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+
 export const ConditionBranchStage: React.FC<Props> = ({ detail, reducedMotion }) => {
   const isTrue = detail.result;
 
   return (
     <motion.div
-      initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+      initial={reducedMotion ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={SPRING_SNAPPY}
-      className="rounded-xl border border-[#6EE7B7] bg-[#ECFDF5] p-4"
+      transition={{ duration: 0.25, ease: EASE_CALM }}
+      className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
     >
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[#D1FAE5] text-[#059669]">
-            <GitBranch className="h-3.5 w-3.5" />
-          </span>
-          <h4 className="text-sm font-semibold text-[#064E3B]">Decision Gate (If / Else Fork)</h4>
+          <GitBranch className="h-4 w-4 text-[#DC415F] dark:text-[#DC415F]" />
+          <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+            Branch Evaluation (If / Else)
+          </h4>
         </div>
         <span
-          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-            isTrue ? 'bg-[#059669] text-white' : 'bg-[#78716C] text-white'
+          className={`rounded-md px-2.5 py-0.5 font-mono text-[11px] font-bold ${
+            isTrue ? 'bg-[#DC415F] text-white' : 'bg-[#78716C] text-white'
           }`}
         >
-          Evaluated: {isTrue ? 'TRUE' : 'FALSE'}
+          {isTrue ? 'TRUE' : 'FALSE'}
         </span>
       </div>
 
-      {/* Expression Pill */}
-      <div className="mx-auto mb-4 max-w-md rounded-xl border border-[#A7F3D0] bg-white px-4 py-2.5 text-center shadow-xs">
-        <div className="text-[11px] font-medium uppercase tracking-wider text-[#059669]">Condition Question</div>
-        <div className="font-mono text-sm font-semibold text-[#1C1917]">{detail.expression}</div>
+      <div className="mx-auto mb-3 max-w-md rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 text-center">
+        <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+          Predicate
+        </div>
+        <div className="font-mono text-sm font-semibold text-[var(--ink-primary)]">{detail.expression}</div>
       </div>
 
-      {/* Animated SVG Split Paths */}
       <div className="relative mx-auto max-w-xl">
-        <svg viewBox="0 0 400 54" className="h-12 w-full overflow-visible">
-          {/* Left Path (True -> IF) */}
+        <svg viewBox="0 0 400 44" className="h-10 w-full overflow-visible">
           <path
-            d="M 200 0 C 200 26, 100 20, 100 50"
+            d="M 200 0 C 200 22, 100 18, 100 42"
             fill="none"
-            stroke={isTrue ? '#059669' : '#D6D3D1'}
-            strokeWidth={isTrue ? 3.5 : 2}
+            stroke={isTrue ? '#DC415F' : '#64748B'}
+            strokeOpacity={isTrue ? 1 : 0.28}
+            strokeWidth={isTrue ? 3 : 1.5}
             className={isTrue && !reducedMotion ? 'animate-dash-flow' : ''}
           />
-          {/* Right Path (False -> ELSE) */}
           <path
-            d="M 200 0 C 200 26, 300 20, 300 50"
+            d="M 200 0 C 200 22, 300 18, 300 42"
             fill="none"
-            stroke={!isTrue ? '#D97706' : '#D6D3D1'}
-            strokeWidth={!isTrue ? 3.5 : 2}
+            stroke={!isTrue ? '#D97706' : '#64748B'}
+            strokeOpacity={!isTrue ? 1 : 0.28}
+            strokeWidth={!isTrue ? 3 : 1.5}
             className={!isTrue && !reducedMotion ? 'animate-dash-flow' : ''}
           />
         </svg>
 
         <div className="grid grid-cols-2 gap-3">
           <div
-            className={`rounded-xl border p-3 transition-all ${
+            className={`rounded-xl border p-3 transition-opacity ${
               isTrue
-                ? 'border-[#059669] bg-white shadow-sm ring-2 ring-[#A7F3D0]'
-                : 'border-[#E5DFD5] bg-white/55 opacity-60'
+                ? 'border-[#DC415F] bg-[#DC415F]/8 dark:border-[#DC415F]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] opacity-55'
             }`}
           >
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#065F46]">
-              {isTrue ? <CheckCircle2 className="h-4 w-4 text-[#059669]" /> : <XCircle className="h-4 w-4 text-[#A8A29E]" />}
-              IF Path (True)
+            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-[#DC415F] dark:text-[#DC415F]">
+              {isTrue ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4 opacity-50" />}
+              IF BRANCH
             </div>
-            <p className="mt-1 text-xs text-[#57534E]">
-              {isTrue ? 'Selected! Execution enters the if-block.' : 'Skipped because condition was False.'}
+            <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+              {isTrue ? 'Condition held—entering indented block.' : 'Bypassed.'}
             </p>
           </div>
 
           <div
-            className={`rounded-xl border p-3 transition-all ${
+            className={`rounded-xl border p-3 transition-opacity ${
               !isTrue
-                ? 'border-[#D97706] bg-white shadow-sm ring-2 ring-[#FDE68A]'
-                : 'border-[#E5DFD5] bg-white/55 opacity-60'
+                ? 'border-[#D97706] bg-[#D97706]/8'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] opacity-55'
             }`}
           >
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#78350F]">
-              {!isTrue ? <CheckCircle2 className="h-4 w-4 text-[#D97706]" /> : <XCircle className="h-4 w-4 text-[#A8A29E]" />}
-              ELSE / Next Path (False)
+            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-[#D97706]">
+              {!isTrue ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4 opacity-50" />}
+              ELSE BRANCH
             </div>
-            <p className="mt-1 text-xs text-[#57534E]">
-              {!isTrue ? 'Selected! Execution bypasses the if-block.' : detail.skippedReason}
+            <p className="mt-1 text-xs text-[var(--ink-secondary)]">
+              {!isTrue ? 'Fallback path taken.' : 'Bypassed.'}
             </p>
           </div>
         </div>

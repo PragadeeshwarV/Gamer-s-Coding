@@ -1,14 +1,16 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Box, ArrowRight, Sparkles, Crosshair } from 'lucide-react';
+import { ArrowRight, Box, Crosshair } from 'lucide-react';
 import type { ExecutionEvent } from '@shared/types';
-import { CONCEPT_COLORS, SPRING_SNAPPY } from '@engine/themeTokens';
+import { CONCEPT_COLORS } from '@engine/themeTokens';
 
 interface Props {
   event: ExecutionEvent;
   prevEvent?: ExecutionEvent;
   reducedMotion?: boolean;
 }
+
+const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
 export const VariableStage: React.FC<Props> = ({ event, prevEvent, reducedMotion }) => {
   const prevValues = new Map<string, string>();
@@ -35,18 +37,20 @@ export const VariableStage: React.FC<Props> = ({ event, prevEvent, reducedMotion
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2">
         <div className="flex items-center gap-2">
           <span
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-hairline)]"
             style={{ backgroundColor: CONCEPT_COLORS.variable.pill, color: CONCEPT_COLORS.variable.accent }}
           >
             <Box className="h-3.5 w-3.5" />
           </span>
-          <h4 className="text-sm font-semibold text-[var(--ink-primary)]">Variable Boxes in Memory</h4>
+          <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+            Memory Register Bindings
+          </h4>
         </div>
-        <span className="text-xs text-[var(--ink-secondary)]">
-          Watch values move in and out of each labeled box
+        <span className="font-mono text-[11px] text-[var(--ink-secondary)]">
+          Value state &amp; pointer references
         </span>
       </div>
 
@@ -60,33 +64,33 @@ export const VariableStage: React.FC<Props> = ({ event, prevEvent, reducedMotion
               <motion.div
                 key={`${v.scopeName}-${v.name}`}
                 layout={!reducedMotion}
-                initial={reducedMotion ? false : { opacity: 0, scale: 0.88, y: 12 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={SPRING_SNAPPY}
-                className={`relative overflow-hidden rounded-xl border bg-[var(--bg-surface)] p-3.5 shadow-xs transition-colors ${
+                initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.24, ease: EASE_CALM }}
+                className={`relative overflow-hidden rounded-xl border bg-[var(--bg-surface)] p-3.5 transition-colors ${
                   v.isChanged
-                    ? 'border-[#2563EB] ring-2 ring-[#2563EB]/25'
+                    ? 'border-[#DC415F] ring-1 ring-[#DC415F]/30 dark:border-[#DC415F] dark:ring-[#DC415F]/30'
                     : 'border-[var(--border-hairline)]'
                 }`}
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="rounded bg-[#EFF6FF] px-2 py-0.5 font-mono text-xs font-semibold text-[#1E3A8A] dark:bg-[#1E3A8A]/40 dark:text-[#93C5FD]">
+                    <span className="rounded bg-[#DC415F]/12 px-2 py-0.5 font-mono text-xs font-bold text-[#DC415F] dark:bg-[#DC415F]/15 dark:text-[#DC415F]">
                       {v.name}
                     </span>
-                    <span className="text-[11px] text-[var(--ink-secondary)]">{v.typeName}</span>
+                    <span className="font-mono text-[10px] text-[var(--ink-secondary)]">{v.typeName}</span>
                   </div>
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--ink-secondary)] opacity-75">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--ink-secondary)]">
                     {v.addressLabel || (v.scopeName === '<module>' ? 'global' : v.scopeName)}
                   </span>
                 </div>
 
-                <div className="relative flex min-h-[44px] items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2">
+                <div className="relative flex min-h-[42px] items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2">
                   {isUpdated && (
                     <motion.div
                       initial={reducedMotion ? false : { opacity: 0.9, x: 0 }}
-                      animate={{ opacity: 0.55, x: -4 }}
+                      animate={{ opacity: 0.5, x: -3 }}
                       className="flex items-center gap-1 text-xs text-[var(--ink-secondary)] line-through"
                     >
                       <span className="font-mono">{v.prevDisplay}</span>
@@ -97,34 +101,28 @@ export const VariableStage: React.FC<Props> = ({ event, prevEvent, reducedMotion
                   <AnimatePresence mode="wait">
                     <motion.div
                       key={v.displayValue}
-                      initial={reducedMotion ? false : { opacity: 0, y: -14, scale: 0.85 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={reducedMotion ? undefined : { opacity: 0, y: 14, scale: 0.85 }}
-                      transition={SPRING_SNAPPY}
-                      className="ml-auto flex items-center gap-1.5 font-mono text-base font-bold text-[var(--ink-primary)]"
+                      initial={reducedMotion ? false : { opacity: 0, y: -8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 8 }}
+                      transition={{ duration: 0.22, ease: EASE_CALM }}
+                      className="ml-auto font-mono text-sm font-bold text-[var(--ink-primary)] break-all"
                     >
                       {v.displayValue}
-                      {isNew && <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />}
                     </motion.div>
                   </AnimatePresence>
                 </div>
 
                 {v.pointsToVar && (
-                  <div className="mt-2 flex items-center justify-between rounded-md bg-[#F5F3FF] px-2 py-1 text-[11px] font-medium text-[#6D28D9] dark:bg-[#4C1D95]/40 dark:text-[#DDD6FE]">
-                    <span className="inline-flex items-center gap-1">
-                      <Crosshair className="h-3 w-3" /> Points to `{v.pointsToVar}`
-                    </span>
-                    <span className="font-mono font-bold">*{v.name}</span>
+                  <div className="mt-2 inline-flex items-center gap-1 rounded bg-[var(--bg-muted)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#DC415F] dark:text-[#DC415F]">
+                    <Crosshair className="h-3 w-3" />
+                    points to <strong className="ml-0.5">{v.pointsToVar}</strong>
                   </div>
                 )}
 
-                {v.heapRefId && (
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-[#7C3AED] dark:text-[#C4B5FD]">
-                    <span>Points to Heap</span>
-                    <span className="rounded bg-[#F5F3FF] px-1.5 py-0.5 font-mono dark:bg-[#4C1D95]/40">
-                      #{v.heapRefId}
-                    </span>
-                  </div>
+                {(isNew || isUpdated) && (
+                  <span className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#DC415F] dark:text-[#DC415F]">
+                    {isNew ? 'ALLOCATED' : 'MUTATED'}
+                  </span>
                 )}
               </motion.div>
             );

@@ -40,42 +40,34 @@ export const PracticeHubView: React.FC<Props> = ({
   const [locked, setLocked] = useState(false);
 
   return (
-    <div className="space-y-5">
+    <div className="env-studio space-y-4 rounded-3xl p-1 sm:p-2">
       {!locked && (
-        <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="editorial-kicker text-[#0F7E5C] dark:text-[#32D583]">
-                02 / PRACTICE &amp; ASSESSMENT ARENA
-              </div>
-              <h1 className="mt-1 font-display text-2xl font-bold text-[var(--ink-primary)]">
-                Adaptive Interviews, Human Rooms, Coding Battles &amp; Assessments
-              </h1>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  { id: 'interviews', label: 'Interview Studio & Human Rooms', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-                  { id: 'battles', label: 'Timed Coding Battles', icon: <Swords className="h-3.5 w-3.5" /> },
-                  { id: 'questions', label: 'Question Breakdown Studio', icon: <HelpCircle className="h-3.5 w-3.5" /> },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
-                    tab === item.id
-                      ? 'bg-[#0F7E5C] text-white'
-                      : 'border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  {item.icon}
-                  {item.label}
-                </button>
-              ))}
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 shadow-xs">
+          <div className="editorial-kicker text-[#DC415F]">
+            02 / PRACTICE &amp; INTERVIEW STUDIO
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'interviews', label: 'Interview Studio & Human Rooms', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+                { id: 'battles', label: 'Timed Coding Battles', icon: <Swords className="h-3.5 w-3.5" /> },
+                { id: 'questions', label: 'Question Breakdown Studio', icon: <HelpCircle className="h-3.5 w-3.5" /> },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                  tab === item.id
+                    ? 'bg-[#DC415F] text-white shadow-2xs'
+                    : 'border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:border-[#DC415F]/40 hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            ))}
           </div>
         </div>
       )}

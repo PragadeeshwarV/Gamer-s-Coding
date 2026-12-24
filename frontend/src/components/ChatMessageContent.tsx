@@ -118,7 +118,7 @@ function renderInlineMarkdown(text: string, isUserBubble: boolean): React.ReactN
           className={`rounded px-1.5 py-0.5 font-mono text-[12px] ${
             isUserBubble
               ? 'bg-white/20 text-white'
-              : 'bg-[var(--bg-surface)] text-[#0F766E] dark:text-[#5EEAD4] border border-[var(--border-hairline)]'
+              : 'bg-[var(--bg-surface)] text-[#DC415F] dark:text-[#F5B0BE] border border-[var(--border-hairline)]'
           }`}
         >
           {token.slice(1, -1)}

@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import confetti from 'canvas-confetti';
 import { AlertCircle, ArrowRight, BookOpen, CheckCircle2, Compass, GraduationCap, Play, Search, Sparkles } from 'lucide-react';
 import { DSA_CURRICULUM } from '@shared/dsaCurriculum';
 import type { ExecutionTraceResponse, LearningLevel, ProgrammingLanguage } from '@shared/types';
@@ -137,7 +136,7 @@ export const LearnAnythingView: React.FC<Props> = ({
   return (
     <div className="space-y-6">
       {/* Exploratory Topic Input Bar (Always Accessible) */}
-      <div className="rounded-3xl border border-[#0D9488]/30 bg-[var(--bg-surface)] p-5 shadow-xs sm:p-6 space-y-4">
+      <div className="rounded-3xl border border-[#DC415F]/30 bg-[var(--bg-surface)] p-5 shadow-xs sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <MayuraMascot
             state={mayuraState}
@@ -154,7 +153,7 @@ export const LearnAnythingView: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setMode(mode === 'dsa_catalog' || mode === 'dsa_lesson' ? 'explore' : 'dsa_catalog')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#0D9488]/40 bg-[#F0FDFA] px-3.5 py-2 text-xs font-bold text-[#0F766E] hover:bg-[#CCFBF1]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DC415F]/40 bg-[#FDF2F4] px-3.5 py-2 text-xs font-bold text-[#DC415F] hover:bg-[#FCE7EB]"
             >
               <SectionLogo section="tutorials" variant="glyph" size={16} />
               {mode === 'dsa_catalog' || mode === 'dsa_lesson'
@@ -172,8 +171,8 @@ export const LearnAnythingView: React.FC<Props> = ({
           }}
           className="flex flex-col gap-2 sm:flex-row"
         >
-          <div className="flex flex-1 items-center gap-2.5 rounded-2xl border-2 border-[#0D9488]/35 bg-[var(--bg-muted)] px-4 py-2.5 focus-within:border-[#0D9488] focus-within:bg-[var(--bg-surface)]">
-            <Search className="h-4 w-4 text-[#0D9488]" />
+          <div className="flex flex-1 items-center gap-2.5 rounded-2xl border-2 border-[#DC415F]/35 bg-[var(--bg-muted)] px-4 py-2.5 focus-within:border-[#DC415F] focus-within:bg-[var(--bg-surface)]">
+            <Search className="h-4 w-4 text-[#DC415F]" />
             <input
               value={topicInput}
               onChange={(e) => setTopicInput(e.target.value)}
@@ -184,7 +183,7 @@ export const LearnAnythingView: React.FC<Props> = ({
           <button
             type="submit"
             disabled={loadingGuide || !topicInput.trim()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#0D9488] px-5 py-3 text-sm font-bold text-white hover:bg-[#0F766E] disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#DC415F] px-5 py-3 text-sm font-bold text-white hover:bg-[#DC415F] disabled:opacity-50"
           >
             <Sparkles className="h-4 w-4" />
             {loadingGuide ? 'Preparing Lesson...' : 'Teach Me This'}
@@ -207,7 +206,7 @@ export const LearnAnythingView: React.FC<Props> = ({
                   void openTopic(item.id);
                 }
               }}
-              className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0D9488] hover:bg-[#F0FDFA] dark:hover:bg-[#042F2E]/40 transition-colors"
+              className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F] hover:bg-[#FDF2F4] dark:hover:bg-[#2A151B]/40 transition-colors"
             >
               {item.label}
             </button>
@@ -243,7 +242,7 @@ export const LearnAnythingView: React.FC<Props> = ({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-2">
               <h3 className="flex items-center gap-2 text-base font-extrabold text-[var(--ink-primary)]">
-                <BookOpen className="h-4 w-4 text-[#0D9488]" />
+                <BookOpen className="h-4 w-4 text-[#DC415F]" />
                 {guide.title}
               </h3>
               <p className="text-sm leading-relaxed text-[var(--ink-primary)]">{guide.simpleExplanation}</p>
@@ -277,7 +276,7 @@ export const LearnAnythingView: React.FC<Props> = ({
                   type="button"
                   onClick={() => void handleRunMiniCode()}
                   disabled={runningCode || !code.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
                   {runningCode ? 'Running...' : 'Run & Animate'}
@@ -328,9 +327,6 @@ export const LearnAnythingView: React.FC<Props> = ({
                       type="button"
                       onClick={() => {
                         setCheckChoice(idx);
-                        if (isRight && !reducedMotion) {
-                          confetti({ particleCount: 30, spread: 50, origin: { y: 0.7 } });
-                        }
                       }}
                       className={`w-full rounded-xl border p-3 text-left text-xs font-medium ${
                         picked
@@ -363,7 +359,7 @@ export const LearnAnythingView: React.FC<Props> = ({
                         setTopicInput(nt);
                         void openTopic(nt);
                       }}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0D9488]"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F]"
                     >
                       {nt} <ArrowRight className="h-3 w-3" />
                     </button>

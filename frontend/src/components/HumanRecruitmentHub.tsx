@@ -256,7 +256,7 @@ export const HumanRecruitmentHub: React.FC<Props> = ({
           <button
             type="submit"
             disabled={savingProfile}
-            className="rounded-xl bg-[#0F766E] px-4 py-1.5 text-xs font-bold text-white"
+            className="rounded-xl bg-[#DC415F] px-4 py-1.5 text-xs font-bold text-white"
           >
             {savingProfile ? 'Saving...' : 'Save Recruitment Profile'}
           </button>
@@ -276,7 +276,7 @@ export const HumanRecruitmentHub: React.FC<Props> = ({
           className="space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 lg:col-span-7"
         >
           <div className="flex items-center gap-2 text-xs font-bold text-[var(--ink-primary)]">
-            <Calendar className="h-4 w-4 text-[#0F766E]" />
+            <Calendar className="h-4 w-4 text-[#DC415F]" />
             Schedule or Start a Live Human Room
           </div>
 
@@ -354,7 +354,7 @@ export const HumanRecruitmentHub: React.FC<Props> = ({
           <button
             type="submit"
             disabled={creating}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white"
           >
             {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlusCircle className="h-3.5 w-3.5" />}
             Create Room &amp; Get Invite Code
@@ -432,7 +432,7 @@ export const HumanRecruitmentHub: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => void handleOpenRoom(r.id)}
-                    className="rounded-xl bg-[#0F766E] px-3 py-1.5 text-[11px] font-bold text-white"
+                    className="rounded-xl bg-[#DC415F] px-3 py-1.5 text-[11px] font-bold text-white"
                   >
                     Open
                   </button>

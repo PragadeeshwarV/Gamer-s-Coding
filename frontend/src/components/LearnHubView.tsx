@@ -101,43 +101,51 @@ export const LearnHubView: React.FC<Props> = ({
   }, [tab]);
 
   return (
-    <div className="space-y-5">
-      {/* Unified LEARN Header */}
-      <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="editorial-kicker text-[#0F7E5C] dark:text-[#32D583]">
-              01 / LEARN WORKSPACE
-            </div>
-            <h1 className="mt-1 font-display text-2xl font-bold text-[var(--ink-primary)]">
-              Roadmaps, Visual Execution, AI/ML Labs &amp; Knowledge Gaps
-            </h1>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: 'roadmaps', label: 'Career Roadmaps', icon: <Compass className="h-3.5 w-3.5" /> },
-                { id: 'topics', label: 'DSA & Topic Lessons', icon: <BookOpen className="h-3.5 w-3.5" /> },
-                { id: 'explorer', label: 'Code Time Machine', icon: <Code2 className="h-3.5 w-3.5" /> },
-                { id: 'ai_ml_analytics', label: 'AI/ML & Gap Lab', icon: <Cpu className="h-3.5 w-3.5" /> },
-                { id: 'notes', label: 'Notes & Quizzes', icon: <NotebookPen className="h-3.5 w-3.5" /> },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
-                  tab === item.id
-                    ? 'bg-[#0F7E5C] text-white'
-                    : 'border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                {item.icon}
-                {item.label}
-              </button>
-            ))}
-          </div>
+    <div className="space-y-4">
+      {/* Calm Inline Sub-Workspace Switcher — keeps actual Learn workspace centered above the fold */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 shadow-2xs">
+        <div className="flex items-center gap-2.5">
+          <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-[#DC415F]">
+            01 / LEARN
+          </span>
+          <span className="hidden h-4 w-px bg-[var(--border-hairline)] sm:inline-block" />
+          <span className="hidden font-display text-sm font-bold text-[var(--ink-primary)] sm:inline-block">
+            {tab === 'roadmaps'
+              ? 'Learning Roadmaps'
+              : tab === 'topics'
+              ? 'DSA & Topic Lessons'
+              : tab === 'explorer'
+              ? 'Code Time Machine'
+              : tab === 'ai_ml_analytics'
+              ? 'AI/ML & Knowledge Gaps'
+              : 'Notes & Quizzes'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { id: 'roadmaps', label: 'Career Roadmaps', icon: <Compass className="h-3.5 w-3.5" /> },
+              { id: 'topics', label: 'DSA & Topic Lessons', icon: <BookOpen className="h-3.5 w-3.5" /> },
+              { id: 'explorer', label: 'Code Time Machine', icon: <Code2 className="h-3.5 w-3.5" /> },
+              { id: 'ai_ml_analytics', label: 'AI/ML & Gap Lab', icon: <Cpu className="h-3.5 w-3.5" /> },
+              { id: 'notes', label: 'Notes & Quizzes', icon: <NotebookPen className="h-3.5 w-3.5" /> },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                tab === item.id
+                  ? 'bg-[#DC415F] text-white shadow-2xs'
+                  : 'border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:border-[#DC415F]/40 hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -184,7 +192,7 @@ export const LearnHubView: React.FC<Props> = ({
           <section className="space-y-4 rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 lg:col-span-6">
             <div className="flex items-center justify-between">
               <div>
-                <div className="editorial-kicker text-[#0F7E5C] dark:text-[#32D583]">
+                <div className="editorial-kicker text-[#DC415F]">
                   ML WEAKNESS CLUSTERING
                 </div>
                 <h2 className="mt-1 font-display text-lg font-bold text-[var(--ink-primary)]">
@@ -235,7 +243,7 @@ export const LearnHubView: React.FC<Props> = ({
                       className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3"
                     >
                       <div>
-                        <span className="rounded-md bg-[#0F7E5C]/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#0F7E5C] dark:text-[#32D583]">
+                        <span className="rounded-md bg-[#DC415F]/12 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#DC415F]">
                           {rec.priority}
                         </span>
                         <div className="mt-1 text-xs font-semibold text-[var(--ink-primary)]">
@@ -245,7 +253,7 @@ export const LearnHubView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setTab('topics')}
-                        className="shrink-0 rounded-lg bg-[#0F7E5C] px-2.5 py-1 text-[11px] font-bold text-white"
+                        className="shrink-0 rounded-lg bg-[#DC415F] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#B82E49]"
                       >
                         Study
                       </button>
@@ -266,7 +274,7 @@ export const LearnHubView: React.FC<Props> = ({
                         </div>
                         <div className="h-2 overflow-hidden rounded-full bg-[var(--bg-muted)]">
                           <div
-                            className="h-full rounded-full bg-[#0F7E5C]"
+                            className="h-full rounded-full bg-[#DC415F]"
                             style={{ width: `${m.masteryScore}%` }}
                           />
                         </div>
@@ -286,12 +294,12 @@ export const LearnHubView: React.FC<Props> = ({
           <section className="space-y-4 rounded-3xl border border-white/15 bg-obsidian-studio p-5 text-white lg:col-span-6">
             <div className="flex items-center justify-between">
               <div>
-                <div className="editorial-kicker text-[#32D583]">INTERACTIVE ML LAB</div>
+                <div className="editorial-kicker text-[#DC415F]">INTERACTIVE ML LAB</div>
                 <h2 className="mt-1 font-display text-lg font-bold">
                   Watch Gradient Descent &amp; K-Means Converge
                 </h2>
               </div>
-              <Activity className="h-5 w-5 text-[#32D583]" />
+              <Activity className="h-5 w-5 text-[#DC415F]" />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -305,7 +313,7 @@ export const LearnHubView: React.FC<Props> = ({
               </select>
 
               {mlAlgo === 'linear_regression' && (
-                <label className="flex items-center gap-2 text-xs text-slate-300">
+                <label className="flex items-center gap-2 text-xs text-zinc-300">
                   <span>LR: {learningRate.toFixed(2)}</span>
                   <input
                     type="range"
@@ -314,6 +322,7 @@ export const LearnHubView: React.FC<Props> = ({
                     step="0.01"
                     value={learningRate}
                     onChange={(e) => setLearningRate(Number(e.target.value))}
+                    className="accent-[#DC415F]"
                   />
                 </label>
               )}
@@ -322,7 +331,7 @@ export const LearnHubView: React.FC<Props> = ({
                 type="button"
                 onClick={() => void runMlSim()}
                 disabled={runningSim}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#C8F382] px-3.5 py-1.5 text-xs font-extrabold text-[#090F0D]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-[#B82E49]"
               >
                 <Play className="h-3.5 w-3.5" />
                 {runningSim ? 'Running...' : 'Simulate Training'}
@@ -331,17 +340,17 @@ export const LearnHubView: React.FC<Props> = ({
 
             {mlSim && (
               <div className="space-y-3 rounded-2xl border border-white/10 bg-black/45 p-4">
-                <div className="font-mono text-xs font-bold text-[#C8F382]">{mlSim.title}</div>
+                <div className="font-mono text-xs font-bold text-[#F5B0BE]">{mlSim.title}</div>
                 <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1 font-mono text-[11px]">
                   {mlSim.steps.map((st, idx) => (
                     <div
                       key={idx}
                       className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-3 py-1.5"
                     >
-                      <span className="text-[#32D583]">
+                      <span className="text-[#DC415F]">
                         {mlAlgo === 'kmeans' ? `Epoch ${String(st.step)}` : `Iter ${String(st.iteration)}`}
                       </span>
-                      <span className="text-slate-200">
+                      <span className="text-zinc-200">
                         {mlAlgo === 'kmeans'
                           ? `Inertia: ${String(st.inertia)} · Centroids: ${JSON.stringify(st.centroids)}`
                           : `w=${String(st.weight)} b=${String(st.bias)} · MSE=${String(st.mseLoss)}`}

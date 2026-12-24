@@ -27,6 +27,7 @@ export type AuthTab = 'login' | 'register' | 'forgot' | 'verify';
 interface Props {
   onAuthenticated: (user: AuthenticatedUser) => void;
   onDone?: () => void;
+  onTabChange?: (tab: AuthTab) => void;
   initialTab?: AuthTab;
   title?: string;
   subtitle?: string;
@@ -42,6 +43,7 @@ function validatePasswordClient(pw: string): string | null {
 export const AuthFormCard: React.FC<Props> = ({
   onAuthenticated,
   onDone,
+  onTabChange,
   initialTab = 'login',
   title = "Gamer's Coding Account",
   subtitle = 'Sync progress, chats, code, interviews & themes across Web, Windows & Android.',
@@ -230,7 +232,7 @@ export const AuthFormCard: React.FC<Props> = ({
     <div className="w-full space-y-4">
       <div>
         <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-[#0F766E]" />
+          <ShieldCheck className="h-5 w-5 text-[#DC415F]" />
           <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">{title}</h2>
         </div>
         <p className="mt-1 text-xs text-[var(--ink-secondary)]">{subtitle}</p>
@@ -250,12 +252,13 @@ export const AuthFormCard: React.FC<Props> = ({
             type="button"
             onClick={() => {
               setTab(id);
+              onTabChange?.(id);
               setError(null);
               setNotice(null);
             }}
             className={`flex-1 rounded-lg px-2.5 py-1.5 transition-all ${
               tab === id
-                ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs'
+                ? 'bg-[var(--bg-surface)] text-[#DC415F] shadow-2xs ring-1 ring-[#DC415F]/20'
                 : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
             }`}
           >
@@ -298,7 +301,7 @@ export const AuthFormCard: React.FC<Props> = ({
             <form onSubmit={handleLogin} className="space-y-3">
               <label className="block space-y-1">
                 <span className="text-[11px] font-bold text-[var(--ink-secondary)]">Email Address</span>
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#0F766E]">
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#DC415F]">
                   <Mail className="h-4 w-4 text-[var(--ink-secondary)]" />
                   <input
                     type="email"
@@ -314,7 +317,7 @@ export const AuthFormCard: React.FC<Props> = ({
 
               <label className="block space-y-1">
                 <span className="text-[11px] font-bold text-[var(--ink-secondary)]">Password</span>
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#0F766E]">
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#DC415F]">
                   <Lock className="h-4 w-4 text-[var(--ink-secondary)]" />
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -339,7 +342,7 @@ export const AuthFormCard: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-bold text-white transition-all hover:bg-[#115E59] disabled:opacity-60"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-bold text-white transition-all hover:bg-[#B82E49] disabled:opacity-60"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 Sign In to Dashboard
@@ -348,7 +351,7 @@ export const AuthFormCard: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => void handleGithubLogin()}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2 text-xs font-bold text-[var(--ink-primary)] transition-colors hover:border-[#0F766E]"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2 text-xs font-bold text-[var(--ink-primary)] transition-colors hover:border-[#DC415F]"
               >
                 <Github className="h-4 w-4" />
                 Continue with GitHub {authCfg?.githubOAuthConfigured ? '' : '(Setup Required)'}
@@ -360,7 +363,7 @@ export const AuthFormCard: React.FC<Props> = ({
             <form onSubmit={handleRegister} className="space-y-3">
               <label className="block space-y-1">
                 <span className="text-[11px] font-bold text-[var(--ink-secondary)]">Full Name</span>
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#0F766E]">
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#DC415F]">
                   <User className="h-4 w-4 text-[var(--ink-secondary)]" />
                   <input
                     type="text"
@@ -376,7 +379,7 @@ export const AuthFormCard: React.FC<Props> = ({
 
               <label className="block space-y-1">
                 <span className="text-[11px] font-bold text-[var(--ink-secondary)]">Email Address</span>
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#0F766E]">
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#DC415F]">
                   <Mail className="h-4 w-4 text-[var(--ink-secondary)]" />
                   <input
                     type="email"
@@ -392,7 +395,7 @@ export const AuthFormCard: React.FC<Props> = ({
 
               <label className="block space-y-1">
                 <span className="text-[11px] font-bold text-[var(--ink-secondary)]">Create Password</span>
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#0F766E]">
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#DC415F]">
                   <Lock className="h-4 w-4 text-[var(--ink-secondary)]" />
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -417,7 +420,7 @@ export const AuthFormCard: React.FC<Props> = ({
 
               <label className="block space-y-1">
                 <span className="text-[11px] font-bold text-[var(--ink-secondary)]">Confirm Password</span>
-                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#0F766E]">
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 focus-within:border-[#DC415F]">
                   <Lock className="h-4 w-4 text-[var(--ink-secondary)]" />
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -450,7 +453,7 @@ export const AuthFormCard: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-bold text-white transition-all hover:bg-[#115E59] disabled:opacity-60"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-bold text-white transition-all hover:bg-[#B82E49] disabled:opacity-60"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 Create Account (then sign in)
@@ -472,7 +475,7 @@ export const AuthFormCard: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                  className="w-full rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-60"
                 >
                   Send 6-Digit Reset Code
                 </button>
@@ -511,9 +514,9 @@ export const AuthFormCard: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1E40AF] px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2 text-xs font-bold text-white hover:bg-[#27272A] disabled:opacity-60"
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
+                  <KeyRound className="h-3.5 w-3.5 text-[#DC415F]" />
                   Confirm Password Reset
                 </button>
               </form>
@@ -538,7 +541,7 @@ export const AuthFormCard: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
+                className="w-full rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-60"
               >
                 Verify Email
               </button>

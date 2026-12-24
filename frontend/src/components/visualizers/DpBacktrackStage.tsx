@@ -111,9 +111,9 @@ export const DpBacktrackStage: React.FC<Props> = ({ kind, reducedMotion }) => {
   if (kind === 'hash_table') {
     const bucket = Array.from(hashKey).reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 5;
     return (
-      <div className="space-y-3 rounded-2xl border border-[#0D9488]/35 bg-[#F0FDFA] p-4 dark:bg-[#042F2E]/35">
+      <div className="space-y-3 rounded-2xl border border-[#DC415F]/35 bg-[#FDF2F4] p-4 dark:bg-[#2A151B]/35">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#DC415F] dark:text-[#F5B0BE]">
             <Hash className="h-4 w-4" />
             Hash Function → Direct Bucket Jump
           </div>
@@ -130,7 +130,7 @@ export const DpBacktrackStage: React.FC<Props> = ({ kind, reducedMotion }) => {
               key={b}
               className={`rounded-xl border-2 p-2.5 text-center font-mono text-xs ${
                 b === bucket
-                  ? 'border-[#0D9488] bg-[#CCFBF1] font-bold text-[#134E4A]'
+                  ? 'border-[#DC415F] bg-[#FCE7EB] font-bold text-[#134E4A]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] opacity-65'
               }`}
             >
@@ -188,15 +188,15 @@ export const DpBacktrackStage: React.FC<Props> = ({ kind, reducedMotion }) => {
   // String character tile viewer
   const chars = Array.from('GAMER');
   return (
-    <div className="space-y-2 rounded-2xl border border-[#2563EB]/30 bg-[#EFF6FF] p-4 dark:bg-[#1E3A8A]/30">
-      <div className="text-xs font-bold text-[#1E3A8A] dark:text-[#DBEAFE]">
+    <div className="space-y-2 rounded-2xl border border-[#DC415F]/30 bg-[#FDF2F4] p-4 dark:bg-[#2A151B]/40">
+      <div className="text-xs font-bold text-[#B82E49] dark:text-[#F5B0BE]">
         String Character Slots (Zero-Indexed)
       </div>
       <div className="flex flex-wrap gap-2">
         {chars.map((ch, idx) => (
-          <div key={idx} className="flex flex-col items-center rounded-xl border border-[#93C5FD] bg-white px-3.5 py-2 font-mono text-[#1C1917]">
+          <div key={idx} className="flex flex-col items-center rounded-xl border border-[#F5B0BE] bg-white px-3.5 py-2 font-mono text-[#1C1917]">
             <span className="text-base font-bold">"{ch}"</span>
-            <span className="text-[10px] text-[#2563EB]">idx {idx}</span>
+            <span className="text-[10px] text-[#DC415F]">idx {idx}</span>
           </div>
         ))}
       </div>

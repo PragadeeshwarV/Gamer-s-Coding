@@ -169,7 +169,7 @@ export const InterviewReplayView: React.FC<Props> = ({
       <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FDFA] dark:bg-[#042F2E] px-2.5 py-0.5 text-[11px] font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FDF2F4] dark:bg-[#2A151B] px-2.5 py-0.5 text-[11px] font-bold text-[#DC415F] dark:text-[#F5B0BE]">
               <ShieldCheck className="h-3.5 w-3.5" />
               Private Replay &amp; Performance Review ({recording.mode.replace('_', ' ')})
             </div>
@@ -264,7 +264,7 @@ export const InterviewReplayView: React.FC<Props> = ({
                     type="button"
                     disabled={downloading}
                     onClick={() => void handleDownload()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-3.5 py-2 font-bold text-white hover:bg-[#B82E49] disabled:opacity-60"
                   >
                     <Download className="h-3.5 w-3.5" />
                     {downloading ? 'Preparing Link...' : 'Download Personal Copy'}
@@ -302,10 +302,10 @@ export const InterviewReplayView: React.FC<Props> = ({
                     type="button"
                     onClick={() => seekToOffset(m.offsetSec)}
                     disabled={!streamUrl}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[#0F766E] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[#DC415F] disabled:opacity-50"
                   >
-                    <Play className="h-3 w-3 text-[#0F766E]" />
-                    <span className="font-mono text-[#0F766E]">{formatDurationClock(m.offsetSec)}</span>
+                    <Play className="h-3 w-3 text-[#DC415F]" />
+                    <span className="font-mono text-[#DC415F]">{formatDurationClock(m.offsetSec)}</span>
                     <span className="truncate max-w-[180px]">{m.roundTitle || m.category || m.kind}</span>
                   </button>
                 ))}
@@ -319,7 +319,7 @@ export const InterviewReplayView: React.FC<Props> = ({
           {rounds.length > 0 && (
             <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-2">
               <div className="text-xs font-bold text-[var(--ink-primary)] flex items-center gap-1.5">
-                <FileText className="h-4 w-4 text-[#0F766E]" /> Round-by-Round Timeline &amp; Scores
+                <FileText className="h-4 w-4 text-[#DC415F]" /> Round-by-Round Timeline &amp; Scores
               </div>
               <div className="space-y-1.5">
                 {rounds.map((r) => (
@@ -337,7 +337,7 @@ export const InterviewReplayView: React.FC<Props> = ({
                       )}
                       <span className="font-semibold text-[var(--ink-primary)]">{r.title}</span>
                     </div>
-                    <span className="font-mono font-bold text-[#0F766E]">{r.score}/100</span>
+                    <span className="font-mono font-bold text-[#DC415F]">{r.score}/100</span>
                   </div>
                 ))}
               </div>
@@ -360,7 +360,7 @@ export const InterviewReplayView: React.FC<Props> = ({
                     className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[#0F766E]">
+                      <span className="font-bold text-[#DC415F]">
                         #{t.turnIndex + 1} · {t.speakerName}
                       </span>
                       <div className="flex items-center gap-2">
@@ -368,7 +368,7 @@ export const InterviewReplayView: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => seekToOffset(t.timestampOffsetSec)}
-                            className="rounded-lg bg-[#0F766E]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F766E]"
+                            className="rounded-lg bg-[#DC415F]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#DC415F]"
                           >
                             @ {formatDurationClock(t.timestampOffsetSec)}
                           </button>
@@ -407,7 +407,7 @@ export const InterviewReplayView: React.FC<Props> = ({
 
                     {t.codeSubmission && (
                       <div className="rounded-xl bg-[#0F172A] p-2 text-[11px] font-mono text-[#E2E8F0] overflow-x-auto">
-                        <div className="mb-1 flex items-center gap-1 text-[10px] text-[#5EEAD4]">
+                        <div className="mb-1 flex items-center gap-1 text-[10px] text-[#F5B0BE]">
                           <Code2 className="h-3 w-3" /> {t.codeLanguage}
                           {typeof t.executionResult?.passedCount === 'number' &&
                             ` · Passed ${t.executionResult.passedCount}/${t.executionResult.totalCount}`}

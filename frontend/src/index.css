@@ -3,21 +3,29 @@
 
 @layer base {
   :root {
-    --bg-canvas: #FAF8F5;
+    --bg-canvas: #F8F7F4;
     --bg-surface: #FFFFFF;
-    --bg-muted: #F3EFE9;
-    --border-hairline: #E5DFD5;
-    --ink-primary: #1C1917;
-    --ink-secondary: #57534E;
+    --bg-muted: #EFECE6;
+    --border-hairline: #E3E0D9;
+    --ink-primary: #1D1D20;
+    --ink-secondary: #5E5E66;
+    --accent-primary: #DC415F;
+    --accent-primary-hover: #B82E49;
+    --accent-soft: rgba(220, 65, 95, 0.10);
+    --studio-shell: #1D1D21;
+    --studio-shell-elevated: #26262C;
   }
 
   html.dark {
-    --bg-canvas: #0B0F17;
-    --bg-surface: #131A26;
-    --bg-muted: #1B2436;
-    --border-hairline: #283449;
-    --ink-primary: #F8FAFC;
-    --ink-secondary: #94A3B8;
+    --bg-canvas: #121216;
+    --bg-surface: #1A1A20;
+    --bg-muted: #24242C;
+    --border-hairline: #31313C;
+    --ink-primary: #F5F3F0;
+    --ink-secondary: #A1A1AA;
+    --accent-primary: #DC415F;
+    --accent-primary-hover: #E55873;
+    --accent-soft: rgba(220, 65, 95, 0.16);
   }
 
   html[data-theme="monokai"] {
@@ -134,7 +142,38 @@
 }
 
 .bg-obsidian-studio {
-  background: radial-gradient(ellipse at 50% 0%, #102a1d 0%, #0b110f 55%, #070a09 100%);
+  background: radial-gradient(ellipse at 50% 0%, #261C20 0%, #17161B 58%, #111115 100%);
+}
+
+/* Environment 1: LEARN — Architectural Drafting Surface */
+.env-drafting {
+  background-color: var(--bg-canvas);
+  background-image:
+    linear-gradient(to right, rgba(220, 65, 95, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(220, 65, 95, 0.065) 1px, transparent 1px),
+    linear-gradient(to right, rgba(82, 82, 91, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(82, 82, 91, 0.045) 1px, transparent 1px);
+  background-size: 64px 64px, 64px 64px, 16px 16px, 16px 16px;
+}
+
+/* Environment 2: PRACTICE — Focused Training & Interview Studio */
+.env-studio {
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(220, 65, 95, 0.06) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(24, 24, 27, 0.025) 0%, rgba(24, 24, 27, 0.055) 100%);
+}
+
+.dark .env-studio {
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(220, 65, 95, 0.11) 0%, transparent 55%),
+    linear-gradient(180deg, #16151B 0%, #111115 100%);
+}
+
+/* Environment 3: BUILD — Layered Engineering Workbench */
+.env-workbench {
+  background-image:
+    radial-gradient(rgba(82, 82, 91, 0.14) 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 
 .editorial-kicker {

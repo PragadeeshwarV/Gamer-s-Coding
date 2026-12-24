@@ -11,7 +11,7 @@ import {
 } from '../services/api';
 import { CodeEditorPane } from './CodeEditorPane';
 import { LanguageSelector } from './LanguageSelector';
-import { MayuraMascot } from './MayuraMascot';
+import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
 
 interface Props {
   reducedMotion: boolean;
@@ -123,22 +123,22 @@ export const CodingBattleView: React.FC<Props> = ({
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl font-extrabold text-[var(--ink-primary)]">
-              Coding Battle Arena
-            </h1>
-            <p className="text-xs text-[var(--ink-secondary)]">
-              Compete with server-evaluated test cases via Open Invite Matches or clearly labeled AI Practice battles.
-            </p>
+      <MiniStudioHeader3D
+        kind="battle"
+        kicker="TIMED EVALUATION ARENA"
+        title="Coding Battle Arena"
+        subtitle="Compete against deterministic server-evaluated test harnesses via Open Invite Matches or AI Practice opponents."
+        reducedMotion={reducedMotion}
+      />
+
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
+          <div className="text-xs font-semibold text-[var(--ink-secondary)]">
+            Live Match Setup &amp; Server Leaderboard
           </div>
-          <MayuraMascot
-            state={lastSub && lastSub.passedCount === lastSub.totalCount ? 'correct_celebration' : 'teaching'}
-            size="xs"
-            reducedMotion={reducedMotion}
-            message={activeBattle ? activeBattle.opponentLabel : 'Ready to battle?'}
-          />
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-mono text-xs font-bold text-[#DC415F]">
+            {activeBattle ? activeBattle.opponentLabel : 'SANDBOX VERIFIED'}
+          </div>
         </div>
 
         {errorMsg && (
@@ -155,13 +155,18 @@ export const CodingBattleView: React.FC<Props> = ({
                 <select
                   value={selectedProblemId}
                   onChange={(e) => setSelectedProblemId(e.target.value)}
+                  aria-label="Battle problem challenge"
                   className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--ink-primary)]"
                 >
-                  {problems.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title} ({p.difficulty})
-                    </option>
-                  ))}
+                  {problems.length === 0 ? (
+                    <option value="">Default Practice Challenge</option>
+                  ) : (
+                    problems.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title} ({p.difficulty})
+                      </option>
+                    ))
+                  )}
                 </select>
 
                 <select
@@ -185,7 +190,7 @@ export const CodingBattleView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => void startMatch()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#115E59]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49]"
               >
                 <Plus className="h-4 w-4" /> Create Battle Match
               </button>
@@ -199,7 +204,7 @@ export const CodingBattleView: React.FC<Props> = ({
                 />
                 <button
                   type="submit"
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#1E40AF] px-4 py-2 text-xs font-bold text-white"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#18181B] px-4 py-2 text-xs font-bold text-white hover:bg-[#DC415F]"
                 >
                   <Users className="h-3.5 w-3.5" /> Join Match
                 </button>
@@ -222,7 +227,7 @@ export const CodingBattleView: React.FC<Props> = ({
                       <span className="font-semibold text-[var(--ink-primary)]">
                         #{idx + 1} {row.participantName}
                       </span>
-                      <span className="font-bold text-[#0F766E]">{row.totalScore} pts</span>
+                      <span className="font-bold text-[#DC415F]">{row.totalScore} pts</span>
                     </div>
                   ))
                 )}
@@ -230,7 +235,7 @@ export const CodingBattleView: React.FC<Props> = ({
 
               <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4 space-y-2">
                 <div className="flex items-center gap-1.5 font-display text-sm font-bold text-[var(--ink-primary)]">
-                  <Swords className="h-4 w-4 text-[#0F766E]" /> Recent Battles
+                  <Swords className="h-4 w-4 text-[#DC415F]" /> Recent Battles
                 </div>
                 <div className="max-h-40 overflow-y-auto space-y-1.5">
                   {battles.slice(0, 6).map((b) => (
@@ -241,7 +246,7 @@ export const CodingBattleView: React.FC<Props> = ({
                         setActiveBattle(b);
                         setCode(b.problem.starterCode[b.language] || b.problem.starterCode.python || '');
                       }}
-                      className="flex w-full items-center justify-between rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-left text-xs hover:border-[#0F766E]"
+                      className="flex w-full items-center justify-between rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-left text-xs hover:border-[#DC415F]"
                     >
                       <span className="font-semibold text-[var(--ink-primary)]">{b.title}</span>
                       <span className="font-mono text-[10px] text-[var(--ink-secondary)]">{b.inviteCode}</span>
@@ -255,7 +260,7 @@ export const CodingBattleView: React.FC<Props> = ({
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
               <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#DC415F]">
                   {activeBattle.opponentLabel} · Invite Code: <span className="font-mono">{activeBattle.inviteCode}</span>
                 </div>
                 <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
@@ -291,7 +296,7 @@ export const CodingBattleView: React.FC<Props> = ({
                   type="button"
                   onClick={() => void submitCode()}
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-60"
                 >
                   <Play className="h-3.5 w-3.5" />
                   {submitting ? 'Evaluating Tests...' : 'Submit Battle Solution'}
@@ -313,10 +318,10 @@ export const CodingBattleView: React.FC<Props> = ({
                     className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2"
                   >
                     <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E]" />
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#DC415F]" />
                       {s.participantName}
                     </span>
-                    <span className="font-bold text-[#0F766E]">
+                    <span className="font-bold text-[#DC415F]">
                       {s.score} pts ({s.passedCount}/{s.totalCount})
                     </span>
                   </div>

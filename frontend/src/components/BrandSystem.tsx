@@ -33,17 +33,17 @@ export const GCLogo: React.FC<{
     {/* Outer Sculpted Chamfered G */}
     <path
       d="M 52 15 L 45 8 H 17 L 8 17 V 47 L 17 56 H 47 L 56 47 V 28.5 H 34 L 32 30.5 V 33.5 L 34 35.5 H 48 V 44 L 44.5 47.5 H 20 L 16.5 44 V 20 L 20 16.5 H 42.5 L 46.5 20.5 Z"
-      className={inverted ? 'fill-[#F1F5F9]' : 'fill-[#0F172A] dark:fill-[#F1F5F9]'}
+      className={inverted ? 'fill-[#F5F3F0]' : 'fill-[#18181B] dark:fill-[#F5F3F0]'}
     />
-    {/* Interlocking Inner Peacock-Teal C */}
+    {/* Interlocking Inner Charcoal/Slate C */}
     <path
       d="M 42.5 19.5 L 44.5 21.5 V 25 H 27.5 L 25 27.5 V 36.5 L 27.5 39 H 44.5 V 42.5 L 42.5 44.5 H 23 L 19.5 41 V 23 L 23 19.5 Z"
-      className={inverted ? 'fill-[#14B8A6]' : 'fill-[#0F766E] dark:fill-[#14B8A6]'}
+      className={inverted ? 'fill-[#DC415F]' : 'fill-[#52525B] dark:fill-[#A1A1AA]'}
     />
-    {/* Brushed Bronze Execution Wedge */}
+    {/* Raspberry-Red Execution Wedge */}
     <path
       d="M 33.6 29.2 H 39.2 V 34.8 H 33.6 L 32 33.2 V 30.8 Z"
-      className={inverted ? 'fill-[#F59E0B]' : 'fill-[#D97706] dark:fill-[#F59E0B]'}
+      fill="#DC415F"
     />
   </svg>
 );
@@ -52,27 +52,27 @@ export const GCWordmark: React.FC<{
   subtitle?: string;
   compact?: boolean;
   inverted?: boolean;
-}> = ({ subtitle = 'Visual Studio', compact = false, inverted = false }) => (
+}> = ({ subtitle = 'Engineering Studio', compact = false, inverted = false }) => (
   <span className="inline-flex items-center gap-2.5 text-left">
     <GCLogo size={compact ? 30 : 36} inverted={inverted} />
     <span className="flex flex-col leading-none">
       <span
         className={`font-display text-[13.5px] font-extrabold uppercase tracking-[0.06em] sm:text-[15px] ${
-          inverted ? 'text-[#F8FAFC]' : 'text-[var(--ink-primary)]'
+          inverted ? 'text-[#F5F3F0]' : 'text-[var(--ink-primary)]'
         }`}
       >
         Gamer&rsquo;s{' '}
-        <span className={inverted ? 'text-[#2DD4BF]' : 'text-[#0F766E] dark:text-[#2DD4BF]'}>
+        <span className="text-[#DC415F]">
           Coding
         </span>
       </span>
       {!compact && (
         <span
           className={`mt-1 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.2em] ${
-            inverted ? 'text-[#94A3B8]' : 'text-[var(--ink-secondary)]'
+            inverted ? 'text-[#A1A1AA]' : 'text-[var(--ink-secondary)]'
           }`}
         >
-          <span className="inline-block h-[1px] w-3 bg-[#D97706]" />
+          <span className="inline-block h-[1px] w-3 bg-[#DC415F]" />
           {subtitle}
         </span>
       )}
@@ -92,16 +92,16 @@ export const MentorEmblem: React.FC<{
     aria-hidden="true"
     className={`shrink-0 ${className}`}
   >
-    <polygon points="16,6 48,6 58,16 58,48 48,58 16,58 6,48 6,16" fill="#0F172A" stroke="#0F7E5C" strokeWidth="2" />
-    <circle cx="32" cy="32" r="15" stroke="#32D583" strokeWidth="1.5" strokeDasharray="3 3" opacity="0.7" />
+    <polygon points="16,6 48,6 58,16 58,48 48,58 16,58 6,48 6,16" fill="#18181B" stroke="#DC415F" strokeWidth="2" />
+    <circle cx="32" cy="32" r="15" stroke="#A1A1AA" strokeWidth="1.5" strokeDasharray="3 3" opacity="0.65" />
     <path
       d="M 16 32 H 23 L 27 22 L 32 42 L 37 25 L 41 32 H 48"
-      stroke="#32D583"
+      stroke="#DC415F"
       strokeWidth="2.4"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
-    <circle cx="32" cy="32" r="2.6" fill="#F8FAFC" />
+    <circle cx="32" cy="32" r="2.6" fill="#FAF7F4" />
   </svg>
 );
 
@@ -109,16 +109,16 @@ export const MentorEmblem: React.FC<{
 export const MayuraEmblem = MentorEmblem;
 
 const SECTION_BADGE_BG: Record<BrandSectionId, string> = {
-  home: '#0F172A',
-  learn: '#0F766E',
-  code_studio: '#1E40AF',
-  challenges: '#B45309',
-  projects: '#0F172A',
-  tutorials: '#0D9488',
-  profile: '#1E293B',
-  achievements: '#D97706',
-  notes: '#334155',
-  chat: '#0F766E',
+  home: '#18181B',
+  learn: '#DC415F',
+  code_studio: '#27272A',
+  challenges: '#B82E49',
+  projects: '#18181B',
+  tutorials: '#DC415F',
+  profile: '#27272A',
+  achievements: '#B82E49',
+  notes: '#3F3F46',
+  chat: '#DC415F',
 };
 
 export const SectionLogo: React.FC<{
@@ -128,9 +128,9 @@ export const SectionLogo: React.FC<{
   className?: string;
 }> = ({ section, variant = 'badge', size = 28, className = '' }) => {
   const isBadge = variant === 'badge';
-  const strokeMain = isBadge ? '#F8FAFC' : 'currentColor';
-  const accentGold = isBadge ? '#F59E0B' : 'currentColor';
-  const accentSoft = isBadge ? '#5EEAD4' : 'currentColor';
+  const strokeMain = isBadge ? '#FAF7F4' : 'currentColor';
+  const accentGold = isBadge ? '#DC415F' : 'currentColor';
+  const accentSoft = isBadge ? '#E4E4E7' : 'currentColor';
 
   const renderPaths = () => {
     switch (section) {

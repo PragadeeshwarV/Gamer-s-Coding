@@ -1,10 +1,10 @@
 export const CONCEPT_COLORS = {
   variable: {
-    bg: '#EFF6FF',
-    border: '#93C5FD',
-    accent: '#2563EB',
-    text: '#1E3A8A',
-    pill: '#DBEAFE',
+    bg: '#FDF2F4',
+    border: '#F5B0BE',
+    accent: '#DC415F',
+    text: '#9F1D37',
+    pill: '#FCE7EB',
     label: 'Variable',
   },
   math: {

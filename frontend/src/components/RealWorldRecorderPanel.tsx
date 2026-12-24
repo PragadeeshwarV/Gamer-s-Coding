@@ -277,7 +277,7 @@ export const RealWorldRecorderPanel: React.FC<Props> = ({
                 onClick={toggleMic}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)]"
               >
-                {micMuted ? <MicOff className="h-3.5 w-3.5 text-[#DC2626]" /> : <Mic className="h-3.5 w-3.5 text-[#0F766E]" />}
+                {micMuted ? <MicOff className="h-3.5 w-3.5 text-[#DC2626]" /> : <Mic className="h-3.5 w-3.5 text-[#DC415F]" />}
                 {micMuted ? 'Unmute Mic' : 'Mute Mic'}
               </button>
               <button
@@ -286,7 +286,7 @@ export const RealWorldRecorderPanel: React.FC<Props> = ({
                 disabled={!camStream}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)] disabled:opacity-50"
               >
-                {camEnabled ? <Camera className="h-3.5 w-3.5 text-[#0F766E]" /> : <CameraOff className="h-3.5 w-3.5" />}
+                {camEnabled ? <Camera className="h-3.5 w-3.5 text-[#DC415F]" /> : <CameraOff className="h-3.5 w-3.5" />}
                 {camEnabled ? 'Camera Off' : 'Camera On'}
               </button>
               <button
@@ -309,7 +309,7 @@ export const RealWorldRecorderPanel: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={addMarkerNote}
-                className="rounded-xl bg-[#0F766E] px-3 py-2 text-xs font-bold text-white"
+                className="rounded-xl bg-[#DC415F] px-3 py-2 text-xs font-bold text-white"
               >
                 <Clock className="inline h-3.5 w-3.5 mr-1" /> Mark
               </button>

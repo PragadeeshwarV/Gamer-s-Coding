@@ -32,6 +32,7 @@ import {
 import { ChatMessageContent } from './ChatMessageContent';
 import { MayuraEmblem, SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
+import { TutorDiagramScene3D } from './scene3d/AnimeStudioScenes';
 
 interface Props {
   isOpen: boolean;
@@ -282,7 +283,7 @@ export const TutorDrawer: React.FC<Props> = ({
       if ((err as Error)?.name === 'AbortError') return;
       setStreamingText('');
       setPendingUserText(null);
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to reach Mayura AI.');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reach AI Mentor.');
       setLastFailedPrompt({ text: trimmed, retryLast });
     } finally {
       abortRef.current = null;
@@ -358,8 +359,8 @@ export const TutorDrawer: React.FC<Props> = ({
           />
           <div>
             <div className="flex items-center gap-1.5">
-              <h3 className="text-sm font-bold text-[var(--ink-primary)]">Mayura AI Tutor</h3>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#CCFBF1] dark:bg-[#042F2E] px-1.5 py-0.5 text-[9px] font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+              <h3 className="text-sm font-bold text-[var(--ink-primary)]">AI Studio Mentor</h3>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#FCE7EB] dark:bg-[#2A151B] px-1.5 py-0.5 text-[9px] font-bold text-[#DC415F] dark:text-[#F5B0BE]">
                 <MayuraEmblem size={12} />
                 {provider === 'gemini'
                   ? tutorStatus?.geminiConfigured
@@ -378,7 +379,7 @@ export const TutorDrawer: React.FC<Props> = ({
             type="button"
             onClick={() => void handleNewChat()}
             title="New Chat"
-            className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#115E59]"
+            className="inline-flex items-center gap-1 rounded-lg bg-[#DC415F] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#B82E49]"
           >
             <SectionLogo section="chat" variant="glyph" size={14} /> New
           </button>
@@ -439,7 +440,7 @@ export const TutorDrawer: React.FC<Props> = ({
               }}
               className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-xs ${
                 c.id === activeConversationId
-                  ? 'border-[#0D9488] bg-[#F0FDFA] font-bold text-[#0F766E]'
+                  ? 'border-[#DC415F] bg-[#FDF2F4] font-bold text-[#DC415F]'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
               }`}
             >
@@ -458,7 +459,7 @@ export const TutorDrawer: React.FC<Props> = ({
             onClick={() => setAutoSpeak((a) => !a)}
             className={`rounded-lg border px-2 py-1 font-semibold ${
               autoSpeak
-                ? 'border-[#0D9488] bg-[#0D9488] text-white'
+                ? 'border-[#DC415F] bg-[#DC415F] text-white'
                 : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
             }`}
           >
@@ -543,6 +544,14 @@ export const TutorDrawer: React.FC<Props> = ({
         </div>
       )}
 
+      <div className="border-b border-[var(--border-hairline)] p-3">
+        <TutorDiagramScene3D
+          topicHint={lessonTitle || problemTitle || input || 'Active Studio Context'}
+          language={language}
+          reducedMotion={false}
+        />
+      </div>
+
       {/* Active Step Context Pill */}
       {currentStep ? (
         <div className="border-b border-[var(--border-hairline)] bg-[#EFF6FF] px-4 py-2 text-xs text-[#1E3A8A] dark:bg-[#1E3A8A]/30 dark:text-[#DBEAFE]">
@@ -577,7 +586,7 @@ export const TutorDrawer: React.FC<Props> = ({
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {messages.length === 0 && !pendingUserText && (
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs leading-relaxed text-[var(--ink-secondary)]">
-            <strong className="text-[#0F766E]">Mayura:</strong> Hey! Ask me about any line, variable, bug, or concept. Your code context is shared automatically.
+            <strong className="text-[#DC415F] dark:text-[#DC415F]">AI Mentor:</strong> Ask about any highlighted line, variable binding, bug, or architecture concept. Workspace context stays synchronized automatically.
           </div>
         )}
         {messages.map((m, idx) => (
@@ -585,7 +594,7 @@ export const TutorDrawer: React.FC<Props> = ({
             key={m.id}
             className={`rounded-2xl p-3 text-sm leading-relaxed ${
               m.role === 'user'
-                ? 'ml-8 bg-[#2563EB] text-white'
+                ? 'ml-8 bg-[#DC415F] text-white'
                 : 'mr-4 border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs'
             }`}
           >
@@ -632,22 +641,22 @@ export const TutorDrawer: React.FC<Props> = ({
         ))}
 
         {pendingUserText && (
-          <div className="ml-8 rounded-2xl bg-[#2563EB] p-3 text-sm leading-relaxed text-white">
+          <div className="ml-8 rounded-2xl bg-[#DC415F] p-3 text-sm leading-relaxed text-white">
             <ChatMessageContent content={pendingUserText} isUserBubble />
           </div>
         )}
 
         {loading && (
-          <div className="mr-4 rounded-2xl border border-[#99F6E4] dark:border-[#115E59] bg-[var(--bg-surface)] p-3 text-xs text-[var(--ink-secondary)]">
+          <div className="mr-4 rounded-2xl border border-[#F5B0BE] dark:border-[#B82E49] bg-[var(--bg-surface)] p-3 text-xs text-[var(--ink-secondary)]">
             {streamingText ? (
               <ChatMessageContent content={streamingText} />
             ) : (
               <span className="inline-flex items-center gap-2">
-                Mayura is thinking
+                AI Mentor analyzing
                 <span className="inline-flex gap-1" aria-hidden="true">
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488] [animation-delay:120ms]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#0D9488] [animation-delay:240ms]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#DC415F]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#DC415F] [animation-delay:120ms]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#DC415F] [animation-delay:240ms]" />
                 </span>
               </span>
             )}
@@ -665,7 +674,7 @@ export const TutorDrawer: React.FC<Props> = ({
               key={q}
               type="button"
               onClick={() => void sendMessage(q)}
-              className="shrink-0 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[#0D9488]"
+              className="shrink-0 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[#DC415F]"
             >
               {q}
             </button>
@@ -695,8 +704,8 @@ export const TutorDrawer: React.FC<Props> = ({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Mayura about this line or concept..."
-            className="h-9 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 text-sm text-[var(--ink-primary)] focus:border-[#0D9488] focus:outline-none"
+            placeholder="Ask AI Mentor about this line or concept..."
+            className="h-9 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 text-sm text-[var(--ink-primary)] focus:border-[#DC415F] focus:outline-none"
           />
           {loading ? (
             <button
@@ -711,7 +720,7 @@ export const TutorDrawer: React.FC<Props> = ({
             <button
               type="submit"
               disabled={!input.trim()}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0D9488] text-white disabled:opacity-40 hover:bg-[#0F766E]"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#DC415F] text-white disabled:opacity-40 hover:bg-[#DC415F]"
             >
               <Send className="h-4 w-4" />
             </button>

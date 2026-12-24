@@ -67,12 +67,12 @@ export const MayuraMascot: React.FC<Props> = ({
   const isWarning = state === 'confused' || state === 'incorrect_encouragement';
 
   const ringColor = isCelebrate
-    ? '#10B981'
+    ? '#16A34A'
     : isWarning
     ? '#D97706'
     : isThinking
-    ? '#3B82F6'
-    : '#0F7E5C';
+    ? '#2563EB'
+    : '#DC415F';
 
   const bubbleText = tipIdx !== null ? MENTOR_TIPS[tipIdx] : message;
 
@@ -127,10 +127,10 @@ export const MayuraMascot: React.FC<Props> = ({
             style={{ transformOrigin: '40px 40px' }}
           />
           {[
-            { x: 24, y1: 33, y2: 47, color: '#32D583', delay: 0, speed: 0.65 },
-            { x: 34, y1: 25, y2: 55, color: '#F8FAFC', delay: 0.08, speed: 0.55 },
-            { x: 44, y1: 29, y2: 51, color: '#32D583', delay: 0.14, speed: 0.7 },
-            { x: 54, y1: 34, y2: 46, color: '#94A3B8', delay: 0.2, speed: 0.6 },
+            { x: 24, y1: 33, y2: 47, color: '#DC415F', delay: 0, speed: 0.65 },
+            { x: 34, y1: 25, y2: 55, color: '#FAF7F4', delay: 0.08, speed: 0.55 },
+            { x: 44, y1: 29, y2: 51, color: '#DC415F', delay: 0.14, speed: 0.7 },
+            { x: 54, y1: 34, y2: 46, color: '#A1A1AA', delay: 0.2, speed: 0.6 },
           ].map((bar) => (
             <motion.line
               key={bar.x}
@@ -168,7 +168,7 @@ export const MayuraMascot: React.FC<Props> = ({
             <button
               type="button"
               onClick={onActionClick}
-              className="mt-1.5 text-[11px] font-bold text-[#0F7E5C] hover:underline dark:text-[#32D583]"
+              className="mt-1.5 text-[11px] font-bold text-[#DC415F] hover:underline"
             >
               {actionLabel}
             </button>

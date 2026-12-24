@@ -110,15 +110,15 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-5 sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pt-[max(1.25rem,env(safe-area-inset-top))] backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#16161B]/75 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-5 sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pt-[max(1.25rem,env(safe-area-inset-top))] backdrop-blur-md overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="consent-modal-title"
     >
       <motion.div
-        initial={reducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }}
+        initial={reducedMotion ? false : { opacity: 0, scale: 0.97, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        className="w-full max-w-2xl rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-2xl space-y-4 my-auto max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-2xl rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-2xl space-y-4 my-auto max-h-[92vh] overflow-y-auto"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
@@ -143,8 +143,8 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
         </div>
 
         {/* Clear retention & privacy disclosures */}
-        <div className="rounded-2xl border border-[#0F766E]/25 bg-[#F0FDFA] dark:bg-[#042F2E]/50 p-3.5 text-xs space-y-2 text-[var(--ink-primary)]">
-          <div className="flex items-center gap-1.5 font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+        <div className="rounded-2xl border border-[#DC415F]/25 bg-[#FDF2F4] dark:bg-[#2A151B]/50 p-3.5 text-xs space-y-2 text-[var(--ink-primary)]">
+          <div className="flex items-center gap-1.5 font-bold text-[#DC415F] dark:text-[#F5B0BE]">
             <Clock className="h-4 w-4" />
             Temporary 30-Minute Recording Policy &amp; Automatic Deletion
           </div>
@@ -165,7 +165,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setShowPrivacyDetails((v) => !v)}
-            className="text-[11px] font-bold text-[#0F766E] underline"
+            className="text-[11px] font-bold text-[#DC415F] underline"
           >
             {showPrivacyDetails ? 'Hide full privacy summary' : 'Read full privacy & AI disclosure'}
           </button>
@@ -208,7 +208,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-[var(--ink-primary)]">
               <span className="flex items-center gap-1.5">
-                <Camera className="h-4 w-4 text-[#0F766E]" /> Camera Permission
+                <Camera className="h-4 w-4 text-[#DC415F]" /> Camera Permission
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] uppercase ${
@@ -225,7 +225,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => void handleRequestCamera()}
-              className="w-full rounded-xl border border-[#0F766E] px-3 py-2 text-xs font-bold text-[#0F766E] hover:bg-[#0F766E]/10"
+              className="w-full rounded-xl border border-[#DC415F] px-3 py-2 text-xs font-bold text-[#DC415F] hover:bg-[#DC415F]/10"
             >
               {camStatus === 'granted' ? 'Camera Ready ✓' : 'Allow / Test Camera'}
             </button>
@@ -235,7 +235,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-[var(--ink-primary)]">
               <span className="flex items-center gap-1.5">
-                <Mic className="h-4 w-4 text-[#0F766E]" /> Microphone Permission
+                <Mic className="h-4 w-4 text-[#DC415F]" /> Microphone Permission
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] uppercase ${
@@ -252,7 +252,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => void handleRequestMic()}
-              className="w-full rounded-xl border border-[#0F766E] px-3 py-2 text-xs font-bold text-[#0F766E] hover:bg-[#0F766E]/10"
+              className="w-full rounded-xl border border-[#DC415F] px-3 py-2 text-xs font-bold text-[#DC415F] hover:bg-[#DC415F]/10"
             >
               {micStatus === 'granted' ? 'Microphone Ready ✓' : 'Allow / Test Microphone'}
             </button>
@@ -288,7 +288,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
           )}
 
           {wantRecording && (
-            <label className="flex items-start gap-2 rounded-xl border border-[#0F766E]/40 bg-[var(--bg-surface)] p-2.5 font-semibold text-[var(--ink-primary)] cursor-pointer">
+            <label className="flex items-start gap-2 rounded-xl border border-[#DC415F]/40 bg-[var(--bg-surface)] p-2.5 font-semibold text-[var(--ink-primary)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={recordingConsentChecked}
@@ -296,7 +296,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
                 className="mt-0.5"
               />
               <span>
-                <Lock className="inline h-3.5 w-3.5 mr-1 text-[#0F766E]" />
+                <Lock className="inline h-3.5 w-3.5 mr-1 text-[#DC415F]" />
                 I explicitly consent to record my camera/microphone stream for this session, understand the visible recording indicator, and accept automatic permanent deletion after 30 minutes.
               </span>
             </label>
@@ -318,7 +318,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleContinue}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#115E59]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49]"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 Enter Live Room (Text / Optional Mic, No Recording)
@@ -330,7 +330,7 @@ export const ConsentAndSafetyModal: React.FC<Props> = ({
                 type="button"
                 disabled={!canProceedWithRecording}
                 onClick={handleContinue}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-50"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 {mode === 'real_world'

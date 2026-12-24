@@ -16,7 +16,7 @@ const PANEL_META: Record<
   InterviewerAnimalId,
   { initials: string; roleCode: string; accent: string; bg: string }
 > = {
-  mayura: { initials: 'AC', roleCode: 'COORDINATOR', accent: '#32D583', bg: '#0E2216' },
+  mayura: { initials: 'AC', roleCode: 'COORDINATOR', accent: '#DC415F', bg: '#0E2216' },
   lion: { initials: 'MV', roleCode: 'SYSTEMS LEAD', accent: '#60A5FA', bg: '#0F172A' },
   owl: { initials: 'EC', roleCode: 'ANALYTICAL', accent: '#A78BFA', bg: '#1E1B4B' },
   fox: { initials: 'DR', roleCode: 'CODING LEAD', accent: '#34D399', bg: '#064E3B' },

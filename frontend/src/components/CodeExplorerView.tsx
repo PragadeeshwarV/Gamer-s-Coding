@@ -31,6 +31,7 @@ import { SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
 import { CodeEditorPane } from './CodeEditorPane';
 import { ExecutionStageOrchestrator } from './visualizers/ExecutionStageOrchestrator';
+import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
 
 interface Props {
   level: LearningLevel;
@@ -363,23 +364,31 @@ export const CodeExplorerView: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      {/* Calm Contextual Mayura Guide */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2563EB]/25 bg-[var(--bg-surface)] px-4 py-3 shadow-2xs">
+      <MiniStudioHeader3D
+        kind="timeline"
+        kicker="UNDERSTAND MY CODE · EXECUTION TIMELINE"
+        title="Code Time Machine & Multi-File Trace Studio"
+        subtitle="Inspect live variable bindings, stack frames, memory pointers, and AST structure line-by-line across 17 languages."
+        reducedMotion={reducedMotion}
+      />
+
+      {/* Synchronized Code Execution Telemetry Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 shadow-xs">
         <MayuraMascot
           state={trace?.error ? 'incorrect_encouragement' : trace ? 'explaining' : 'teaching'}
           message={
             trace?.error
-              ? "Let's inspect why execution paused and fix it together."
+              ? 'Execution paused on an error—inspect the highlighted line and stack state.'
               : trace
-              ? 'Step through each line below—pause anytime!'
-              : "Upload or paste your code and I'll explain it."
+              ? 'Timeline synchronized: step through lines to track variable mutations and output.'
+              : 'Paste or upload source files to inspect live step-by-step execution.'
           }
           size="xs"
           reducedMotion={reducedMotion}
         />
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] dark:bg-[#1E3A8A]/40 px-3 py-1 text-[11px] font-bold text-[#1E3A8A] dark:text-[#BFDBFE]">
-          <SectionLogo section="code_studio" size={18} />
-          Code Studio
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1 font-mono text-[11px] font-bold text-[#DC415F]">
+          <SectionLogo section="code_studio" size={16} />
+          SYNCHRONIZED WORKBENCH
         </span>
       </div>
 
@@ -392,7 +401,7 @@ export const CodeExplorerView: React.FC<Props> = ({
                 type="button"
                 onClick={() => setSubMode('single')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                  subMode === 'single' ? 'bg-[#2563EB] text-white' : 'text-[var(--ink-secondary)]'
+                  subMode === 'single' ? 'bg-[#DC415F] text-white' : 'text-[var(--ink-secondary)]'
                 }`}
               >
                 <SectionLogo section="code_studio" variant="glyph" size={15} />
@@ -402,7 +411,7 @@ export const CodeExplorerView: React.FC<Props> = ({
                 type="button"
                 onClick={() => setSubMode('project')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                  subMode === 'project' ? 'bg-[#2563EB] text-white' : 'text-[var(--ink-secondary)]'
+                  subMode === 'project' ? 'bg-[#DC415F] text-white' : 'text-[var(--ink-secondary)]'
                 }`}
               >
                 <SectionLogo section="projects" variant="glyph" size={15} />
@@ -455,7 +464,7 @@ export const CodeExplorerView: React.FC<Props> = ({
           }}
           className={`rounded-2xl border-2 border-dashed p-3.5 transition-colors ${
             dragActive
-              ? 'border-[#2563EB] bg-[#EFF6FF]/70 dark:bg-[#1E3A8A]/20'
+              ? 'border-[#DC415F] bg-[#FDF2F4]/70 dark:bg-[#2A151B]/30'
               : 'border-[var(--border-hairline)] bg-[var(--bg-muted)]'
           }`}
         >
@@ -470,8 +479,8 @@ export const CodeExplorerView: React.FC<Props> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#2563EB]">
-                <Upload className="h-3.5 w-3.5 text-[#2563EB]" />
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F]">
+                <Upload className="h-3.5 w-3.5 text-[#DC415F]" />
                 Single File / Image
                 <input
                   type="file"
@@ -485,8 +494,8 @@ export const CodeExplorerView: React.FC<Props> = ({
                 />
               </label>
 
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#2563EB]">
-                <Layers className="h-3.5 w-3.5 text-[#D97706]" />
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F]">
+                <Layers className="h-3.5 w-3.5 text-[#DC415F]" />
                 Multiple Files
                 <input
                   type="file"
@@ -500,7 +509,7 @@ export const CodeExplorerView: React.FC<Props> = ({
                 />
               </label>
 
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#1C1917] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 dark:bg-[#2563EB]">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#18181B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#DC415F]">
                 <FolderUp className="h-3.5 w-3.5" />
                 Upload Folder
                 <input
@@ -515,7 +524,7 @@ export const CodeExplorerView: React.FC<Props> = ({
                 />
               </label>
 
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0D9488]/40 bg-[#F0FDFA] px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#CCFBF1]">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DC415F]/40 bg-[#FDF2F4] px-3 py-1.5 text-xs font-semibold text-[#DC415F] hover:bg-[#FCE7EB]">
                 <FolderOpen className="h-3.5 w-3.5" />
                 Upload ZIP
                 <input
@@ -534,12 +543,12 @@ export const CodeExplorerView: React.FC<Props> = ({
 
           {uploadProgress !== null && (
             <div className="mt-2.5 space-y-1">
-              <div className="flex justify-between text-[11px] font-semibold text-[#2563EB]">
+              <div className="flex justify-between text-[11px] font-semibold text-[#DC415F]">
                 <span>Uploading &amp; analyzing files...</span>
                 <span>{uploadProgress}%</span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10">
-                <div className="h-full bg-[#2563EB] transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
+                <div className="h-full bg-[#DC415F] transition-all duration-200" style={{ width: `${uploadProgress}%` }} />
               </div>
             </div>
           )}
@@ -582,7 +591,7 @@ export const CodeExplorerView: React.FC<Props> = ({
         <div className="space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs">
           {!codebase ? (
             <div className="py-6 text-center">
-              <FolderOpen className="mx-auto h-10 w-10 text-[#2563EB]" />
+              <FolderOpen className="mx-auto h-10 w-10 text-[#DC415F]" />
               <h3 className="mt-2 text-base font-bold text-[var(--ink-primary)]">
                 Explore Multi-File Projects &amp; Folders
               </h3>
@@ -662,7 +671,7 @@ export const CodeExplorerView: React.FC<Props> = ({
                         }}
                         className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs ${
                           selectedFilePath === f.path
-                            ? 'bg-[#2563EB] text-white font-semibold'
+                            ? 'bg-[#DC415F] text-white font-semibold'
                             : 'hover:bg-[var(--bg-surface)] text-[var(--ink-primary)]'
                         }`}
                       >
@@ -692,7 +701,7 @@ export const CodeExplorerView: React.FC<Props> = ({
                         onClick={() => inspectSymbolInVisualizer(sym)}
                         className={`w-full rounded-lg border p-2.5 text-left text-xs transition-colors ${
                           selectedSymbol?.id === sym.id
-                            ? 'border-[#2563EB] bg-[#EFF6FF] text-[#1C1917]'
+                            ? 'border-[#DC415F] bg-[#FDF2F4] text-[#18181B]'
                             : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)]'
                         }`}
                       >
@@ -760,7 +769,7 @@ export const CodeExplorerView: React.FC<Props> = ({
             type="button"
             onClick={() => void handleRunTrace()}
             disabled={running}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1D4ED8] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#B82E49] disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
             {running ? 'Tracing Steps...' : 'Run & Animate'}
@@ -781,8 +790,8 @@ export const CodeExplorerView: React.FC<Props> = ({
               }}
               className={`shrink-0 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors ${
                 language === s.language && code === s.code
-                  ? 'border-[#2563EB] bg-[#2563EB] text-white'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:border-[#2563EB]'
+                  ? 'border-[#DC415F] bg-[#DC415F] text-white'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:border-[#DC415F]'
               }`}
             >
               <span className="mr-1 opacity-70 uppercase text-[10px]">

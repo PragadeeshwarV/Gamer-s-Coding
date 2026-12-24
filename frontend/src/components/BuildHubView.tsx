@@ -19,6 +19,7 @@ import {
   type SqliteSandboxResponse,
 } from '../services/api';
 import { PlaygroundView } from './PlaygroundView';
+import { BuildRagPipeline3D } from './scene3d/AnimeStudioScenes';
 
 export type BuildTabId = 'playground' | 'database' | 'system_design' | 'git_sim' | 'rag_studio' | 'projects';
 
@@ -198,15 +199,15 @@ export const BuildHubView: React.FC<Props> = ({
   const failedNodes = nodes.filter((n) => !n.healthy);
 
   return (
-    <div className="space-y-5">
-      {/* Unified BUILD Header */}
-      <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs">
+    <div className="env-workbench space-y-5 rounded-3xl p-1 sm:p-2">
+      {/* Layered Engineering Workbench Header */}
+      <div className="rounded-3xl border border-white/12 bg-[#16161B] p-5 text-white shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="editorial-kicker text-[#0F7E5C] dark:text-[#32D583]">
-              03 / BUILD ENGINEERING WORKSPACE
+            <div className="editorial-kicker text-[#DC415F]">
+              03 / BUILD · ENGINEERING WORKBENCH
             </div>
-            <h1 className="mt-1 font-display text-2xl font-bold text-[var(--ink-primary)]">
+            <h1 className="mt-1 font-display text-2xl font-bold text-white">
               Playground, Isolated Database Studio, System Design, Git &amp; RAG
             </h1>
           </div>
@@ -228,8 +229,8 @@ export const BuildHubView: React.FC<Props> = ({
                 onClick={() => setTab(item.id)}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
                   tab === item.id
-                    ? 'bg-[#0F7E5C] text-white'
-                    : 'border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    ? 'bg-[#DC415F] text-white shadow-2xs'
+                    : 'border border-white/15 bg-white/5 text-zinc-200 hover:border-white/30'
                 }`}
               >
                 {item.icon}
@@ -239,7 +240,7 @@ export const BuildHubView: React.FC<Props> = ({
           </div>
         </div>
         {projMsg && (
-          <div className="mt-3 rounded-xl border border-[#10B981]/40 bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#065F46] dark:bg-[#064E3B]/40 dark:text-[#A7F3D0]">
+          <div className="mt-3 rounded-xl border border-[#DC415F]/35 bg-[#DC415F]/15 px-3 py-2 text-xs font-semibold text-[#F5B0BE]">
             {projMsg}
           </div>
         )}
@@ -290,7 +291,7 @@ export const BuildHubView: React.FC<Props> = ({
                 type="button"
                 onClick={() => void handleRunSql()}
                 disabled={runningSql}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F7E5C] px-4 py-2 text-xs font-bold text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
               >
                 <Play className="h-3.5 w-3.5" />
                 {runningSql ? 'Executing...' : 'Execute SQL'}
@@ -385,7 +386,7 @@ export const BuildHubView: React.FC<Props> = ({
                   nodes,
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F7E5C] px-3.5 py-2 text-xs font-bold text-white"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
             >
               <Save className="h-3.5 w-3.5" />
               Save Topology
@@ -446,7 +447,7 @@ export const BuildHubView: React.FC<Props> = ({
               Practice branching, commits, and HEAD updates inside a safe in-memory DAG sandbox (zero writes to your real git workspace).
             </p>
             <div className="space-y-2">
-              <div className="text-xs font-bold">Active Branch: <span className="font-mono text-[#0F7E5C]">{currentBranch}</span></div>
+              <div className="text-xs font-bold">Active Branch: <span className="font-mono text-[#DC415F]">{currentBranch}</span></div>
               <div className="flex gap-2">
                 <input
                   value={stagedFile}
@@ -463,7 +464,7 @@ export const BuildHubView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={handleGitCommit}
-                  className="rounded-xl bg-[#0F7E5C] px-3 py-2 text-xs font-bold text-white"
+                  className="rounded-xl bg-[#DC415F] px-3 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
                 >
                   git commit
                 </button>
@@ -493,7 +494,7 @@ export const BuildHubView: React.FC<Props> = ({
                   onClick={() => setCurrentBranch(br)}
                   className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold ${
                     currentBranch === br
-                      ? 'bg-[#0F7E5C] text-white'
+                      ? 'bg-[#DC415F] text-white'
                       : 'bg-[var(--bg-muted)] text-[var(--ink-secondary)]'
                   }`}
                 >
@@ -513,7 +514,7 @@ export const BuildHubView: React.FC<Props> = ({
                 className="flex items-center justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2.5 text-xs"
               >
                 <div className="flex items-center gap-2.5">
-                  <span className="rounded-md bg-[#0F7E5C]/15 px-2 py-0.5 font-mono font-bold text-[#0F7E5C] dark:text-[#32D583]">
+                  <span className="rounded-md bg-[#DC415F]/15 px-2 py-0.5 font-mono font-bold text-[#DC415F]">
                     {c.sha}
                   </span>
                   <span className="font-semibold text-[var(--ink-primary)]">{c.message}</span>
@@ -528,7 +529,15 @@ export const BuildHubView: React.FC<Props> = ({
       )}
 
       {tab === 'rag_studio' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-5">
+          <BuildRagPipeline3D
+            docCount={ragDocs.length}
+            chunkCount={ragDocs.reduce((acc, d) => acc + (d.chunkCount || 0), 0)}
+            retrievedCount={ragResp?.citations.length ?? 0}
+            latencyMs={ragResp?.metrics?.latencyMs ?? null}
+            reducedMotion={reducedMotion}
+          />
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <form
             onSubmit={handleIngestRag}
             className="space-y-3 rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 lg:col-span-5"
@@ -552,7 +561,7 @@ export const BuildHubView: React.FC<Props> = ({
             <button
               type="submit"
               disabled={ragBusy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F7E5C] px-4 py-2 text-xs font-bold text-white"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
             >
               <Plus className="h-3.5 w-3.5" />
               Chunk &amp; Embed Document
@@ -600,7 +609,7 @@ export const BuildHubView: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={ragBusy}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F7E5C] px-4 py-2 text-xs font-bold text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
               >
                 <Send className="h-3.5 w-3.5" />
                 Retrieve &amp; Answer
@@ -631,7 +640,7 @@ export const BuildHubView: React.FC<Props> = ({
                         key={cit.chunkId}
                         className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs"
                       >
-                        <div className="font-mono text-[10px] font-bold text-[#0F7E5C] dark:text-[#32D583]">
+                        <div className="font-mono text-[10px] font-bold text-[#DC415F]">
                           [{i + 1}] {cit.documentTitle} · chunk #{cit.chunkIndex + 1} · score {cit.score}
                         </div>
                         <p className="mt-1 text-[var(--ink-secondary)]">{cit.content}</p>
@@ -642,6 +651,7 @@ export const BuildHubView: React.FC<Props> = ({
               </div>
             )}
           </div>
+          </div>
         </div>
       )}
 
@@ -651,7 +661,7 @@ export const BuildHubView: React.FC<Props> = ({
             <h2 className="font-display text-lg font-bold text-[var(--ink-primary)]">
               Saved Software Engineering &amp; Deployment Artifacts
             </h2>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 value={projTitle}
                 onChange={(e) => setProjTitle(e.target.value)}
@@ -674,7 +684,7 @@ export const BuildHubView: React.FC<Props> = ({
                   setProjTitle('');
                   setProjSummary('');
                 }}
-                className="rounded-xl bg-[#0F7E5C] px-3.5 py-1.5 text-xs font-bold text-white"
+                className="rounded-xl bg-[#DC415F] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#B82E49]"
               >
                 Save Spec
               </button>
@@ -693,7 +703,7 @@ export const BuildHubView: React.FC<Props> = ({
                   className="flex items-start justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4"
                 >
                   <div>
-                    <span className="rounded-md bg-[#0F7E5C]/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#0F7E5C] dark:text-[#32D583]">
+                    <span className="rounded-md bg-[#DC415F]/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#DC415F]">
                       {p.category}
                     </span>
                     <div className="mt-1 font-display text-sm font-bold text-[var(--ink-primary)]">

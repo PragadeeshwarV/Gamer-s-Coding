@@ -2,40 +2,38 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Database, Table2 } from 'lucide-react';
 import type { SqlQueryDetail } from '@shared/types';
-import { SPRING_SNAPPY } from '@engine/themeTokens';
 
 interface Props {
   detail: SqlQueryDetail;
   reducedMotion?: boolean;
 }
 
+const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+
 export const SqlTableStage: React.FC<Props> = ({ detail, reducedMotion }) => {
   return (
     <motion.div
-      initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+      initial={reducedMotion ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={SPRING_SNAPPY}
-      className="space-y-4 rounded-xl border border-[#67E8F9] bg-[#ECFEFF] p-4 dark:border-[#0E7490] dark:bg-[#083344]/50"
+      transition={{ duration: 0.24, ease: EASE_CALM }}
+      className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[#CFFAFE] text-[#0891B2]">
-            <Database className="h-3.5 w-3.5" />
-          </span>
-          <h4 className="text-sm font-semibold text-[#164E63] dark:text-[#CFFAFE]">
-            Live SQL Tables &amp; Query Results
+          <Database className="h-4 w-4 text-[#DC415F] dark:text-[#DC415F]" />
+          <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+            Relational Tables &amp; Query Output
           </h4>
         </div>
-        <span className="rounded-full bg-[#0891B2] px-2.5 py-0.5 text-xs font-bold text-white">
-          {detail.operation} • {detail.rowCount} row(s)
+        <span className="rounded bg-[#DC415F] px-2.5 py-0.5 font-mono text-[11px] font-bold text-white">
+          {detail.operation} · {detail.rowCount} row(s)
         </span>
       </div>
 
-      {/* Query Result Table (for SELECT) */}
       {detail.resultColumns && detail.resultRows && (
-        <div className="overflow-hidden rounded-xl border-2 border-[#0891B2] bg-[var(--bg-surface)] shadow-xs">
-          <div className="border-b border-[var(--border-hairline)] bg-[#0891B2]/10 px-3 py-1.5 text-xs font-bold text-[#0E7490] dark:text-[#67E8F9]">
-            Query Output Result ({detail.resultRows.length} rows)
+        <div className="overflow-hidden rounded-xl border border-[#DC415F]/50 bg-[var(--bg-canvas)]">
+          <div className="border-b border-[var(--border-hairline)] bg-[#DC415F]/10 px-3 py-1.5 font-mono text-[11px] font-bold text-[#DC415F] dark:text-[#DC415F]">
+            QUERY RESULT SET ({detail.resultRows.length} rows)
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left font-mono text-xs">
@@ -50,19 +48,13 @@ export const SqlTableStage: React.FC<Props> = ({ detail, reducedMotion }) => {
               </thead>
               <tbody>
                 {detail.resultRows.map((row, idx) => (
-                  <motion.tr
-                    key={idx}
-                    initial={reducedMotion ? false : { opacity: 0, x: -8 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: idx * 0.05 }}
-                    className="border-b border-[var(--border-hairline)] last:border-none"
-                  >
+                  <tr key={idx} className="border-b border-[var(--border-hairline)] last:border-none">
                     {row.map((cell, ci) => (
                       <td key={ci} className="px-3 py-2">
                         {cell === null ? <span className="italic opacity-50">NULL</span> : String(cell)}
                       </td>
                     ))}
-                  </motion.tr>
+                  </tr>
                 ))}
                 {detail.resultRows.length === 0 && (
                   <tr>
@@ -77,19 +69,18 @@ export const SqlTableStage: React.FC<Props> = ({ detail, reducedMotion }) => {
         </div>
       )}
 
-      {/* Database Tables */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {detail.tables.map((tbl) => (
           <div
             key={tbl.name}
-            className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xs"
+            className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
           >
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-bold">
-              <span className="inline-flex items-center gap-1.5">
-                <Table2 className="h-3.5 w-3.5 text-[#0891B2]" />
+              <span className="inline-flex items-center gap-1.5 font-mono">
+                <Table2 className="h-3.5 w-3.5 text-[#DC415F] dark:text-[#DC415F]" />
                 {tbl.name}
               </span>
-              <span className="text-[10px] font-normal opacity-70">{tbl.rows.length} rows</span>
+              <span className="font-mono text-[10px] font-normal opacity-75">{tbl.rows.length} rows</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left font-mono text-xs">
@@ -110,7 +101,7 @@ export const SqlTableStage: React.FC<Props> = ({ detail, reducedMotion }) => {
                         key={rIdx}
                         className={
                           isHl
-                            ? 'bg-[#CFFAFE] font-semibold text-[#164E63] dark:bg-[#155E75]/60 dark:text-white'
+                            ? 'bg-[#DC415F]/15 font-semibold text-[#DC415F] dark:text-[#DC415F]'
                             : 'border-b border-[var(--border-hairline)] last:border-none'
                         }
                       >

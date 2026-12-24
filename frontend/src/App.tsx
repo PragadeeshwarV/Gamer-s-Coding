@@ -3,6 +3,7 @@ import { MotionConfig } from 'framer-motion';
 import { cinematicAudio } from '@engine/cinematicAudio';
 import { soundEngine } from '@engine/soundEngine';
 import {
+  ArrowLeft,
   Bell,
   BookOpen,
   Compass,
@@ -27,9 +28,11 @@ import type { ExecutionTraceResponse, LearningLevel, ProgrammingLanguage } from 
 import { prefersReducedMotion } from '@engine/themeTokens';
 import {
   apiClient,
+  clearTabSessionFlag,
   detectClientPlatform,
   getAuthToken,
   getRefreshToken,
+  hasActiveTabSession,
   onAuthExpired,
   setAuthToken,
   setRefreshToken,
@@ -243,7 +246,7 @@ export function App() {
       }
     }
 
-    if (getAuthToken() || getRefreshToken()) {
+    if ((getAuthToken() || getRefreshToken()) && hasActiveTabSession()) {
       setAuthChecking(true);
 
       void apiClient
@@ -252,6 +255,7 @@ export function App() {
           applyAuthenticatedUser(res.user, false);
         })
         .catch(() => {
+          clearTabSessionFlag();
           setAuthToken(null);
           setRefreshToken(null);
           setUser(null);
@@ -260,6 +264,10 @@ export function App() {
           setAuthChecking(false);
         });
     } else {
+      clearTabSessionFlag();
+      setAuthToken(null);
+      setRefreshToken(null);
+      setUser(null);
       setAuthChecking(false);
     }
 
@@ -311,11 +319,29 @@ export function App() {
     setTutorOpen(true);
   };
 
+  useEffect(() => {
+    const onPopState = (ev: PopStateEvent) => {
+      const st = ev.state as { view?: NavView; topicId?: string } | null;
+      if (st?.view && !strictInterviewLocked) {
+        setLearnTopicId(st.topicId);
+        setView(st.view);
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [strictInterviewLocked]);
+
   const navigateWithTopic = (nextView: NavView, topicId?: string) => {
     if (strictInterviewLocked && nextView !== 'interview') return;
     setLearnTopicId(topicId);
     setView(nextView);
     setMobileMenuOpen(false);
+    try {
+      window.history.pushState({ view: nextView, topicId }, '', `#${nextView}`);
+    } catch {
+      // ignore sandbox history restriction
+    }
   };
 
   // Primary navigation follows LEARN · PRACTICE · BUILD · SOFTWARE MUSEUM + Dashboard.
@@ -395,6 +421,25 @@ export function App() {
     );
   }
 
+  // Contextual return bar + SectionEntrance viewKey for visible route transitions
+  const returnMeta: Record<Exclude<NavView, 'home'>, { parent: NavView; parentLabel: string; currentLabel: string }> = {
+    learn: { parent: 'home', parentLabel: 'Studio Home', currentLabel: 'Learn Studio' },
+    practice: { parent: 'home', parentLabel: 'Studio Home', currentLabel: 'Practice Floor' },
+    build: { parent: 'home', parentLabel: 'Studio Home', currentLabel: 'Build Workbench' },
+    museum: { parent: 'home', parentLabel: 'Studio Home', currentLabel: 'Software Museum' },
+    dashboard: { parent: 'home', parentLabel: 'Studio Home', currentLabel: 'Account Dashboard' },
+    download: { parent: 'home', parentLabel: 'Studio Home', currentLabel: 'Desktop & Android Releases' },
+    code: { parent: 'learn', parentLabel: 'Learn Studio', currentLabel: 'Code Time Machine' },
+    roadmaps: { parent: 'learn', parentLabel: 'Learn Studio', currentLabel: 'Learning Roadmaps' },
+    tools: { parent: 'learn', parentLabel: 'Learn Studio', currentLabel: 'Notes, Bookmarks & Glossary' },
+    chat: { parent: 'learn', parentLabel: 'Learn Studio', currentLabel: 'AI Mentor Chat' },
+    question: { parent: 'practice', parentLabel: 'Practice Floor', currentLabel: 'Question Studio' },
+    interview: { parent: 'practice', parentLabel: 'Practice Floor', currentLabel: 'Interview Room' },
+    battles: { parent: 'practice', parentLabel: 'Practice Floor', currentLabel: 'Coding Battles' },
+    playground: { parent: 'build', parentLabel: 'Build Workbench', currentLabel: 'Code Playground' },
+    offline: { parent: 'build', parentLabel: 'Build Workbench', currentLabel: 'Offline Packs' },
+  };
+
   return (
     <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -422,9 +467,9 @@ export function App() {
                   key={item.id}
                   type="button"
                   onClick={() => navigateWithTopic(item.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
                     view === item.id
-                      ? 'bg-[#0D9488] text-white'
+                      ? 'bg-[#DC415F] text-white shadow-2xs'
                       : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
@@ -444,7 +489,7 @@ export function App() {
                   onClick={() => void handleStartNewChat()}
                   aria-label="New Chat"
                   title="New Chat"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#115E59]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#18181B] px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#DC415F] dark:bg-[#27272A] dark:hover:bg-[#DC415F]"
                 >
                   <SectionLogo section="chat" variant="glyph" size={16} />
                   <span className="hidden 2xl:inline">New Chat</span>
@@ -468,11 +513,11 @@ export function App() {
                   onClick={() => setNotificationsOpen(true)}
                   aria-label="Open notifications"
                   title="Notifications"
-                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#0F766E]"
+                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#DC415F]"
                 >
                   <Bell className="h-4 w-4" />
                   {unreadNotifications > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0F766E] px-1 text-[9px] font-bold text-white">
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC415F] px-1 text-[9px] font-bold text-white">
                       {unreadNotifications > 9 ? '9+' : unreadNotifications}
                     </span>
                   )}
@@ -483,9 +528,9 @@ export function App() {
                   onClick={() => (user ? navigateWithTopic('dashboard') : setAuthModalOpen(true))}
                   aria-label={user ? 'Open account dashboard' : 'Sign in'}
                   title={user ? `Signed in as ${user.fullName}` : 'Sign in or register'}
-                  className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0F766E]"
+                  className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F]"
                 >
-                  {user ? <UserCircle2 className="h-4 w-4 text-[#0F766E]" /> : <LogIn className="h-3.5 w-3.5 text-[#0F766E]" />}
+                  {user ? <UserCircle2 className="h-4 w-4 text-[#DC415F]" /> : <LogIn className="h-3.5 w-3.5 text-[#DC415F]" />}
                   <span className="hidden 2xl:inline max-w-[90px] truncate">{user ? user.fullName : 'Sign In'}</span>
                 </button>
               </>
@@ -496,7 +541,7 @@ export function App() {
               onClick={openClosingCinematic}
               title="Exit Session"
               aria-label="Exit Session"
-              className="hidden sm:inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[#0F766E]"
+              className="hidden sm:inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[#DC415F]"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden 2xl:inline">Exit</span>
@@ -509,9 +554,9 @@ export function App() {
               title={audioMuted ? 'Unmute audio' : 'Mute audio'}
               aria-label={audioMuted ? 'Unmute audio' : 'Mute audio'}
               aria-pressed={audioMuted}
-              className="hidden h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#0F766E] min-[360px]:inline-flex"
+              className="hidden h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#DC415F] min-[360px]:inline-flex"
             >
-              {audioMuted ? <VolumeX className="h-4 w-4 text-[var(--ink-secondary)]" /> : <Volume2 className="h-4 w-4 text-[#0D9488]" />}
+              {audioMuted ? <VolumeX className="h-4 w-4 text-[var(--ink-secondary)]" /> : <Volume2 className="h-4 w-4 text-[#DC415F]" />}
             </button>
 
             <button
@@ -548,7 +593,7 @@ export function App() {
                   onClick={() => navigateWithTopic(item.id)}
                   className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
                     view === item.id
-                      ? 'bg-[#0D9488] text-white'
+                      ? 'bg-[#DC415F] text-white'
                       : 'text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]'
                   }`}
                 >
@@ -564,12 +609,12 @@ export function App() {
                 }}
                 className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
                   view === 'chat'
-                    ? 'bg-[#0D9488] text-white'
+                    ? 'bg-[#DC415F] text-white'
                     : 'text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]'
                 }`}
               >
                 <SectionLogo section="chat" variant="glyph" size={16} />
-                Mayura Chat History
+                AI Mentor Chats
               </button>
               {studioQuickItems.map((item) => (
                 <button
@@ -578,7 +623,7 @@ export function App() {
                   onClick={() => navigateWithTopic(item.id)}
                   className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${
                     view === item.id
-                      ? 'bg-[#0D9488] text-white'
+                      ? 'bg-[#DC415F] text-white'
                       : 'text-[var(--ink-primary)] hover:bg-[var(--bg-muted)]'
                   }`}
                 >
@@ -632,7 +677,7 @@ export function App() {
                 onClick={() => navigateWithTopic(item.id)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                   view === item.id
-                    ? 'bg-[#0F766E] text-white'
+                    ? 'bg-[#DC415F] text-white'
                     : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
@@ -647,6 +692,39 @@ export function App() {
 
       {/* Main Content with Unique Section Entrances */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {view !== 'home' && !strictInterviewLocked && (
+          <div
+            data-testid="hub-return-bar"
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs shadow-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="hub-return-btn"
+                onClick={() => navigateWithTopic(returnMeta[view].parent)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DC415F]/35 bg-[#DC415F]/10 px-3 py-1.5 font-semibold text-[#B82E49] hover:bg-[#DC415F] hover:text-white transition-colors"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to {returnMeta[view].parentLabel}
+              </button>
+              <span className="text-[var(--ink-secondary)]">/</span>
+              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+                {returnMeta[view].currentLabel}
+              </span>
+            </div>
+            {returnMeta[view].parent !== 'home' && (
+              <button
+                type="button"
+                data-testid="hub-return-home-btn"
+                onClick={() => navigateWithTopic('home')}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]"
+              >
+                Studio Home
+              </button>
+            )}
+          </div>
+        )}
+
         {view === 'home' && (
           <HomeView
             reducedMotion={reducedMotion}
@@ -657,7 +735,7 @@ export function App() {
         )}
 
         {view === 'learn' && (
-          <SectionEntrance kind="door" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="door" viewKey={view} reducedMotion={reducedMotion}>
             <LearnHubView
               level={level}
               reducedMotion={reducedMotion}
@@ -682,7 +760,7 @@ export function App() {
         )}
 
         {view === 'practice' && (
-          <SectionEntrance kind="question_paper" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="question_paper" viewKey={view} reducedMotion={reducedMotion}>
             <PracticeHubView
               level={level}
               reducedMotion={reducedMotion}
@@ -710,7 +788,7 @@ export function App() {
         )}
 
         {view === 'build' && (
-          <SectionEntrance kind="code_window" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="code_window" viewKey={view} reducedMotion={reducedMotion}>
             <BuildHubView
               reducedMotion={reducedMotion}
               themeMode={themeMode}
@@ -723,7 +801,7 @@ export function App() {
         )}
 
         {view === 'code' && (
-          <SectionEntrance kind="code_window" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="code_window" viewKey={view} reducedMotion={reducedMotion}>
             <CodeExplorerView
               level={level}
               reducedMotion={reducedMotion}
@@ -742,7 +820,7 @@ export function App() {
         )}
 
         {view === 'question' && (
-          <SectionEntrance kind="question_paper" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="question_paper" viewKey={view} reducedMotion={reducedMotion}>
             <QuestionStudioView
               level={level}
               reducedMotion={reducedMotion}
@@ -760,7 +838,7 @@ export function App() {
         )}
 
         {view === 'chat' && (
-          <SectionEntrance kind="chat_space" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="chat_space" viewKey={view} reducedMotion={reducedMotion}>
             <MayuraChatWorkspace
               level={level}
               reducedMotion={reducedMotion}
@@ -777,7 +855,7 @@ export function App() {
         )}
 
         {view === 'tools' && (
-          <SectionEntrance kind="notebook" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="notebook" viewKey={view} reducedMotion={reducedMotion}>
             <LearningToolsView
               reducedMotion={reducedMotion}
               onOpenLesson={(topicId) => navigateWithTopic('learn', topicId)}
@@ -787,7 +865,7 @@ export function App() {
         )}
 
         {view === 'download' && (
-          <SectionEntrance kind="door" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="door" viewKey={view} reducedMotion={reducedMotion}>
             <Download3DView
               reducedMotion={reducedMotion}
               onUseWeb={() => navigateWithTopic('home')}
@@ -796,7 +874,7 @@ export function App() {
         )}
 
         {view === 'dashboard' && (
-          <SectionEntrance kind="notebook" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="notebook" viewKey={view} reducedMotion={reducedMotion}>
             <DashboardView
               reducedMotion={reducedMotion}
               user={user}
@@ -817,7 +895,7 @@ export function App() {
         )}
 
         {view === 'playground' && (
-          <SectionEntrance kind="code_window" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="code_window" viewKey={view} reducedMotion={reducedMotion}>
             <PlaygroundView
               reducedMotion={reducedMotion}
               themeMode={themeMode}
@@ -830,7 +908,7 @@ export function App() {
         )}
 
         {view === 'roadmaps' && (
-          <SectionEntrance kind="door" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="door" viewKey={view} reducedMotion={reducedMotion}>
             <RoadmapsView
               reducedMotion={reducedMotion}
               onOpenInPlayground={(codeStr, langStr) => {
@@ -843,7 +921,7 @@ export function App() {
         )}
 
         {view === 'interview' && (
-          <SectionEntrance kind="question_paper" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="question_paper" viewKey={view} reducedMotion={reducedMotion}>
             <InterviewStudioView
               reducedMotion={reducedMotion}
               themeMode={themeMode}
@@ -862,7 +940,7 @@ export function App() {
         )}
 
         {view === 'battles' && (
-          <SectionEntrance kind="code_window" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="code_window" viewKey={view} reducedMotion={reducedMotion}>
             <CodingBattleView
               reducedMotion={reducedMotion}
               themeMode={themeMode}
@@ -872,13 +950,13 @@ export function App() {
         )}
 
         {view === 'offline' && (
-          <SectionEntrance kind="notebook" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="notebook" viewKey={view} reducedMotion={reducedMotion}>
             <OfflineManagerView />
           </SectionEntrance>
         )}
 
         {view === 'museum' && (
-          <SectionEntrance kind="museum" reducedMotion={reducedMotion}>
+          <SectionEntrance kind="museum" viewKey={view} reducedMotion={reducedMotion}>
             <SoftwareMuseumView reducedMotion={reducedMotion} />
           </SectionEntrance>
         )}

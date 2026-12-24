@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, CheckCircle2, Download, HardDrive, RefreshCw, Trash2, Wifi, WifiOff } from 'lucide-react';
 import { apiClient, type OfflinePackItem, type RoadmapItem } from '../services/api';
+import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
 
 const OFFLINE_PACKS_KEY = 'gamers_coding_offline_packs_v1';
 const OFFLINE_QUEUE_KEY = 'gamers_coding_offline_queue_v1';
@@ -121,14 +122,21 @@ export const OfflineManagerView: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      <MiniStudioHeader3D
+        kind="archive"
+        kicker="OFFLINE STORAGE · SYNC VAULT"
+        title="Offline Learning & Sync Manager"
+        subtitle="Download lessons and glossary packs for offline study, track local progress, and sync safely when reconnected."
+        reducedMotion={false}
+      />
       <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl font-extrabold text-[var(--ink-primary)]">
-              Offline Learning &amp; Sync Manager
-            </h1>
+            <h2 className="font-display text-lg font-extrabold text-[var(--ink-primary)]">
+              Local Offline Cache &amp; Sync Queue
+            </h2>
             <p className="text-xs text-[var(--ink-secondary)]">
-              Download lessons and glossary packs for offline study, track local progress, and sync safely when reconnected.
+              Monitor cached lesson packs and push queued study events when online.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -143,7 +151,7 @@ export const OfflineManagerView: React.FC = () => {
             <button
               type="button"
               onClick={() => void handleSyncNow()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-bold text-white"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-3.5 py-2 text-xs font-bold text-white"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Sync Offline Progress ({queue.length})
@@ -153,7 +161,7 @@ export const OfflineManagerView: React.FC = () => {
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 text-xs">
           <span className="inline-flex items-center gap-2 font-semibold text-[var(--ink-primary)]">
-            <HardDrive className="h-4 w-4 text-[#0F766E]" />
+            <HardDrive className="h-4 w-4 text-[#DC415F]" />
             {storageUsageText}
           </span>
           <span className="text-[var(--ink-secondary)]">
@@ -210,7 +218,7 @@ export const OfflineManagerView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setReadingPack(downloadedPacks[pack.id])}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#0F766E] px-3 py-1.5 font-bold text-white"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#DC415F] px-3 py-1.5 font-bold text-white"
                       >
                         <BookOpen className="h-3.5 w-3.5" /> Open Offline
                       </button>
@@ -227,7 +235,7 @@ export const OfflineManagerView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleDownloadPack(pack)}
-                      className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-[#0F766E] px-3 py-1.5 font-bold text-[#0F766E]"
+                      className="inline-flex w-full items-center justify-center gap-1 rounded-xl border border-[#DC415F] px-3 py-1.5 font-bold text-[#DC415F]"
                     >
                       <Download className="h-3.5 w-3.5" /> Save Offline
                     </button>
@@ -258,7 +266,7 @@ export const OfflineManagerView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => queueOfflineLessonCompletion((readingPack.data as RoadmapItem).id, l.id)}
-                    className="rounded-lg bg-[#0F766E] px-3 py-1 text-[11px] font-bold text-white"
+                    className="rounded-lg bg-[#DC415F] px-3 py-1 text-[11px] font-bold text-white"
                   >
                     Mark Completed Offline
                   </button>

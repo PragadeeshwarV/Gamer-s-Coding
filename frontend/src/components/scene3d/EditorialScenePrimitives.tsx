@@ -77,9 +77,9 @@ export const ScrollInkParagraph: React.FC<{
                 style={{ opacity: lit ? 1 : 0.45 }}
                 aria-hidden="true"
               >
-                {item.glyph === 'cpu' && <Cpu className="h-4 w-4 text-[#0F7E5C] dark:text-[#32D583]" />}
-                {item.glyph === 'bus' && <Layers className="h-4 w-4 text-[#0F7E5C] dark:text-[#32D583]" />}
-                {item.glyph === 'lock' && <ShieldCheck className="h-4 w-4 text-[#0F7E5C] dark:text-[#32D583]" />}
+                {item.glyph === 'cpu' && <Cpu className="h-4 w-4 text-[#DC415F]" />}
+                {item.glyph === 'bus' && <Layers className="h-4 w-4 text-[#DC415F]" />}
+                {item.glyph === 'lock' && <ShieldCheck className="h-4 w-4 text-[#DC415F]" />}
               </span>
             )}
           </React.Fragment>
@@ -138,8 +138,8 @@ export const DotMatrixWaveCanvas: React.FC<{
           ctx.arc(x, y, radius, 0, Math.PI * 2);
           ctx.fillStyle =
             intensity > 0.72
-              ? `rgba(200, 243, 130, ${0.4 + intensity * 0.55})`
-              : `rgba(50, 213, 131, ${0.18 + intensity * 0.55})`;
+              ? `rgba(220, 65, 95, ${0.42 + intensity * 0.52})`
+              : `rgba(161, 161, 170, ${0.14 + intensity * 0.32})`;
           ctx.fill();
         }
       }
@@ -197,21 +197,21 @@ export const SteppedTechnicalAccordion: React.FC<{
               className="flex w-full items-center justify-between gap-3 text-left"
             >
               <div className="flex items-center gap-3">
-                <span className="font-mono text-[11px] font-bold text-[#32D583]">{item.code}</span>
+                <span className="font-mono text-[11px] font-bold text-[#DC415F]">{item.code}</span>
                 <span className="font-mono text-xs font-bold uppercase tracking-[0.12em] text-white sm:text-sm">
                   {item.title}
                 </span>
               </div>
               <ChevronDown
                 className={`h-4 w-4 shrink-0 text-white/60 transition-transform duration-200 ${
-                  isOpen ? 'rotate-180 text-[#C8F382]' : ''
+                  isOpen ? 'rotate-180 text-[#DC415F]' : ''
                 }`}
               />
             </button>
             {isOpen && (
               <div className="mt-2.5 pl-7 text-xs leading-relaxed text-slate-300 sm:text-sm">
                 <p>{item.summary}</p>
-                <div className="mt-2 inline-flex items-center gap-2 rounded-lg border border-[#32D583]/30 bg-[#32D583]/10 px-2.5 py-1 font-mono text-[10px] font-bold text-[#C8F382]">
+                <div className="mt-2 inline-flex items-center gap-2 rounded-lg border border-[#DC415F]/35 bg-[#DC415F]/12 px-2.5 py-1 font-mono text-[10px] font-bold text-[#F9B4C0]">
                   {item.metric}
                 </div>
               </div>
@@ -266,16 +266,16 @@ export const StudioHardwareHero3D: React.FC<{
     keyLight.position.set(4, 6, 5);
     scene.add(keyLight);
 
-    const emeraldRim = new THREE.PointLight(0x32d583, 4.2, 14);
+    const emeraldRim = new THREE.PointLight(0xdc415f, 4.2, 14);
     emeraldRim.position.set(-3.2, 2.2, -1.5);
     scene.add(emeraldRim);
 
-    const warmFill = new THREE.PointLight(0xc8f382, 2.0, 10);
+    const warmFill = new THREE.PointLight(0xf5b0be, 2.0, 10);
     warmFill.position.set(2.5, -1.2, 3.0);
     scene.add(warmFill);
 
     // Architectural studio wireframe grid horizon plane
-    const grid = new THREE.GridHelper(14, 24, 0x32d583, 0x1e293b);
+    const grid = new THREE.GridHelper(14, 24, 0xdc415f, 0x1e293b);
     grid.position.y = -1.25;
     (grid.material as THREE.Material).transparent = true;
     (grid.material as THREE.Material).opacity = 0.35;
@@ -306,7 +306,7 @@ export const StudioHardwareHero3D: React.FC<{
 
     // Layer 3: Translucent Jade-Glass ALU/Core Prism
     const prismMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0f7e5c,
+      color: 0xdc415f,
       emissive: 0x064e3b,
       emissiveIntensity: 0.45,
       metalness: 0.15,
@@ -323,14 +323,14 @@ export const StudioHardwareHero3D: React.FC<{
     const cageEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.06, 0.42, 1.06));
     const cage = new THREE.LineSegments(
       cageEdges,
-      new THREE.LineBasicMaterial({ color: 0xc8f382, transparent: true, opacity: 0.8 })
+      new THREE.LineBasicMaterial({ color: 0xf5b0be, transparent: true, opacity: 0.8 })
     );
     cage.position.y = 0.32;
     assembly.add(cage);
 
     // Orbiting telemetry cache nodes (Alethia suspended rock fragments feel)
     const satGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
-    const satMat = new THREE.MeshStandardMaterial({ color: 0x32d583, metalness: 0.6, roughness: 0.25 });
+    const satMat = new THREE.MeshStandardMaterial({ color: 0xdc415f, metalness: 0.6, roughness: 0.25 });
     const satellites: Array<{ mesh: THREE.Mesh; radius: number; speed: number; offset: number; yBase: number }> = [];
     for (let i = 0; i < 8; i++) {
       const m = new THREE.Mesh(satGeo, i % 2 === 0 ? satMat : chromeMat);
@@ -407,20 +407,20 @@ export const StudioHardwareHero3D: React.FC<{
   }, [reducedMotion]);
 
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-[#090F0D] shadow-2xl">
+    <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-[#16161B] shadow-2xl">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5 text-[11px] font-mono text-slate-300">
         <span className="inline-flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-[#32D583]" />
+          <span className="h-2 w-2 rounded-full bg-[#DC415F]" />
           ARCHITECTURE TELEMETRY · 3D VIEWPORT
         </span>
-        <span className="text-[#C8F382]">{hoveredLayer.toUpperCase()} LAYER ACTIVE</span>
+        <span className="text-[#DC415F]">{hoveredLayer.toUpperCase()} LAYER ACTIVE</span>
       </div>
 
       {webglReady ? (
         <div ref={hostRef} className="h-[290px] w-full sm:h-[360px]" />
       ) : (
         <div className="flex h-[290px] flex-col items-center justify-center gap-3 p-6 text-center text-slate-300 sm:h-[360px]">
-          <Cpu className="h-10 w-10 text-[#32D583]" />
+          <Cpu className="h-10 w-10 text-[#DC415F]" />
           <div className="text-sm font-bold text-white">Interactive Hardware Topology (2D Fallback)</div>
           <p className="max-w-xs text-xs text-slate-400">
             WebGL hardware acceleration is unavailable in this viewport; schematic inspection remains ready.
@@ -444,7 +444,7 @@ export const StudioHardwareHero3D: React.FC<{
               onClick={() => setHoveredLayer(layer.id)}
               className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
                 hoveredLayer === layer.id
-                  ? 'bg-[#C8F382] text-[#090F0D]'
+                  ? 'bg-[#DC415F] text-white'
                   : 'bg-white/10 text-slate-200 hover:bg-white/15'
               }`}
             >
@@ -456,7 +456,7 @@ export const StudioHardwareHero3D: React.FC<{
           <button
             type="button"
             onClick={onInspectMuseum}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#32D583]/40 bg-[#32D583]/15 px-3 py-1 font-mono text-[11px] font-bold text-[#C8F382] hover:bg-[#32D583]/25"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DC415F]/40 bg-[#DC415F]/15 px-3 py-1 font-mono text-[11px] font-bold text-[#DC415F] hover:bg-[#DC415F]/25"
           >
             <Sparkles className="h-3.5 w-3.5" />
             Explore 17 Exhibits

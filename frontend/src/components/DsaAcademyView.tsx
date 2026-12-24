@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import confetti from 'canvas-confetti';
 import {
   AlertTriangle,
   Bookmark,
@@ -151,7 +150,6 @@ export const DsaAcademyView: React.FC<Props> = ({
     setQuizChoice(idx);
     const correct = idx === activeLesson.exercise.correctIndex;
     if (correct) {
-      if (!reducedMotion) confetti({ particleCount: 35, spread: 50, origin: { y: 0.72 } });
       await apiClient.recordProgress('quiz_passed', { lessonId: activeLesson.id }).catch(() => {});
     } else {
       await apiClient
@@ -172,7 +170,6 @@ export const DsaAcademyView: React.FC<Props> = ({
     } else if (!completedLessons.includes(activeLesson.id)) {
       setCompletedLessons((prev) => [...prev, activeLesson.id]);
     }
-    if (!reducedMotion) confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } });
     setNotice(`Marked "${activeLesson.title}" complete!`);
 
     // Move smoothly to the next topic if available
@@ -237,7 +234,7 @@ export const DsaAcademyView: React.FC<Props> = ({
             <SectionLogo section="tutorials" size={24} />
             DSA Academy
           </h2>
-          <span className="rounded-full bg-[#F0FDFA] px-2.5 py-0.5 text-[11px] font-bold text-[#0F766E]">
+          <span className="rounded-full bg-[#FDF2F4] px-2.5 py-0.5 text-[11px] font-bold text-[#DC415F]">
             {completedLessons.length}/{DSA_CURRICULUM.length} Done
           </span>
         </div>
@@ -269,7 +266,7 @@ export const DsaAcademyView: React.FC<Props> = ({
               onClick={() => setCategoryFilter(id)}
               className={`rounded-lg px-2 py-1.5 text-left transition-colors ${
                 categoryFilter === id
-                  ? 'bg-[#0D9488] text-white'
+                  ? 'bg-[#DC415F] text-white'
                   : 'bg-[var(--bg-muted)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -307,12 +304,12 @@ export const DsaAcademyView: React.FC<Props> = ({
 
       {/* Right Lesson Studio */}
       <div className="space-y-5 lg:col-span-8 xl:col-span-9">
-        {/* Lesson Hero + Mayura */}
+        {/* Lesson Hero + AI Signal */}
         <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#1E3A8A]">
+                <span className="rounded-full bg-[#DC415F]/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-[#B82E49] dark:text-[#F5B0BE]">
                   {activeLesson.category.replace('-', ' ')}
                 </span>
                 <span className="rounded-full bg-[var(--bg-muted)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink-secondary)]">
@@ -335,16 +332,16 @@ export const DsaAcademyView: React.FC<Props> = ({
                 onClick={() => setNoteOpen((o) => !o)}
                 className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
               >
-                <NotebookPen className="h-3.5 w-3.5 text-[#2563EB]" /> Quick Note
+                <NotebookPen className="h-3.5 w-3.5 text-[#DC415F]" /> Quick Note
               </button>
               <button
                 type="button"
                 onClick={() =>
                   onOpenTutor(`Teach me ${activeLesson.title} simply with an example.`, activeLesson.title)
                 }
-                className="inline-flex items-center gap-1 rounded-xl bg-[#0D9488] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0F766E]"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#DC415F] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#DC415F]"
               >
-                <Sparkles className="h-3.5 w-3.5" /> Ask Mayura
+                <Sparkles className="h-3.5 w-3.5" /> Ask AI Mentor
               </button>
             </div>
           </div>
@@ -492,14 +489,14 @@ export const DsaAcademyView: React.FC<Props> = ({
 
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-2.5">
             <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)]">
-              <Gauge className="h-4 w-4 text-[#0D9488]" />
+              <Gauge className="h-4 w-4 text-[#DC415F]" />
               5. Time &amp; Space Complexity
             </h3>
             <div className="flex flex-wrap gap-2 font-mono text-xs">
               <span className="rounded-lg bg-[#EFF6FF] px-2.5 py-1 font-bold text-[#1E3A8A]">
                 Time: {activeLesson.complexity.time}
               </span>
-              <span className="rounded-lg bg-[#F0FDFA] px-2.5 py-1 font-bold text-[#0F766E]">
+              <span className="rounded-lg bg-[#FDF2F4] px-2.5 py-1 font-bold text-[#DC415F]">
                 Space: {activeLesson.complexity.space}
               </span>
             </div>

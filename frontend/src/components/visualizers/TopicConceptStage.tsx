@@ -51,7 +51,7 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
             if (step >= maxSteps - 1) setStep(0);
             setPlaying((p) => !p);
           }}
-          className="inline-flex items-center gap-1 rounded-lg bg-[#0D9488] px-3 py-1.5 text-xs font-bold text-white"
+          className="inline-flex items-center gap-1 rounded-lg bg-[#DC415F] px-3 py-1.5 text-xs font-bold text-white"
         >
           {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
           {playing ? 'Pause' : 'Play'}
@@ -94,8 +94,8 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
     ];
 
     return (
-      <div className="space-y-3 rounded-2xl border border-[#0D9488]/30 bg-[#F0FDFA] p-4 dark:bg-[#042F2E]/35">
-        <div className="flex items-center gap-2 text-sm font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+      <div className="space-y-3 rounded-2xl border border-[#DC415F]/30 bg-[#FDF2F4] p-4 dark:bg-[#2A151B]/35">
+        <div className="flex items-center gap-2 text-sm font-bold text-[#DC415F] dark:text-[#F5B0BE]">
           <Sparkles className="h-4 w-4" />
           Neural Network Signal Flow
         </div>
@@ -108,7 +108,7 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
                 y1={inp.y}
                 x2={hid.x}
                 y2={hid.y}
-                stroke={step >= 1 ? '#0D9488' : '#CBD5E1'}
+                stroke={step >= 1 ? '#DC415F' : '#CBD5E1'}
                 strokeWidth={step === 1 ? 2.8 : 1.6}
                 strokeDasharray={step === 1 && !reducedMotion ? '5 4' : undefined}
               />
@@ -121,15 +121,15 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
               y1={hid.y}
               x2={output.x}
               y2={output.y}
-              stroke={step >= 2 ? '#2563EB' : '#CBD5E1'}
+              stroke={step >= 2 ? '#DC415F' : '#CBD5E1'}
               strokeWidth={step >= 2 ? 2.8 : 1.6}
             />
           ))}
 
           {inputs.map((n, i) => (
             <g key={`i-${i}`}>
-              <circle cx={n.x} cy={n.y} r="18" fill={step >= 0 ? '#CCFBF1' : '#fff'} stroke="#0D9488" strokeWidth="2.5" />
-              <text x={n.x} y={n.y + 4} textAnchor="middle" className="font-mono text-xs font-bold fill-[#0F766E]">
+              <circle cx={n.x} cy={n.y} r="18" fill={step >= 0 ? '#FCE7EB' : '#fff'} stroke="#DC415F" strokeWidth="2.5" />
+              <text x={n.x} y={n.y + 4} textAnchor="middle" className="font-mono text-xs font-bold fill-[#DC415F]">
                 {n.label}
               </text>
             </g>
@@ -140,8 +140,8 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
                 cx={n.x}
                 cy={n.y}
                 r="17"
-                fill={step >= 2 ? '#0D9488' : '#FFFFFF'}
-                stroke="#0D9488"
+                fill={step >= 2 ? '#DC415F' : '#FFFFFF'}
+                stroke="#DC415F"
                 strokeWidth="2.5"
               />
               <text
@@ -159,8 +159,8 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
               cx={output.x}
               cy={output.y}
               r="22"
-              fill={step >= 3 ? '#2563EB' : '#FFFFFF'}
-              stroke="#2563EB"
+              fill={step >= 3 ? '#B82E49' : '#FFFFFF'}
+              stroke="#B82E49"
               strokeWidth="2.5"
             />
             <text
@@ -173,7 +173,7 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
             </text>
           </g>
         </svg>
-        <p className="text-xs font-semibold text-[#0F766E] dark:text-[#99F6E4]">{captions[step]}</p>
+        <p className="text-xs font-semibold text-[#DC415F] dark:text-[#F5B0BE]">{captions[step]}</p>
         {controls}
       </div>
     );
@@ -194,13 +194,13 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
       'Server receives the packet and sends back the webpage!',
     ];
     return (
-      <div className="space-y-3 rounded-2xl border border-[#2563EB]/30 bg-[#EFF6FF] p-4 dark:bg-[#1E3A8A]/30">
-        <div className="flex items-center gap-2 text-sm font-bold text-[#1E3A8A] dark:text-[#93C5FD]">
+      <div className="space-y-3 rounded-2xl border border-[#DC415F]/30 bg-[#FDF2F4] p-4 dark:bg-[#2A151B]/40">
+        <div className="flex items-center gap-2 text-sm font-bold text-[#B82E49] dark:text-[#F5B0BE]">
           <Network className="h-4 w-4" />
           Data Packet Journey Across the Network
         </div>
         <svg viewBox="0 0 420 130" className="h-36 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-          <line x1="55" y1="65" x2="365" y2="65" stroke="#93C5FD" strokeWidth="3" strokeDasharray="6 4" />
+          <line x1="55" y1="65" x2="365" y2="65" stroke="#F5B0BE" strokeWidth="3" strokeDasharray="6 4" />
           {nodes.map((n, idx) => (
             <g key={n.label}>
               <rect
@@ -209,11 +209,11 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
                 width="72"
                 height="46"
                 rx="10"
-                fill={step >= idx ? '#DBEAFE' : '#FFFFFF'}
-                stroke={step === idx ? '#2563EB' : '#94A3B8'}
+                fill={step >= idx ? '#FCE7EB' : '#FFFFFF'}
+                stroke={step === idx ? '#DC415F' : '#94A3B8'}
                 strokeWidth={step === idx ? 2.8 : 1.8}
               />
-              <text x={n.x} y={69} textAnchor="middle" className="font-sans text-[10px] font-bold fill-[#1E3A8A]">
+              <text x={n.x} y={69} textAnchor="middle" className="font-sans text-[10px] font-bold fill-[#9F1D37]">
                 {n.label}
               </text>
             </g>
@@ -374,13 +374,13 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
             <span className="ml-2 font-mono">gamers-coding.app</span>
           </div>
           {step >= 1 ? (
-            <div className={step >= 2 ? 'rounded-xl border-2 border-[#3B82F6] bg-[#EFF6FF] p-4' : 'space-y-1'}>
-              <div className="text-base font-bold text-[#1E3A8A]">Hello, Web Builder!</div>
+            <div className={step >= 2 ? 'rounded-xl border-2 border-[#DC415F] bg-[#FDF2F4] p-4' : 'space-y-1'}>
+              <div className="text-base font-bold text-[#B82E49]">Hello, Web Builder!</div>
               <p className="text-xs text-[#475569]">HTML builds structure; CSS styles it.</p>
               {step >= 3 && (
                 <button
                   type="button"
-                  className="mt-2 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
+                  className="mt-2 rounded-lg bg-[#DC415F] px-3 py-1.5 text-xs font-bold text-white"
                 >
                   Interactive JS Button!
                 </button>
@@ -399,8 +399,8 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
   // 6. Custom Topic Flow
   const flowStages = ['Input Data', 'Core Rule / Process', 'Output Result', 'Practice Ready!'];
   return (
-    <div className="space-y-3 rounded-2xl border border-[#0D9488]/30 bg-[#F0FDFA] p-4 dark:bg-[#042F2E]/35">
-      <div className="text-sm font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+    <div className="space-y-3 rounded-2xl border border-[#DC415F]/30 bg-[#FDF2F4] p-4 dark:bg-[#2A151B]/35">
+      <div className="text-sm font-bold text-[#DC415F] dark:text-[#F5B0BE]">
         Visual Concept Map: {title}
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -409,7 +409,7 @@ export const TopicConceptStage: React.FC<Props> = ({ theme, title, reducedMotion
             key={lbl}
             className={`rounded-xl border p-3 text-center text-xs font-bold transition-all ${
               idx <= step
-                ? 'border-[#0D9488] bg-white text-[#0F766E] shadow-2xs'
+                ? 'border-[#DC415F] bg-white text-[#DC415F] shadow-2xs'
                 : 'border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] opacity-55'
             }`}
           >

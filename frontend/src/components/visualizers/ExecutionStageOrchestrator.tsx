@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import confetti from 'canvas-confetti';
 import {
   Clock,
   Gauge,
@@ -81,7 +80,6 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
   const [selectedVoiceURI, setSelectedVoiceURI] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'visual' | 'memory' | 'callgraph'>('visual');
   const [showAdvancedControls, setShowAdvancedControls] = useState<boolean>(level !== 'beginner');
-  const lastCelebratedTraceRef = useRef<ExecutionTraceResponse | null>(null);
 
   useEffect(() => {
     setShowAdvancedControls(level !== 'beginner');
@@ -116,20 +114,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
     };
   }, []);
 
-  // Celebrate with confetti when reaching program_end cleanly
-  useEffect(() => {
-    if (
-      trace?.success &&
-      currentEvent?.eventType === 'program_end' &&
-      !reducedMotion &&
-      lastCelebratedTraceRef.current !== trace
-    ) {
-      lastCelebratedTraceRef.current = trace;
-      confetti({ particleCount: 45, spread: 60, origin: { y: 0.72 } });
-    }
-  }, [trace, currentEvent, reducedMotion]);
-
-  // Play sound cue when step changes
+  // Play subtle sound cue when step changes (if sound is enabled)
   useEffect(() => {
     if (!currentEvent) return;
     soundEngine.play(currentEvent.animationMetadata?.soundCue);
@@ -236,7 +221,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
         />
         <h3 className="mt-4 text-base font-bold text-[var(--ink-primary)]">Ready to Animate Your Code</h3>
         <p className="mt-1 max-w-md text-sm text-[var(--ink-secondary)]">
-          You control Play, Pause, Next, Previous, Replay, slow motion, playback speed, and Mayura's voice narration at any time.
+          You control Play, Pause, Next, Previous, Replay, slow motion, playback speed, and AI Mentor voice narration at any time.
         </p>
       </div>
     );
@@ -255,7 +240,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
       {trace.capabilityNote && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="rounded-full bg-[#2563EB]/10 px-2.5 py-0.5 font-semibold text-[#2563EB] dark:text-[#93C5FD]">
+            <span className="rounded-full bg-[#DC415F]/10 px-2.5 py-0.5 font-semibold text-[#DC415F]">
               {trace.capabilityNote}
             </span>
             {trace.limitations && (
@@ -302,7 +287,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
             <button
               type="button"
               onClick={handlePlayPause}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#1D4ED8]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#B82E49]"
             >
               {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               {isPlaying ? 'Pause' : safeIdx >= total - 1 ? 'Replay' : 'Play'}
@@ -325,7 +310,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
           {/* Speed, Duration & Progressive Toggle */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1 text-xs font-mono font-semibold text-[var(--ink-primary)]">
-              <Clock className="h-3.5 w-3.5 text-[#2563EB]" />
+              <Clock className="h-3.5 w-3.5 text-[#DC415F]" />
               <span>
                 {formatDurationSeconds(elapsedDurationMs)} / {formatDurationSeconds(totalDurationMs)}
               </span>
@@ -334,7 +319,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setShowAdvancedControls((s) => !s)}
-              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#2563EB]"
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F]"
             >
               {showAdvancedControls ? 'Simple Controls' : 'Speed, Voice & Memory ▾'}
             </button>
@@ -353,7 +338,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
                   title={spd === 0.15 ? 'Slow motion' : `${spd}x speed`}
                   className={`rounded-lg px-1.5 py-0.5 text-[11px] font-bold transition-colors ${
                     speed === spd
-                      ? 'bg-[#2563EB] text-white'
+                      ? 'bg-[#DC415F] text-white'
                       : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]'
                   }`}
                 >
@@ -372,7 +357,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
                 title={soundMuted ? 'Enable sound effects' : 'Mute sound effects'}
                 className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-medium text-[var(--ink-primary)]"
               >
-                {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5 text-[#2563EB]" />}
+                {soundMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5 text-[#DC415F]" />}
                 <span>{soundMuted ? 'SFX Off' : 'SFX On'}</span>
               </button>
             </div>
@@ -394,10 +379,10 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
               onStepChange(Number(e.target.value));
             }}
             aria-label="Execution step timeline"
-            className="h-2 flex-1 cursor-pointer accent-[#2563EB]"
+            className="h-2 flex-1 cursor-pointer accent-[#DC415F]"
           />
-          <span className="shrink-0 rounded-lg bg-[#2563EB]/10 px-2.5 py-0.5 font-mono text-xs font-bold text-[#2563EB] dark:text-[#93C5FD]">
-            Line {currentEvent.line}
+          <span className="shrink-0 rounded-lg bg-[#DC415F]/12 px-2.5 py-0.5 font-mono text-xs font-bold text-[#DC415F]">
+            Line {currentEvent.line} · {currentEvent.stack[currentEvent.stack.length - 1]?.functionName || '<module>'}
           </span>
         </div>
 
@@ -410,7 +395,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
               onClick={toggleNarrate}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-semibold transition-colors ${
                 narrateSteps
-                  ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                  ? 'border-[#DC415F] bg-[#DC415F] text-white'
                   : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
               }`}
             >
@@ -539,7 +524,7 @@ export const ExecutionStageOrchestrator: React.FC<Props> = ({
               onClick={() => setActiveTab(id)}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 activeTab === id
-                  ? 'bg-[#2563EB] text-white'
+                  ? 'bg-[#DC415F] text-white'
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)]'
               }`}
             >

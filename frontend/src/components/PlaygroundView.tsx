@@ -23,7 +23,6 @@ import { LANGUAGE_MAP } from '@shared/languages';
 import type { ProgrammingLanguage } from '@shared/types';
 import { CodeEditorPane } from './CodeEditorPane';
 import { LanguageSelector } from './LanguageSelector';
-import { MayuraMascot } from './MayuraMascot';
 
 interface Props {
   reducedMotion: boolean;
@@ -48,9 +47,9 @@ export const PlaygroundView: React.FC<Props> = ({
   const [runtimeCatalog, setRuntimeCatalog] = useState<RuntimeLanguageInfo[]>([]);
   const [title, setTitle] = useState('My Playground Program');
   const [code, setCode] = useState(initialCode || LANGUAGE_MAP.python.defaultTemplate);
-  const [customInput, setCustomInput] = useState('Mayura');
+  const [customInput, setCustomInput] = useState('Engineer');
   const [testCases, setTestCases] = useState<Array<{ label: string; call: string; expected: string }>>([
-    { label: 'Sample check', call: "greet('Mayura')", expected: "'Hello, Mayura!'" },
+    { label: 'Sample check', call: "greet('Engineer')", expected: "'Hello, Engineer!'" },
   ]);
   const [activeProgramId, setActiveProgramId] = useState<string | null>(initialProgramId || null);
   const [programs, setPrograms] = useState<SavedProgramItem[]>([]);
@@ -221,22 +220,22 @@ export const PlaygroundView: React.FC<Props> = ({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
           <div>
-            <h1 className="font-display text-2xl font-extrabold text-[var(--ink-primary)]">
+            <div className="editorial-kicker text-[#DC415F] dark:text-[#DC415F]">
+              17-LANGUAGE ISOLATED SANDBOX
+            </div>
+            <h1 className="mt-1 font-display text-2xl font-bold text-[var(--ink-primary)]">
               Code Playground
             </h1>
             <p className="text-xs text-[var(--ink-secondary)]">
-              Run 17 languages — executable code, SQLite practice queries, and sandboxed HTML/CSS previews — with custom input, tests, and persistent revisions.
+              Execute scripts, query SQLite tables, or render HTML/CSS previews with custom stdin, test suites, and persisted revisions.
             </p>
           </div>
-          <MayuraMascot
-            state={runResult ? (runResult.success ? 'correct_celebration' : 'incorrect_encouragement') : 'teaching'}
-            size="xs"
-            reducedMotion={reducedMotion}
-            message={runResult ? (runResult.success ? 'Clean execution!' : 'Let us inspect that error!') : 'Write, run & save!'}
-          />
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 font-mono text-xs font-bold text-[#DC415F] dark:text-[#DC415F]">
+            {runResult ? (runResult.success ? 'EXECUTION PASS' : 'HALTED ON ERROR') : 'SANDBOX READY'}
+          </div>
         </div>
 
         {/* Toolbar */}
@@ -260,7 +259,7 @@ export const PlaygroundView: React.FC<Props> = ({
             type="button"
             onClick={() => void handleRun()}
             disabled={running}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-60"
           >
             <Play className="h-3.5 w-3.5" />
             {running
@@ -276,7 +275,7 @@ export const PlaygroundView: React.FC<Props> = ({
             type="button"
             onClick={() => void handleSave()}
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#0F766E]/40 bg-[var(--bg-muted)] px-3.5 py-2 text-xs font-bold text-[#0F766E] dark:text-[#5EEAD4]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DC415F]/40 bg-[var(--bg-muted)] px-3.5 py-2 text-xs font-bold text-[#DC415F] dark:text-[#F5B0BE]"
           >
             <Save className="h-3.5 w-3.5" />
             {activeProgramId ? 'Save Revision' : 'Save Program'}
@@ -363,7 +362,7 @@ export const PlaygroundView: React.FC<Props> = ({
                     onClick={() =>
                       setTestCases((prev) => [...prev, { label: `Case ${prev.length + 1}`, call: '', expected: '' }])
                     }
-                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-muted)] px-2 py-0.5 text-[10px] font-bold text-[#0F766E]"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-muted)] px-2 py-0.5 text-[10px] font-bold text-[#DC415F]"
                   >
                     <Plus className="h-3 w-3" /> Add
                   </button>
@@ -414,7 +413,7 @@ export const PlaygroundView: React.FC<Props> = ({
                   type="button"
                   onClick={() => setRightTab(id)}
                   className={`flex-1 rounded-lg px-2 py-1.5 ${
-                    rightTab === id ? 'bg-[var(--bg-surface)] text-[#0F766E] shadow-2xs' : 'text-[var(--ink-secondary)]'
+                    rightTab === id ? 'bg-[var(--bg-surface)] text-[#DC415F] shadow-2xs' : 'text-[var(--ink-secondary)]'
                   }`}
                 >
                   {label}
@@ -448,7 +447,7 @@ export const PlaygroundView: React.FC<Props> = ({
 
                       {sqlTables && sqlTables.length > 0 && (
                         <div className="space-y-2">
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#0F766E]">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-[#DC415F]">
                             In-Memory SQLite Practice Database Tables
                           </div>
                           {sqlTables.map((tbl) => (
@@ -542,7 +541,7 @@ export const PlaygroundView: React.FC<Props> = ({
                         onClick={() => openProgram(p)}
                         className="flex flex-1 items-center gap-2 text-left min-w-0"
                       >
-                        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" />
+                        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#DC415F]" />
                         <span className="truncate font-semibold text-[var(--ink-primary)]">{p.title}</span>
                         <span className="rounded bg-[var(--bg-muted)] px-1.5 py-0.5 font-mono text-[10px]">
                           {p.language}
@@ -578,11 +577,11 @@ export const PlaygroundView: React.FC<Props> = ({
                         setRunResult(null);
                         setStatusMsg(`Restored revision from ${r.createdAt ? new Date(r.createdAt).toLocaleTimeString() : 'history'}.`);
                       }}
-                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left text-xs hover:border-[#0F766E]"
+                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left text-xs hover:border-[#DC415F]"
                     >
                       <div className="flex items-center justify-between font-semibold text-[var(--ink-primary)]">
                         <span className="inline-flex items-center gap-1.5">
-                          <History className="h-3 w-3 text-[#0F766E]" />
+                          <History className="h-3 w-3 text-[#DC415F]" />
                           {r.title}
                         </span>
                         <span className="font-mono text-[10px] text-[var(--ink-secondary)]">{r.language}</span>

@@ -26,6 +26,7 @@ import {
   type MayuraCustomizationConfig,
 } from '../services/api';
 import { MayuraMascot } from './MayuraMascot';
+import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
 
 export type ThemeId = 'light' | 'dark' | 'monokai' | 'dracula' | 'nord' | 'solarized' | 'oceanic';
 
@@ -150,7 +151,7 @@ export const DashboardView: React.FC<Props> = ({
     try {
       const res = await apiClient.updateMayuraCustomization({ [slot]: itemId });
       onChangeMayuraConfig(res.mayuraConfig);
-      setStatusBanner(`Updated Mayura ${slot} customization.`);
+      setStatusBanner(`Updated AI Mentor ${slot} preset.`);
     } catch (err) {
       setStatusBanner(err instanceof Error ? err.message : 'Unlock this achievement first.');
     }
@@ -179,46 +180,37 @@ export const DashboardView: React.FC<Props> = ({
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      {/* Top Account & Progress Banner */}
-      <motion.section
-        initial={reducedMotion ? false : { opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
-      >
-        <div className="flex items-center gap-4 min-w-0">
-          <MayuraMascot
-            state="welcome"
-            size="md"
-            reducedMotion={reducedMotion}
-            customization={mayuraConfig}
-            interactive={false}
-          />
-          <div className="min-w-0">
-            <h1 className="font-display text-2xl font-extrabold text-[var(--ink-primary)] truncate">
-              {user ? `Welcome back, ${user.fullName}` : 'Your Learning Dashboard'}
-            </h1>
-            <p className="text-xs text-[var(--ink-secondary)]">
-              {user
-                ? `${user.email} · ${user.emailVerified ? 'Verified Account' : 'Email Unverified'} · Synced across Web, Windows & Android`
-                : 'Sign in or create an account to synchronize your chats, code, roadmaps, and interview reports across devices.'}
-            </p>
-          </div>
-        </div>
+      {/* Studio Account Control Surface */}
+      <MiniStudioHeader3D
+        kind="control"
+        kicker="ACCOUNT & STUDIO CONTROL"
+        title={user ? user.fullName : 'Account Control Ledger'}
+        subtitle={
+          user
+            ? `${user.email} · ${user.emailVerified ? 'Verified' : 'Unverified'} · Synced: Web / Windows / Android`
+            : 'Sign in to synchronize programs, RAG indexes, roadmaps, and interview records.'
+        }
+        reducedMotion={reducedMotion}
+      />
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
+        <div className="font-mono text-xs text-[var(--ink-secondary)]">
+          CROSS-PLATFORM ACCOUNT STATE &amp; CONTROLS
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void loadAll()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            Sync Now
           </button>
           {user ? (
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2 text-xs font-bold text-[#991B1B]"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-[#DC415F] hover:bg-rose-500/20"
             >
               <LogOut className="h-3.5 w-3.5" />
               Sign Out
@@ -227,58 +219,51 @@ export const DashboardView: React.FC<Props> = ({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-[#115E59]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#B82E49]"
             >
               <LogIn className="h-3.5 w-3.5" />
-              Sign In / Sync Account
+              Sign In
             </button>
           )}
         </div>
-      </motion.section>
+      </div>
 
       {statusBanner && (
-        <div className="rounded-xl border border-[#6EE7B7] bg-[#ECFDF5] px-4 py-2.5 text-xs font-semibold text-[#065F46]">
+        <div className="rounded-xl border border-[#DC415F]/40 bg-[#DC415F]/10 px-4 py-2.5 text-xs font-semibold text-[#DC415F]">
           {statusBanner}
         </div>
       )}
 
-      {/* Primary workspace: organised by product priority */}
+      {/* Environment Launch Matrix (LEARN · PRACTICE · BUILD · SOFTWARE MUSEUM) */}
       <section className="space-y-3">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-display text-sm font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
-            Your Workspace
-          </h2>
-          <span className="text-[11px] text-[var(--ink-secondary)]">Pick a space to begin</span>
+          <span className="editorial-kicker text-[#DC415F]">
+            WORKSPACES &amp; TOOLS
+          </span>
+          <span className="font-mono text-[11px] text-[var(--ink-secondary)]">DIRECT STUDIO JUMP</span>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[
-            { view: 'question', title: 'Understand Your Question', desc: 'Break down problems, examples, constraints and edge cases.', color: '#B45309' },
-            { view: 'code', title: 'Understand Your Code', desc: 'Step through variables, loops, functions and data flow visually.', color: '#1E40AF' },
-            { view: 'learn', title: 'Learn Anything', desc: 'Visual lessons with Mayura AI and saved conversation context.', color: '#0F766E' },
-            { view: 'playground', title: 'Visual Coding Studio', desc: 'Run and trace code with realistic execution animations.', color: '#0F766E' },
-            { view: 'interview', title: 'Interview Studio', desc: 'AI interviews, human rooms, recording and feedback.', color: '#7C3AED' },
-            { view: 'museum', title: 'Software Museum', desc: 'Interactive exhibits explaining how software really works.', color: '#0E7490' },
-          ].map((item, idx) => (
-            <motion.button
+            { code: '01', view: 'learn', title: 'Learn Studio', desc: 'Drafting surface with 14+ language roadmaps, DSA lessons & ML gap analytics.' },
+            { code: '02', view: 'practice', title: 'Practice & Interview Studio', desc: 'Calibrated AI interview panels, live human WebRTC rooms & timed battles.' },
+            { code: '03', view: 'build', title: 'Build Workbench', desc: 'Multi-language playground, SQLite sandbox, System Design, Git DAG & RAG.' },
+            { code: '04', view: 'code', title: 'Understand Your Code', desc: 'Synchronized editor, stack/heap memory map, variables and live output.' },
+            { code: '05', view: 'question', title: 'Understand Your Question', desc: 'Upload screenshots or paste prompts into guided problem specifications.' },
+            { code: '06', view: 'museum', title: 'Software Museum', desc: '17 interactive 3D architecture exhibits from silicon ALU gates to RAG.' },
+          ].map((item) => (
+            <button
               key={item.view}
               type="button"
-              initial={reducedMotion ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={reducedMotion ? undefined : { delay: 0.04 * idx, duration: 0.3 }}
-              whileHover={reducedMotion ? undefined : { y: -3 }}
-              whileTap={reducedMotion ? undefined : { scale: 0.99 }}
               onClick={() => onNavigateView(item.view)}
-              className="group rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-left shadow-xs transition-colors hover:border-[#0F766E]"
+              className="group rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-left transition-colors hover:border-[#DC415F]"
             >
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                <span className="font-display text-sm font-bold text-[var(--ink-primary)]">{item.title}</span>
+              <div className="flex items-center justify-between font-mono text-[10px] font-bold text-[#DC415F]">
+                <span>{item.code}</span>
+                <span className="opacity-70 group-hover:opacity-100">OPEN -&gt;</span>
               </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">{item.desc}</p>
-              <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold group-hover:translate-x-0.5 transition-transform" style={{ color: item.color }}>
-                Open <span aria-hidden="true">&#8594;</span>
-              </span>
-            </motion.button>
+              <div className="mt-1.5 font-display text-sm font-bold text-[var(--ink-primary)]">{item.title}</div>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">{item.desc}</p>
+            </button>
           ))}
         </div>
       </section>
@@ -297,7 +282,7 @@ export const DashboardView: React.FC<Props> = ({
             key={card.label}
             type="button"
             onClick={() => onNavigateView(card.view)}
-            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-left hover:border-[#0F766E] transition-colors"
+            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-left hover:border-[#DC415F] transition-colors"
           >
             <div className="text-[11px] font-semibold text-[var(--ink-secondary)]">{card.label}</div>
             <div className="mt-1 font-display text-2xl font-extrabold text-[var(--ink-primary)]">
@@ -309,15 +294,15 @@ export const DashboardView: React.FC<Props> = ({
 
       {/* Main Two-Column Grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Custom Themes & Mayura Customization */}
-        <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-5">
+        {/* Custom Themes & AI Studio Accent */}
+        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-5">
           <div>
             <h2 className="flex items-center gap-2 font-display text-base font-bold text-[var(--ink-primary)]">
-              <Palette className="h-4 w-4 text-[#0F766E]" />
-              Themes &amp; Mayura Customization
+              <Palette className="h-4 w-4 text-[#DC415F]" />
+              Studio Colorway &amp; Accent Presets
             </h2>
             <p className="text-xs text-[var(--ink-secondary)]">
-              Choose your studio theme and equip items unlocked through real milestones.
+              Synchronized surface palette and AI Studio frame presets.
             </p>
           </div>
 
@@ -329,7 +314,7 @@ export const DashboardView: React.FC<Props> = ({
                 onClick={() => onChangeTheme(t.id)}
                 className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-[11px] font-semibold transition-all ${
                   themeId === t.id
-                    ? 'border-[#0F766E] ring-2 ring-[#0F766E]/25 bg-[var(--bg-muted)] text-[var(--ink-primary)]'
+                    ? 'border-[#DC415F] ring-2 ring-[#DC415F]/25 bg-[var(--bg-muted)] text-[var(--ink-primary)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)]'
                 }`}
               >
@@ -344,8 +329,8 @@ export const DashboardView: React.FC<Props> = ({
 
           <div className="border-t border-[var(--border-hairline)] pt-4 space-y-2.5">
             <div className="text-xs font-bold text-[var(--ink-primary)] flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-[#D97706]" />
-              Mayura Appearances
+              <Sparkles className="h-3.5 w-3.5 text-[#DC415F]" />
+              Unlocked Studio Ring Presets
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {(summary?.achievements.mayuraCatalog || []).map((item) => {
@@ -365,15 +350,15 @@ export const DashboardView: React.FC<Props> = ({
                     }
                     className={`rounded-xl border p-2.5 text-left text-xs transition-colors ${
                       isActive
-                        ? 'border-[#0F766E] bg-[#0F766E]/10'
+                        ? 'border-[#DC415F] bg-[#DC415F]/10'
                         : isUnlocked
-                        ? 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:border-[#0F766E]'
+                        ? 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:border-[#DC415F]'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] opacity-55 cursor-not-allowed'
                     }`}
                   >
                     <div className="font-bold text-[var(--ink-primary)] flex items-center justify-between">
                       <span>{item.label}</span>
-                      {isActive && <CheckCircle2 className="h-3.5 w-3.5 text-[#0F766E]" />}
+                      {isActive && <CheckCircle2 className="h-3.5 w-3.5 text-[#DC415F]" />}
                     </div>
                     <div className="text-[10px] text-[var(--ink-secondary)] mt-0.5">{item.requirement}</div>
                   </button>
@@ -433,7 +418,7 @@ export const DashboardView: React.FC<Props> = ({
                 onClick={() => onNavigateView('offline')}
                 className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-muted)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-primary)]"
               >
-                <WifiOff className="h-3 w-3 text-[#0F766E]" /> Offline
+                <WifiOff className="h-3 w-3 text-[#DC415F]" /> Offline
               </button>
             </div>
           </div>
@@ -448,7 +433,7 @@ export const DashboardView: React.FC<Props> = ({
                   key={p.id}
                   type="button"
                   onClick={() => onOpenProgramInPlayground(p.id)}
-                  className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-left text-xs hover:border-[#0F766E]"
+                  className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-left text-xs hover:border-[#DC415F]"
                 >
                   <span className="font-semibold text-[var(--ink-primary)]">{p.title}</span>
                   <span className="rounded bg-[var(--bg-muted)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-secondary)]">
@@ -471,7 +456,7 @@ export const DashboardView: React.FC<Props> = ({
                   key={r.id}
                   type="button"
                   onClick={() => onNavigateView('interview')}
-                  className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-left text-xs hover:border-[#0F766E]"
+                  className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-left text-xs hover:border-[#DC415F]"
                 >
                   <span className="font-semibold text-[var(--ink-primary)]">{r.role}</span>
                   <span className={`font-bold ${r.passed ? 'text-[#059669]' : 'text-[#D97706]'}`}>
@@ -488,7 +473,7 @@ export const DashboardView: React.FC<Props> = ({
         {/* Account Profile & Active Sessions */}
         <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
           <h2 className="flex items-center gap-2 font-display text-base font-bold text-[var(--ink-primary)]">
-            <UserCheck className="h-4 w-4 text-[#0F766E]" />
+            <UserCheck className="h-4 w-4 text-[#DC415F]" />
             Profile &amp; Cross-Platform Security
           </h2>
 
@@ -529,7 +514,7 @@ export const DashboardView: React.FC<Props> = ({
             <button
               type="submit"
               disabled={savingProfile}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2 font-bold text-white hover:bg-[#115E59]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 font-bold text-white hover:bg-[#B82E49]"
             >
               <Save className="h-3.5 w-3.5" />
               {user ? 'Save & Sync Profile' : 'Sign In to Save Profile'}
@@ -539,7 +524,7 @@ export const DashboardView: React.FC<Props> = ({
           {sessions.length > 0 && (
             <div className="border-t border-[var(--border-hairline)] pt-3 space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--ink-secondary)]">
-                <Shield className="h-3.5 w-3.5 text-[#0F766E]" />
+                <Shield className="h-3.5 w-3.5 text-[#DC415F]" />
                 Active Signed-In Devices
               </div>
               {sessions.slice(0, 4).map((s) => (
@@ -569,7 +554,7 @@ export const DashboardView: React.FC<Props> = ({
       {/* Reviews & Feedback Section */}
       <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
         <h2 className="flex items-center gap-2 font-display text-base font-bold text-[var(--ink-primary)]">
-          <MessageSquarePlus className="h-4 w-4 text-[#0F766E]" />
+          <MessageSquarePlus className="h-4 w-4 text-[#DC415F]" />
           Reviews, Feedback &amp; Bug Reports
         </h2>
 
@@ -581,7 +566,7 @@ export const DashboardView: React.FC<Props> = ({
           >
             <option value="app">App Review</option>
             <option value="lesson">Lesson Feedback</option>
-            <option value="mayura">Mayura AI Feedback</option>
+            <option value="mayura">AI Mentor Feedback</option>
             <option value="interview">Interview Simulator</option>
             <option value="bug">Bug Report</option>
             <option value="feature">Feature Suggestion</option>
@@ -618,7 +603,7 @@ export const DashboardView: React.FC<Props> = ({
 
           <button
             type="submit"
-            className="rounded-xl bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-[#115E59]"
+            className="rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
           >
             Submit Feedback
           </button>
@@ -638,7 +623,7 @@ export const DashboardView: React.FC<Props> = ({
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-[var(--ink-secondary)]">{f.comment}</p>
-                <div className="mt-1 text-[10px] uppercase tracking-wider text-[#0F766E]">
+                <div className="mt-1 text-[10px] uppercase tracking-wider text-[#DC415F]">
                   {f.category} · {f.status}
                 </div>
               </div>

@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import confetti from 'canvas-confetti';
 import {
   AlertCircle,
   ArrowRight,
@@ -24,6 +23,7 @@ import {
 import { apiClient, type ChallengeItem, type NoteItem } from '../services/api';
 import { BrandCustomIcon, SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
+import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
 
 interface Props {
   reducedMotion: boolean;
@@ -167,9 +167,6 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
             : c
         )
       );
-      if (res.correct && !reducedMotion) {
-        confetti({ particleCount: 35, spread: 50, origin: { y: 0.7 } });
-      }
     } catch (err) {
       setChallengeError(err instanceof Error ? err.message : 'Could not verify your answer.');
     }
@@ -251,13 +248,20 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
 
   return (
     <div className="space-y-5">
+      <MiniStudioHeader3D
+        kind="notes"
+        kicker="PERSONAL KNOWLEDGE · DRAFTING NOTEBOOK"
+        title="Notes, Challenges & Glossary"
+        subtitle="Save permanent study notes, test your skills with rotating challenges, and look up clear computer science definitions."
+        reducedMotion={reducedMotion}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
           <MayuraMascot state="teaching" size="sm" reducedMotion={reducedMotion} />
           <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-[var(--ink-primary)]">Notes, Challenges &amp; Glossary</h2>
-            <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-              Save your own notes, test your skills with rotating challenges, and look up clear definitions anytime.
+            <h2 className="text-base sm:text-lg font-bold text-[var(--ink-primary)]">Notebook, Drill Bank &amp; Glossary Index</h2>
+            <p className="text-xs text-[var(--ink-secondary)]">
+              Bookmark concepts from any workspace and export Markdown anytime.
             </p>
           </div>
         </div>
@@ -275,7 +279,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
               type="button"
               onClick={() => setTab(id)}
               className={`inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                tab === id ? 'bg-[#0F766E] text-white' : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                tab === id ? 'bg-[#DC415F] text-white' : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               {id === 'glossary' ? (
@@ -295,7 +299,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4 lg:col-span-8 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)]">
-                <NotebookPen className="h-4 w-4 text-[#0F766E]" />
+                <NotebookPen className="h-4 w-4 text-[#DC415F]" />
                 Study Notes ({notes.length})
               </h3>
               <button
@@ -360,7 +364,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
               <button
                 type="submit"
                 disabled={savingNote}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 {savingNote ? 'Saving Note...' : 'Save Note'}
@@ -404,7 +408,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                           <input
                             value={editTitle}
                             onChange={(e) => setEditTitle(e.target.value)}
-                            className="rounded-lg border border-[#0F766E] bg-[var(--bg-surface)] px-2.5 py-1.5 text-base sm:text-xs text-[var(--ink-primary)] sm:col-span-2"
+                            className="rounded-lg border border-[#DC415F] bg-[var(--bg-surface)] px-2.5 py-1.5 text-base sm:text-xs text-[var(--ink-primary)] sm:col-span-2"
                           />
                           <select
                             value={editTag}
@@ -422,7 +426,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                           value={editBody}
                           onChange={(e) => setEditBody(e.target.value)}
                           rows={3}
-                          className="w-full rounded-lg border border-[#0F766E] bg-[var(--bg-surface)] p-2.5 text-base sm:text-xs text-[var(--ink-primary)]"
+                          className="w-full rounded-lg border border-[#DC415F] bg-[var(--bg-surface)] p-2.5 text-base sm:text-xs text-[var(--ink-primary)]"
                         />
                         <div className="flex flex-wrap gap-2">
                           <button
@@ -447,14 +451,14 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-[var(--ink-primary)]">{n.title}</span>
-                            <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[#0F766E] border border-[var(--border-hairline)]">
+                            <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[#DC415F] border border-[var(--border-hairline)]">
                               {n.conceptTag}
                             </span>
                             {n.lessonId && (
                               <button
                                 type="button"
                                 onClick={() => onOpenLesson?.(n.lessonId!)}
-                                className="rounded-full bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-semibold text-[#0F766E] hover:underline"
+                                className="rounded-full bg-[#FDF2F4] px-2 py-0.5 text-[10px] font-semibold text-[#DC415F] hover:underline"
                               >
                                 Lesson: {n.lessonId}
                               </button>
@@ -477,7 +481,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                               }}
                               title="Edit note"
                               aria-label="Edit note"
-                              className="p-1.5 text-[var(--ink-secondary)] hover:text-[#0F766E]"
+                              className="p-1.5 text-[var(--ink-secondary)] hover:text-[#DC415F]"
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
@@ -554,7 +558,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                     <button
                       type="button"
                       onClick={() => onOpenLesson(b.targetId)}
-                      className="mt-1.5 text-[11px] font-bold text-[#0F766E] hover:underline"
+                      className="mt-1.5 text-[11px] font-bold text-[#DC415F] hover:underline"
                     >
                       Open Lesson -&gt;
                     </button>
@@ -609,7 +613,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
               type="button"
               disabled={loadingChallenges}
               onClick={() => void loadChallenges(challengeTopic, challengeDifficulty, true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#115E59] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#B82E49] disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingChallenges ? 'animate-spin' : ''}`} />
               Load Fresh Challenges
@@ -667,7 +671,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                         key={opt}
                         type="button"
                         onClick={() => void handleAnswerChallenge(c.id, opt)}
-                        className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2.5 text-left text-xs font-medium text-[var(--ink-primary)] hover:border-[#0F766E]"
+                        className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2.5 text-left text-xs font-medium text-[var(--ink-primary)] hover:border-[#DC415F]"
                       >
                         {opt}
                       </button>
@@ -691,7 +695,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                     <button
                       type="button"
                       onClick={() => onOpenLesson(c.relatedLessonId!)}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0F766E] hover:underline"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#DC415F] hover:underline"
                     >
                       Review Lesson: {c.relatedLessonId} <ArrowRight className="h-3 w-3" />
                     </button>
@@ -731,8 +735,8 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                   onClick={() => setGlossaryCategory(cat.id)}
                   className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
                     glossaryCategory === cat.id
-                      ? 'bg-[#0F766E] text-white'
-                      : 'border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:border-[#0F766E]'
+                      ? 'bg-[#DC415F] text-white'
+                      : 'border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:border-[#DC415F]'
                   }`}
                 >
                   {cat.label}
@@ -771,7 +775,7 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                     <button
                       type="button"
                       onClick={() => onOpenLesson(g.relatedLessonId!)}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0F766E] hover:underline"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#DC415F] hover:underline"
                     >
                       Practice Lesson <ArrowRight className="h-3 w-3" />
                     </button>
@@ -783,9 +787,9 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
                     <button
                       type="button"
                       onClick={() => onOpenTutor(g.relatedQuestionPrompt, g.term)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[#0F766E]"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[#DC415F]"
                     >
-                      <MessageSquare className="h-3 w-3 text-[#0F766E]" /> Ask Mayura
+                      <MessageSquare className="h-3 w-3 text-[#DC415F]" /> Ask AI Mentor
                     </button>
                   )}
                 </div>

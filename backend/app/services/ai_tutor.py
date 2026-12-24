@@ -544,7 +544,7 @@ def _map_gemini_exception(exc: Exception, model: str, key: str) -> TutorServiceE
     safe_err = _scrub_secret(str(exc), key)
     logger.error("Unexpected Gemini error (model=%s, type=%s): %s", model, type(exc).__name__, safe_err[:200])
     return TutorServiceError(
-        "Mayura ran into an unexpected error talking to Google Gemini. Please try again.",
+        "AI Mentor ran into an unexpected error talking to Google Gemini. Please try again.",
         status_code=502,
         error_type="provider_error",
         retryable=True,

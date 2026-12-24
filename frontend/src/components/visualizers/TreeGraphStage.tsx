@@ -117,9 +117,9 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
     const words = ['cat', 'car', 'dog'];
     const matching = words.filter((w) => w.startsWith(triePrefix.toLowerCase()));
     return (
-      <div className="space-y-4 rounded-2xl border border-[#0D9488]/35 bg-[#F0FDFA] p-4 dark:bg-[#042F2E]/40">
+      <div className="space-y-4 rounded-2xl border border-[#DC415F]/35 bg-[#FDF2F4] p-4 dark:bg-[#2A151B]/40">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#DC415F] dark:text-[#F5B0BE]">
             <GitBranch className="h-4 w-4" />
             Interactive Trie (Prefix Tree)
           </div>
@@ -129,7 +129,7 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
               value={triePrefix}
               onChange={(e) => setTriePrefix(e.target.value)}
               maxLength={4}
-              className="w-24 rounded-lg border border-[#0D9488]/40 bg-white px-2.5 py-1 font-mono text-xs text-[#1C1917]"
+              className="w-24 rounded-lg border border-[#DC415F]/40 bg-white px-2.5 py-1 font-mono text-xs text-[#1C1917]"
             />
           </div>
         </div>
@@ -144,13 +144,13 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
             </div>
           </div>
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-xs">
-            <div className="mb-2 font-bold text-[#0F766E] dark:text-[#5EEAD4]">
+            <div className="mb-2 font-bold text-[#DC415F] dark:text-[#F5B0BE]">
               Autocomplete Matches for "{triePrefix}"
             </div>
             <div className="flex flex-wrap gap-1.5">
               {matching.length > 0 ? (
                 matching.map((w) => (
-                  <span key={w} className="rounded-lg bg-[#CCFBF1] px-2.5 py-1 font-mono font-bold text-[#0F766E]">
+                  <span key={w} className="rounded-lg bg-[#FCE7EB] px-2.5 py-1 font-mono font-bold text-[#DC415F]">
                     {w}
                   </span>
                 ))
@@ -241,15 +241,15 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
           { id: 2, val: 10, x: 110, y: 180, bf: '0' },
         ];
     return (
-      <div className="space-y-3 rounded-2xl border border-[#10B981]/35 bg-[#ECFDF5] p-4 dark:bg-[#064E3B]/30">
+      <div className="space-y-3 rounded-2xl border border-[#DC415F]/35 bg-[#FDF2F4] p-4 dark:bg-[#2A151B]/40">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm font-bold text-[#065F46] dark:text-[#6EE7B7]">
+          <div className="text-sm font-bold text-[#B82E49] dark:text-[#F5B0BE]">
             AVL Self-Balancing Rotation Demo
           </div>
           <button
             type="button"
             onClick={() => setAvlBalanced((b) => !b)}
-            className="rounded-xl bg-[#059669] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#047857]"
+            className="rounded-xl bg-[#DC415F] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#B82E49]"
           >
             {avlBalanced ? 'Show Unbalanced (BF = +2)' : 'Perform Right Rotation → Balance!'}
           </button>
@@ -263,7 +263,7 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 y1={n.y}
                 x2={nodes[n.left].x}
                 y2={nodes[n.left].y}
-                stroke="#10B981"
+                stroke="#DC415F"
                 strokeWidth="2.5"
               />
             ) : null
@@ -276,18 +276,18 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 y1={n.y}
                 x2={nodes[n.right].x}
                 y2={nodes[n.right].y}
-                stroke="#10B981"
+                stroke="#DC415F"
                 strokeWidth="2.5"
               />
             ) : null
           )}
           {nodes.map((n) => (
             <g key={n.id}>
-              <circle cx={n.x} cy={n.y} r="20" fill={avlBalanced ? '#ECFDF5' : '#FEF3C7'} stroke="#059669" strokeWidth="2.5" />
+              <circle cx={n.x} cy={n.y} r="20" fill={avlBalanced ? '#FCE7EB' : '#FEF3C7'} stroke="#DC415F" strokeWidth="2.5" />
               <text x={n.x} y={n.y + 4} textAnchor="middle" className="font-mono text-xs font-bold fill-[#1C1917]">
                 {n.val}
               </text>
-              <text x={n.x + 26} y={n.y - 8} className="font-mono text-[10px] font-bold fill-[#047857]">
+              <text x={n.x + 26} y={n.y - 8} className="font-mono text-[10px] font-bold fill-[#B82E49]">
                 bf:{n.bf}
               </text>
             </g>
@@ -427,9 +427,9 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
   }
 
   return (
-    <div className="space-y-3 rounded-2xl border border-[#059669]/35 bg-[#ECFDF5] p-4 dark:bg-[#064E3B]/30">
+    <div className="space-y-3 rounded-2xl border border-[#DC415F]/35 bg-[#FDF2F4] p-4 dark:bg-[#2A151B]/40">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-bold text-[#065F46] dark:text-[#6EE7B7]">
+        <div className="flex items-center gap-2 text-sm font-bold text-[#B82E49] dark:text-[#F5B0BE]">
           <GitBranch className="h-4 w-4" />
           {kind === 'bst' ? 'Binary Search Tree (Left < Root < Right)' : 'Interactive Binary Tree & Traversals'}
         </div>
@@ -443,7 +443,7 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 type="button"
                 onClick={() => setBstSearchTarget(v)}
                 className={`rounded-lg px-2 py-0.5 font-mono font-bold ${
-                  bstSearchTarget === v ? 'bg-[#059669] text-white' : 'bg-white text-[#1C1917]'
+                  bstSearchTarget === v ? 'bg-[#DC415F] text-white' : 'bg-white text-[#1C1917]'
                 }`}
               >
                 {v}
@@ -459,8 +459,8 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 onClick={() => setTraversalMode(mode)}
                 className={`rounded-lg px-2.5 py-1 font-semibold uppercase ${
                   traversalMode === mode
-                    ? 'bg-[#059669] text-white'
-                    : 'bg-white text-[#065F46] border border-[#A7F3D0]'
+                    ? 'bg-[#DC415F] text-white'
+                    : 'bg-white text-[#B82E49] border border-[#F5B0BE]'
                 }`}
               >
                 {mode}
@@ -482,7 +482,7 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 stroke={
                   (kind === 'bst' && bstPathIds.includes(n.id) && bstPathIds.includes(n.left)) ||
                   (kind !== 'bst' && activeVisitedIds.includes(n.left))
-                    ? '#059669'
+                    ? '#DC415F'
                     : '#CBD5E1'
                 }
                 strokeWidth="2.5"
@@ -497,7 +497,7 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 stroke={
                   (kind === 'bst' && bstPathIds.includes(n.id) && bstPathIds.includes(n.right)) ||
                   (kind !== 'bst' && activeVisitedIds.includes(n.right))
-                    ? '#059669'
+                    ? '#DC415F'
                     : '#CBD5E1'
                 }
                 strokeWidth="2.5"
@@ -516,8 +516,8 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 cy={n.y}
                 r={isCurrent ? 21 : 18}
                 animate={reducedMotion ? undefined : { scale: isCurrent ? 1.08 : 1 }}
-                fill={isCurrent ? '#059669' : isSeen ? '#D1FAE5' : '#FFFFFF'}
-                stroke={isSeen ? '#059669' : '#94A3B8'}
+                fill={isCurrent ? '#DC415F' : isSeen ? '#FCE7EB' : '#FFFFFF'}
+                stroke={isSeen ? '#DC415F' : '#94A3B8'}
                 strokeWidth="2.5"
               />
               <text
@@ -529,7 +529,7 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 {n.val}
               </text>
               {n.id === 0 && (
-                <text x={n.x + 25} y={n.y + 3} className="font-sans text-[10px] font-bold fill-[#059669]">
+                <text x={n.x + 25} y={n.y + 3} className="font-sans text-[10px] font-bold fill-[#DC415F]">
                   Root
                 </text>
               )}
@@ -573,7 +573,7 @@ export const TreeGraphStage: React.FC<Props> = ({ kind, topicId, reducedMotion }
                 if (stepIdx >= treeOrder.length - 1) setStepIdx(0);
                 setPlaying((p) => !p);
               }}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#059669] px-3 py-1 text-xs font-semibold text-white"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#DC415F] px-3 py-1 text-xs font-semibold text-white"
             >
               {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {playing ? 'Pause' : 'Play'}

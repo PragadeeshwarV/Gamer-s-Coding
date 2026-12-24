@@ -11,6 +11,17 @@ import type {
 const API_OVERRIDE_KEY = 'gamers_coding_api_url';
 const AUTH_TOKEN_KEY = 'gamers_coding_auth_token';
 const REFRESH_TOKEN_KEY = 'gamers_coding_refresh_token';
+const TAB_ACTIVE_KEY = 'gc_tab_active_v1';
+
+export function hasActiveTabSession(): boolean {
+  if (typeof window === 'undefined' || !window.sessionStorage) return false;
+  return window.sessionStorage.getItem(TAB_ACTIVE_KEY) === '1';
+}
+
+export function clearTabSessionFlag(): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  window.sessionStorage.removeItem(TAB_ACTIVE_KEY);
+}
 
 type AuthExpiredListener = () => void;
 const authExpiredListeners = new Set<AuthExpiredListener>();
@@ -37,8 +48,13 @@ export function getAuthToken(): string | null {
 
 export function setAuthToken(token: string | null): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
-  if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token);
-  else window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  if (token) {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+    window.sessionStorage?.setItem(TAB_ACTIVE_KEY, '1');
+  } else {
+    window.localStorage.removeItem(AUTH_TOKEN_KEY);
+    window.sessionStorage?.removeItem(TAB_ACTIVE_KEY);
+  }
 }
 
 export function getRefreshToken(): string | null {
