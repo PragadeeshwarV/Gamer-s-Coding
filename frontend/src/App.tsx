@@ -1,17 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
-import { cinematicAudio } from '@engine/cinematicAudio';
-import { soundEngine } from '@engine/soundEngine';
 import {
   ArrowLeft,
   Bell,
   BookOpen,
   Compass,
   Cpu,
+  Globe,
   Hammer,
   LayoutDashboard,
   LogIn,
-  LogOut,
   Menu,
   Moon,
   ShieldCheck,
@@ -19,8 +17,6 @@ import {
   Swords,
   Terminal,
   UserCircle2,
-  Volume2,
-  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -76,10 +72,62 @@ import { PracticeHubView } from './components/PracticeHubView';
 import { BuildHubView } from './components/BuildHubView';
 
 type NavView = AppNavView;
+type AppRouteView = NavView | 'entrance';
+
+const VALID_NAV_VIEWS = new Set<NavView>([
+  'home',
+  'learn',
+  'practice',
+  'build',
+  'code',
+  'question',
+  'chat',
+  'tools',
+  'download',
+  'dashboard',
+  'playground',
+  'roadmaps',
+  'interview',
+  'battles',
+  'offline',
+  'museum',
+]);
+
+function parseRouteFromHash(): { view: AppRouteView; topicId?: string } {
+  if (typeof window === 'undefined') return { view: 'home' };
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!raw) return { view: 'home' };
+  const [seg, ...rest] = raw.split('/');
+  if (seg === 'entrance') return { view: 'entrance' };
+  if (VALID_NAV_VIEWS.has(seg as NavView)) {
+    const topic = rest.length ? decodeURIComponent(rest.join('/')) : undefined;
+    return { view: seg as NavView, topicId: topic || undefined };
+  }
+  return { view: 'home' };
+}
+
+function buildHashForRoute(nextView: AppRouteView, topicId?: string): string {
+  if (nextView === 'learn' && topicId) {
+    return `#learn/${encodeURIComponent(topicId)}`;
+  }
+  return `#${nextView}`;
+}
 
 export function App() {
-  const [view, setView] = useState<NavView>('home');
-  const [learnTopicId, setLearnTopicId] = useState<string | undefined>(undefined);
+  const initialHash = parseRouteFromHash();
+  const [view, setView] = useState<AppRouteView>(() => {
+    const hasSession = Boolean((getAuthToken() || getRefreshToken()) && hasActiveTabSession());
+    if (typeof window !== 'undefined' && window.location.hash) {
+      return initialHash.view;
+    }
+    return hasSession ? 'home' : 'entrance';
+  });
+  const [learnTopicId, setLearnTopicId] = useState<string | undefined>(initialHash.topicId);
+  const pendingPostLoginRouteRef = useRef<{ view: NavView; topicId?: string } | null>(
+    initialHash.view !== 'entrance' && window.location.hash
+      ? { view: initialHash.view, topicId: initialHash.topicId }
+      : null
+  );
   const [level, setLevel] = useState<LearningLevel>('beginner');
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => prefersReducedMotion());
 
@@ -137,30 +185,11 @@ export function App() {
   const [ctxProblemTitle, setCtxProblemTitle] = useState<string | undefined>(undefined);
   const [ctxLessonTitle, setCtxLessonTitle] = useState<string | undefined>(undefined);
 
-  // Dynamic 3D Opening & Closing Cinematics + Rotating Quotes (opt-in on exit; never blocks entry)
+  // Dynamic 3D Closing overlay state (opt-in only; never blocks entrance or back-navigation)
   const [openingSelection] = useState(() => selectOpeningCinematic());
   const [activeCinematicSeq, setActiveCinematicSeq] = useState<CinematicSequenceSpec | null>(null);
-  const [activeCinematicQuote, setActiveCinematicQuote] = useState<RotatedQuote>(() => getOpeningQuote());
+  const [activeCinematicQuote] = useState<RotatedQuote>(() => getOpeningQuote());
   const [openingChallenge] = useState<RotatedQuote>(() => getDailyChallenge());
-  const [audioMuted, setAudioMuted] = useState<boolean>(() => cinematicAudio.isMuted());
-
-  const handleToggleAudioMute = () => {
-    const nextMuted = !audioMuted;
-    cinematicAudio.setMuted(nextMuted);
-    soundEngine.setMuted(nextMuted);
-    setAudioMuted(nextMuted);
-    if (!nextMuted) {
-      cinematicAudio.unlockOnUserGesture();
-    }
-  };
-
-  const openClosingCinematic = () => {
-    cinematicAudio.unlockOnUserGesture();
-    cinematicAudio.beginClosingSequence();
-    setActiveCinematicSeq(selectClosingCinematic());
-    setActiveCinematicQuote(getClosingQuote());
-    setMobileMenuOpen(false);
-  };
 
   const refreshNotifications = () => {
     if (!getAuthToken()) return;
@@ -187,7 +216,25 @@ export function App() {
     }
   }, [themeId, themeMode]);
 
-  const applyAuthenticatedUser = (u: AuthenticatedUser, redirectToDashboard = false) => {
+  const commitHistoryRoute = (nextView: AppRouteView, topicId?: string, replace = false) => {
+    try {
+      const targetHash = buildHashForRoute(nextView, topicId);
+      const state = { view: nextView, topicId };
+      if (replace) {
+        window.history.replaceState(state, '', targetHash);
+      } else {
+        window.history.pushState(state, '', targetHash);
+      }
+    } catch {
+      // ignore sandbox history restriction
+    }
+  };
+
+  const applyAuthenticatedUser = (
+    u: AuthenticatedUser,
+    targetAfterLogin?: NavView,
+    preserveCurrentView = false
+  ) => {
     setUser(u);
     setAuthNotice(null);
     if (u.profile?.themeId && THEME_OPTIONS.some((t) => t.id === u.profile.themeId)) {
@@ -196,13 +243,21 @@ export function App() {
     if (u.profile?.mayuraConfig) {
       setMayuraConfig(u.profile.mayuraConfig);
     }
-    if (redirectToDashboard) {
-      setView('dashboard');
+    if (!preserveCurrentView) {
+      const next =
+        targetAfterLogin ||
+        pendingPostLoginRouteRef.current?.view ||
+        (view === 'entrance' ? 'home' : view);
+      const nextTopic =
+        targetAfterLogin ? learnTopicId : pendingPostLoginRouteRef.current?.topicId ?? learnTopicId;
+      pendingPostLoginRouteRef.current = null;
+      setLearnTopicId(nextTopic);
+      setView(next);
+      commitHistoryRoute(next, nextTopic);
     }
     refreshNotifications();
   };
 
- 
   useEffect(() => {
     const unsubExpired = onAuthExpired(() => {
       setUser(null);
@@ -213,10 +268,17 @@ export function App() {
       setMobileMenuOpen(false);
       setStrictInterviewLocked(false);
       setAuthNotice('Your session expired or was revoked. Please sign in again.');
-      setView('home');
+      setView('entrance');
+      commitHistoryRoute('entrance', undefined, true);
     });
 
     if (typeof window !== 'undefined') {
+      // Stamp initial history entry so browser Back/Forward always has valid state
+      const parsed = parseRouteFromHash();
+      const startView: AppRouteView =
+        window.location.hash ? parsed.view : (getAuthToken() || getRefreshToken()) && hasActiveTabSession() ? 'home' : 'entrance';
+      commitHistoryRoute(startView, parsed.topicId, true);
+
       const sp = new URLSearchParams(window.location.search);
       const ghCode = sp.get('code');
       const isGh = sp.get('github_oauth') === '1';
@@ -235,7 +297,7 @@ export function App() {
           .then((res) => {
             setAuthToken(res.token);
             setRefreshToken(res.refreshToken ?? null);
-            applyAuthenticatedUser(res.user, true);
+            applyAuthenticatedUser(res.user, 'dashboard');
           })
           .catch((err) => {
             setAuthNotice(err instanceof Error ? err.message : 'GitHub sign in failed.');
@@ -252,13 +314,16 @@ export function App() {
       void apiClient
         .getMe()
         .then((res) => {
-          applyAuthenticatedUser(res.user, false);
+          // Restore exact hash route (including #entrance or nested #build/#roadmaps)
+          applyAuthenticatedUser(res.user, undefined, true);
         })
         .catch(() => {
           clearTabSessionFlag();
           setAuthToken(null);
           setRefreshToken(null);
           setUser(null);
+          setView('entrance');
+          commitHistoryRoute('entrance', undefined, true);
         })
         .finally(() => {
           setAuthChecking(false);
@@ -290,7 +355,9 @@ export function App() {
     setTutorOpen(false);
     setMobileMenuOpen(false);
     setStrictInterviewLocked(false);
-    setView('home');
+    pendingPostLoginRouteRef.current = null;
+    setView('entrance');
+    commitHistoryRoute('entrance', undefined, true);
   };
 
   const handleSelectConversation = (id: string | null) => {
@@ -308,8 +375,7 @@ export function App() {
     } catch {
       handleSelectConversation(null);
     }
-    setView('chat');
-    setMobileMenuOpen(false);
+    navigateWithTopic('chat');
   };
 
   const openTutor = (prompt?: string, lessonTitle?: string) => {
@@ -320,28 +386,31 @@ export function App() {
   };
 
   useEffect(() => {
-    const onPopState = (ev: PopStateEvent) => {
-      const st = ev.state as { view?: NavView; topicId?: string } | null;
-      if (st?.view && !strictInterviewLocked) {
-        setLearnTopicId(st.topicId);
-        setView(st.view);
-        setMobileMenuOpen(false);
-      }
+    const syncFromHistory = (ev?: PopStateEvent) => {
+      if (strictInterviewLocked) return;
+      const st = ev?.state as { view?: AppRouteView; topicId?: string } | null;
+      const parsed = parseRouteFromHash();
+      const targetView = st?.view || parsed.view;
+      const targetTopic = st?.view ? st.topicId : parsed.topicId;
+      setLearnTopicId(targetTopic);
+      setView(targetView);
+      setMobileMenuOpen(false);
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    const onHashChange = () => syncFromHistory();
+    window.addEventListener('popstate', syncFromHistory);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('popstate', syncFromHistory);
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, [strictInterviewLocked]);
 
-  const navigateWithTopic = (nextView: NavView, topicId?: string) => {
+  const navigateWithTopic = (nextView: AppRouteView, topicId?: string) => {
     if (strictInterviewLocked && nextView !== 'interview') return;
     setLearnTopicId(topicId);
     setView(nextView);
     setMobileMenuOpen(false);
-    try {
-      window.history.pushState({ view: nextView, topicId }, '', `#${nextView}`);
-    } catch {
-      // ignore sandbox history restriction
-    }
+    commitHistoryRoute(nextView, topicId, false);
   };
 
   // Primary navigation follows LEARN · PRACTICE · BUILD · SOFTWARE MUSEUM + Dashboard.
@@ -399,13 +468,16 @@ export function App() {
     );
   }
 
-  if (!user) {
+  if (!user || view === 'entrance') {
     return (
       <MotionConfig reducedMotion="user">
         <AuthWelcomeView
           reducedMotion={reducedMotion}
           authNotice={authNotice}
+          signedInUser={user}
           onAuthenticated={(u) => applyAuthenticatedUser(u)}
+          onResumeStudio={(dest) => navigateWithTopic(dest || 'home')}
+          onSignOut={handleLogout}
         />
         {activeCinematicSeq && (
           <Experience3DCinematic
@@ -538,25 +610,15 @@ export function App() {
 
             <button
               type="button"
-              onClick={openClosingCinematic}
-              title="Exit Session"
-              aria-label="Exit Session"
-              className="hidden sm:inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[#DC415F]"
+              disabled={strictInterviewLocked}
+              onClick={() => navigateWithTopic('entrance')}
+              data-testid="nav-entrance-btn"
+              title="Return to Dotted Globe Entrance"
+              aria-label="Return to Entrance"
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:border-[#DC415F] hover:text-[#DC415F] disabled:opacity-40"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden 2xl:inline">Exit</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleAudioMute}
-              data-testid="audio-mute-toggle"
-              title={audioMuted ? 'Unmute audio' : 'Mute audio'}
-              aria-label={audioMuted ? 'Unmute audio' : 'Mute audio'}
-              aria-pressed={audioMuted}
-              className="hidden h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#DC415F] min-[360px]:inline-flex"
-            >
-              {audioMuted ? <VolumeX className="h-4 w-4 text-[var(--ink-secondary)]" /> : <Volume2 className="h-4 w-4 text-[#DC415F]" />}
+              <Globe className="h-3.5 w-3.5" />
+              <span className="hidden 2xl:inline">Entrance</span>
             </button>
 
             <button
@@ -657,10 +719,11 @@ export function App() {
               </select>
               <button
                 type="button"
-                onClick={openClosingCinematic}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-semibold text-[#0F766E]"
+                onClick={() => navigateWithTopic('entrance')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-semibold text-[#DC415F]"
               >
-                Exit
+                <Globe className="h-3.5 w-3.5" />
+                Entrance
               </button>
             </div>
           </div>

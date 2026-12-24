@@ -10,6 +10,8 @@ import {
   Code2,
   Play,
 } from 'lucide-react';
+import { CodingLaunchDock } from './scene3d/CodingLaunchDock';
+import { RoadmapToStudioSequence } from './scene3d/RoadmapToStudioSequence';
 import { apiClient, type RoadmapItem } from '../services/api';
 
 interface Props {
@@ -61,6 +63,13 @@ export const RoadmapsView: React.FC<Props> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [showAllTracks, setShowAllTracks] = useState<boolean>(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [studioLaunchPayload, setStudioLaunchPayload] = useState<{
+    roadmapTitle: string;
+    stageNumber: number;
+    stageTitle: string;
+    code: string;
+    language: string;
+  } | null>(null);
 
   // Preserve path scroll offset when entering a topic lesson and returning
   const savedScrollYRef = useRef<number>(0);
@@ -584,24 +593,35 @@ export const RoadmapsView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 pt-2">
+              <div className="pt-1 space-y-2">
                 <button
                   type="button"
                   data-testid="open-stage-lesson-btn"
                   onClick={() => openStageLesson(selectedTopicIdx)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#B82E49] transition-colors"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#DC415F]/40 bg-[#DC415F]/10 px-4 py-2 text-xs font-bold text-[#B82E49] hover:bg-[#DC415F] hover:text-white transition-colors"
                 >
                   <BookOpen className="h-4 w-4" />
                   Open Full Stage Lesson &amp; Checkpoint
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenInPlayground(currentLesson.code, currentLesson.language)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#DC415F] transition-colors"
-                >
-                  <Play className="h-3.5 w-3.5 text-[#DC415F]" />
-                  Practice in Playground
-                </button>
+                <CodingLaunchDock
+                  badgeText={`STAGE ${String(currentIdx + 1).padStart(2, '0')} · ${currentLesson.language.toUpperCase()}`}
+                  label="Enter Studio & Start Coding"
+                  sublabel={`Carry "${currentLesson.title}" into the Studio workspace`}
+                  testId="roadmap-enter-studio-btn"
+                  onLaunch={() => {
+                    if (reducedMotion) {
+                      onOpenInPlayground(currentLesson.code, currentLesson.language);
+                      return;
+                    }
+                    setStudioLaunchPayload({
+                      roadmapTitle: currentRoadmap.title,
+                      stageNumber: currentIdx + 1,
+                      stageTitle: currentLesson.title,
+                      code: currentLesson.code,
+                      language: currentLesson.language,
+                    });
+                  }}
+                />
               </div>
             </div>
           </motion.div>
@@ -684,10 +704,22 @@ export const RoadmapsView: React.FC<Props> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => onOpenInPlayground(currentLesson.code, currentLesson.language)}
+                  onClick={() => {
+                    if (reducedMotion) {
+                      onOpenInPlayground(currentLesson.code, currentLesson.language);
+                      return;
+                    }
+                    setStudioLaunchPayload({
+                      roadmapTitle: currentRoadmap.title,
+                      stageNumber: currentIdx + 1,
+                      stageTitle: currentLesson.title,
+                      code: currentLesson.code,
+                      language: currentLesson.language,
+                    });
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D1D20] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#DC415F] transition-colors"
                 >
-                  <Play className="h-3 w-3" /> Try in Playground
+                  <Play className="h-3 w-3" /> Enter Studio &amp; Run Code
                 </button>
               </div>
               <pre className="overflow-x-auto rounded-2xl border border-[#27272A] bg-[#18181B] p-4 font-mono text-xs leading-relaxed text-[#F4F4F5]">
@@ -777,6 +809,21 @@ export const RoadmapsView: React.FC<Props> = ({
             </div>
           </div>
         </motion.article>
+      )}
+
+      {studioLaunchPayload && (
+        <RoadmapToStudioSequence
+          roadmapTitle={studioLaunchPayload.roadmapTitle}
+          stageNumber={studioLaunchPayload.stageNumber}
+          stageTitle={studioLaunchPayload.stageTitle}
+          destinationLabel="Coding Studio Workbench"
+          reducedMotion={reducedMotion}
+          onComplete={() => {
+            const payload = studioLaunchPayload;
+            setStudioLaunchPayload(null);
+            onOpenInPlayground(payload.code, payload.language);
+          }}
+        />
       )}
     </div>
   );

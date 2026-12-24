@@ -2,10 +2,14 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft,
+  ArrowRight,
+  Compass,
   Download,
   Lock,
+  LogOut,
   Server,
   ShieldCheck,
+  Terminal,
 } from 'lucide-react';
 import {
   detectClientPlatform,
@@ -22,14 +26,20 @@ interface Props {
   reducedMotion: boolean;
   initialTab?: AuthTab;
   authNotice?: string | null;
+  signedInUser?: AuthenticatedUser | null;
   onAuthenticated: (user: AuthenticatedUser) => void;
+  onResumeStudio?: (dest?: 'home' | 'roadmaps' | 'build' | 'dashboard') => void;
+  onSignOut?: () => void;
 }
 
 export const AuthWelcomeView: React.FC<Props> = ({
   reducedMotion,
   initialTab = 'login',
   authNotice,
+  signedInUser = null,
   onAuthenticated,
+  onResumeStudio,
+  onSignOut,
 }) => {
   const [activeTab, setActiveTab] = useState<AuthTab>(initialTab);
   const [showDownloads, setShowDownloads] = useState(false);
@@ -177,7 +187,9 @@ export const AuthWelcomeView: React.FC<Props> = ({
               <div className="max-w-lg space-y-1.5 lg:pt-0">
                 <div className="inline-flex items-center gap-2 rounded-full border border-[#DC415F]/25 bg-white px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#B82E49]">
                   <Lock className="h-3 w-3 text-[#DC415F]" />
-                  {activeTab === 'register'
+                  {signedInUser
+                    ? `ACTIVE SESSION · ${signedInUser.fullName.toUpperCase()}`
+                    : activeTab === 'register'
                     ? 'CREATE STUDIO ACCOUNT'
                     : activeTab === 'forgot'
                     ? 'ACCOUNT RECOVERY'
@@ -199,16 +211,84 @@ export const AuthWelcomeView: React.FC<Props> = ({
               </div>
             </section>
 
-            {/* Right: Quiet, Solid Paper Form Card (No moving dots behind form text) */}
+            {/* Right: Quiet, Solid Paper Sheet (Resume active session OR Sign In / Register — zero moving dots behind text) */}
             <section className="order-1 lg:order-2 lg:col-span-5 lg:self-center">
               <div className="rounded-3xl border border-[#E3E0D9] bg-white p-6 text-[#1D1D20] shadow-[0_20px_50px_-24px_rgba(29,29,32,0.16)] sm:p-7">
-                <AuthFormCard
-                  initialTab={initialTab}
-                  onTabChange={setActiveTab}
-                  onAuthenticated={onAuthenticated}
-                  title="Sign In or Register"
-                  subtitle="Access your roadmaps, saved code, AI chats, and interview history."
-                />
+                {signedInUser ? (
+                  <div className="space-y-5" data-testid="entrance-signedin-panel">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="h-5 w-5 text-[#DC415F]" />
+                        <h2 className="font-display text-lg font-bold text-[#1D1D20]">
+                          Studio Session Ready
+                        </h2>
+                      </div>
+                      <p className="text-xs text-[#5E5E66]">
+                        Signed in as <strong className="text-[#1D1D20]">{signedInUser.fullName}</strong> ({signedInUser.email}). Your progress and code revisions stay synchronized.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        data-testid="entrance-enter-studio-btn"
+                        onClick={() => onResumeStudio?.('home')}
+                        className="inline-flex w-full items-center justify-between rounded-xl bg-[#DC415F] px-4 py-3 text-sm font-bold text-white hover:bg-[#B82E49] transition-colors"
+                      >
+                        <span>Enter Studio Workbench</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          data-testid="entrance-open-roadmaps-btn"
+                          onClick={() => onResumeStudio?.('roadmaps')}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E3E0D9] bg-[#F8F7F4] px-3 py-2.5 text-xs font-semibold text-[#1D1D20] hover:border-[#DC415F]"
+                        >
+                          <Compass className="h-3.5 w-3.5 text-[#DC415F]" />
+                          Roadmaps
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="entrance-open-coding-btn"
+                          onClick={() => onResumeStudio?.('build')}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E3E0D9] bg-[#F8F7F4] px-3 py-2.5 text-xs font-semibold text-[#1D1D20] hover:border-[#DC415F]"
+                        >
+                          <Terminal className="h-3.5 w-3.5 text-[#DC415F]" />
+                          Coding Studio
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-[#E3E0D9] pt-4 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => onResumeStudio?.('dashboard')}
+                        className="font-semibold text-[#5E5E66] hover:text-[#1D1D20]"
+                      >
+                        Account Settings
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="entrance-signout-btn"
+                        onClick={() => onSignOut?.()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E0D9] px-3 py-1.5 font-semibold text-[#B82E49] hover:border-[#DC415F] hover:bg-[#DC415F]/8"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <AuthFormCard
+                    initialTab={initialTab}
+                    onTabChange={setActiveTab}
+                    onAuthenticated={onAuthenticated}
+                    title="Sign In or Register"
+                    subtitle="Access your roadmaps, saved code, AI chats, and interview history."
+                  />
+                )}
               </div>
             </section>
           </div>

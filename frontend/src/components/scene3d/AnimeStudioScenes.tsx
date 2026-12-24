@@ -1394,72 +1394,77 @@ export const MiniStudioHeader3D: React.FC<{
     if (!host) return;
     let renderer: THREE.WebGLRenderer | null = null;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     } catch {
       return;
     }
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x18171c);
+    scene.background = new THREE.Color(0xf2efe9);
     const w = host.clientWidth || 220;
-    const h = host.clientHeight || 120;
-    const camera = new THREE.PerspectiveCamera(36, w / h, 0.1, 30);
-    camera.position.set(1.3, 1.35, 3.1);
-    camera.lookAt(0, 0, 0);
+    const h = host.clientHeight || 110;
+    const camera = new THREE.PerspectiveCamera(34, w / h, 0.1, 28);
+    camera.position.set(1.25, 1.15, 3.15);
+    camera.lookAt(0, 0.05, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(w, h);
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xf6efe7, 0x26252b, 1.3));
-    const dir = new THREE.DirectionalLight(0xfff1dc, 1.5);
-    dir.position.set(2, 4, 3);
-    scene.add(dir);
+    scene.add(new THREE.HemisphereLight(0xfcfcf9, 0x45454d, 1.15));
+    const softDir = new THREE.DirectionalLight(0xfefefe, 1.55);
+    softDir.position.set(2.2, 4.5, 3.2);
+    scene.add(softDir);
 
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc415f, roughness: 0.4 });
-    const slateMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.45, metalness: 0.5 });
-    const aluMat = new THREE.MeshStandardMaterial({ color: 0xe4e4e7, roughness: 0.3, metalness: 0.7 });
+    const floorPlinth = new THREE.Mesh(
+      new THREE.BoxGeometry(2.2, 0.06, 1.3),
+      new THREE.MeshStandardMaterial({ color: 0xe6e3da, roughness: 0.85, metalness: 0.04 })
+    );
+    floorPlinth.position.y = -0.38;
+    scene.add(floorPlinth);
+
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc415f, roughness: 0.42, metalness: 0.14 });
+    const slateMat = new THREE.MeshStandardMaterial({ color: 0x222328, roughness: 0.36, metalness: 0.72 });
+    const aluMat = new THREE.MeshStandardMaterial({ color: 0xd0cfd6, roughness: 0.28, metalness: 0.85 });
 
     const prop = new THREE.Group();
     scene.add(prop);
 
     if (kind === 'archive' || kind === 'vault') {
-      // Media cassette / release archive plinth
-      const box = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.58, 0.45), slateMat);
-      const reelL = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.48, 18), redMat);
-      reelL.rotation.x = Math.PI / 2;
-      reelL.position.set(-0.28, 0.02, 0);
-      const reelR = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.48, 18), aluMat);
-      reelR.rotation.x = Math.PI / 2;
-      reelR.position.set(0.28, 0.02, 0);
-      prop.add(box, reelL, reelR);
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.56, 0.46), slateMat);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.36, 0.48), aluMat);
+      const latch = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 0.5), redMat);
+      latch.position.y = -0.14;
+      prop.add(chassis, bay, latch);
     } else if (kind === 'control') {
-      // Tactile control surface with dial
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.9), slateMat);
-      const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.22, 24), redMat);
-      dial.position.set(-0.28, 0.14, 0);
-      const slider = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.46), aluMat);
-      slider.position.set(0.32, 0.12, 0);
-      prop.add(plate, dial, slider);
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.12, 0.92), aluMat);
+      const encoder = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.18, 28), slateMat);
+      encoder.position.set(-0.28, 0.12, 0);
+      const notch = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.12), redMat);
+      notch.position.set(-0.28, 0.22, -0.07);
+      const fader = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.48), redMat);
+      fader.position.set(0.32, 0.09, 0);
+      prop.add(deck, encoder, notch, fader);
     } else if (kind === 'question' || kind === 'notes') {
-      // Drafting board with angled paper sheet & red rule
-      const board = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.85, 0.08), aluMat);
-      board.rotation.x = -0.25;
-      const rule = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.09, 0.1), redMat);
-      rule.position.set(0, 0.16, 0.02);
-      rule.rotation.x = -0.25;
-      prop.add(board, rule);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.84, 0.09), slateMat);
+      frame.rotation.x = -0.22;
+      const sheet = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.68, 0.1), aluMat);
+      sheet.rotation.x = -0.22;
+      const rule = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.055, 0.115), redMat);
+      rule.position.set(0, 0.15, 0.02);
+      rule.rotation.x = -0.22;
+      prop.add(frame, sheet, rule);
     } else if (kind === 'battle') {
-      // Dual opposing clock towers
-      const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.85, 0.38), slateMat);
-      t1.position.x = -0.38;
-      const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.85, 0.38), redMat);
-      t2.position.x = 0.38;
-      prop.add(t1, t2);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.08, 0.64), slateMat);
+      base.position.y = -0.28;
+      const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.72, 0.34), aluMat);
+      pillarL.position.set(-0.36, 0.08, 0);
+      const pillarR = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.72, 0.34), redMat);
+      pillarR.position.set(0.36, 0.08, 0);
+      prop.add(base, pillarL, pillarR);
     } else {
-      // Structured stacked ledger
       [0, 1, 2].forEach((i) => {
-        const card = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.12, 0.72), i === 2 ? redMat : aluMat);
-        card.position.set(i * 0.06 - 0.06, -0.22 + i * 0.22, 0);
+        const card = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.1, 0.72), i === 2 ? redMat : aluMat);
+        card.position.set(i * 0.05 - 0.05, -0.2 + i * 0.2, 0);
         prop.add(card);
       });
     }
@@ -1467,7 +1472,7 @@ export const MiniStudioHeader3D: React.FC<{
     let raf = 0;
     const render = (now: number) => {
       if (!renderer) return;
-      if (!reducedMotion) prop.rotation.y = Math.sin(now * 0.00075) * 0.28;
+      if (!reducedMotion) prop.rotation.y = Math.sin(now * 0.0007) * 0.22;
       renderer.render(scene, camera);
       if (!reducedMotion && !document.hidden) raf = window.requestAnimationFrame(render);
     };
@@ -1479,15 +1484,15 @@ export const MiniStudioHeader3D: React.FC<{
   }, [kind, reducedMotion]);
 
   return (
-    <section className="flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-3xl border border-[var(--border-hairline)] bg-[#16161B] p-5 text-white shadow-lg">
+    <section className="flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-2xs">
       <div className="min-w-0 flex-1 space-y-1.5">
-        <div className="editorial-kicker text-[#DC415F]">{kicker}</div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">{title}</h1>
-        <p className="max-w-2xl text-xs leading-relaxed text-zinc-300 sm:text-sm">{subtitle}</p>
+        <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">{kicker}</div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">{title}</h1>
+        <p className="max-w-2xl text-xs leading-relaxed text-[var(--ink-secondary)] sm:text-sm">{subtitle}</p>
       </div>
       <div
         ref={hostRef}
-        className="h-[104px] w-full shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-[#18171C] sm:w-[210px]"
+        className="h-[104px] w-full shrink-0 overflow-hidden rounded-2xl border border-[#DEDBD2] bg-[#F2EFE9] sm:w-[216px]"
       />
     </section>
   );

@@ -199,15 +199,15 @@ export const BuildHubView: React.FC<Props> = ({
   const failedNodes = nodes.filter((n) => !n.healthy);
 
   return (
-    <div className="env-workbench space-y-5 rounded-3xl p-1 sm:p-2">
-      {/* Layered Engineering Workbench Header */}
-      <div className="rounded-3xl border border-white/12 bg-[#16161B] p-5 text-white shadow-xl">
+    <div className="space-y-4">
+      {/* Calm Architectural Engineering Workbench Strip */}
+      <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="editorial-kicker text-[#DC415F]">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">
               03 / BUILD · ENGINEERING WORKBENCH
             </div>
-            <h1 className="mt-1 font-display text-2xl font-bold text-white">
+            <h1 className="mt-1 font-display text-2xl font-bold text-[var(--ink-primary)]">
               Playground, Isolated Database Studio, System Design, Git &amp; RAG
             </h1>
           </div>
@@ -230,7 +230,7 @@ export const BuildHubView: React.FC<Props> = ({
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
                   tab === item.id
                     ? 'bg-[#DC415F] text-white shadow-2xs'
-                    : 'border border-white/15 bg-white/5 text-zinc-200 hover:border-white/30'
+                    : 'border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:border-[#DC415F]/50 hover:text-[var(--ink-primary)]'
                 }`}
               >
                 {item.icon}
@@ -240,7 +240,7 @@ export const BuildHubView: React.FC<Props> = ({
           </div>
         </div>
         {projMsg && (
-          <div className="mt-3 rounded-xl border border-[#DC415F]/35 bg-[#DC415F]/15 px-3 py-2 text-xs font-semibold text-[#F5B0BE]">
+          <div className="mt-3 rounded-xl border border-[#DC415F]/35 bg-[#DC415F]/10 px-3 py-2 text-xs font-semibold text-[#B82E49] dark:text-[#F5B0BE]">
             {projMsg}
           </div>
         )}
