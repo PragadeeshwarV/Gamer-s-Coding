@@ -41,7 +41,18 @@ function isWebGLSupported(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   try {
     const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+    const gl = (canvas.getContext('webgl2') || canvas.getContext('webgl')) as
+      | WebGL2RenderingContext
+      | WebGLRenderingContext
+      | null;
+    if (!gl) return false;
+    // Release the probe context immediately so it never consumes a device context slot.
+    try {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // ignore missing extension
+    }
+    return true;
   } catch {
     return false;
   }
@@ -995,13 +1006,27 @@ export const Experience3DCinematic: React.FC<Props> = ({
     };
     window.addEventListener('resize', onResize);
 
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      setWebglFailed(true);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       envTex.dispose();
-      floor.geometry.dispose();
-      floorMat.dispose();
+      scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry?.dispose();
+        const material = mesh.material;
+        if (Array.isArray(material)) material.forEach((m) => m.dispose());
+        else material?.dispose();
+      });
       renderer.dispose();
+      if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss();
       if (renderer.domElement.parentNode === host) {
         host.removeChild(renderer.domElement);
       }
@@ -1034,7 +1059,7 @@ export const Experience3DCinematic: React.FC<Props> = ({
       )}
 
       {/* Subtle Discreet Skip Option (Opening Only) */}
-      <div className="relative z-10 flex items-center justify-between px-4 pt-4 sm:px-6 sm:pt-5">
+      <div className="relative z-10 flex items-center justify-between px-4 pb-0 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 sm:pt-[max(1.25rem,env(safe-area-inset-top))]">
         {sequence.isRare ? (
           <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#FBBF24]">
             Special Mayura Gala Entrance

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import confetti from 'canvas-confetti';
-import { ArrowRight, BookOpen, CheckCircle2, Compass, GraduationCap, Play, Search, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowRight, BookOpen, CheckCircle2, Compass, GraduationCap, Play, Search, Sparkles } from 'lucide-react';
 import { DSA_CURRICULUM } from '@shared/dsaCurriculum';
 import type { ExecutionTraceResponse, LearningLevel, ProgrammingLanguage } from '@shared/types';
 import { apiClient, type TopicGuideResponse } from '../services/api';
@@ -54,6 +54,8 @@ export const LearnAnythingView: React.FC<Props> = ({
   const [topicInput, setTopicInput] = useState('');
   const [guide, setGuide] = useState<TopicGuideResponse | null>(null);
   const [loadingGuide, setLoadingGuide] = useState(false);
+  const [guideError, setGuideError] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
   const [checkChoice, setCheckChoice] = useState<number | null>(null);
 
   // Live Python example inside custom topic guide
@@ -72,18 +74,24 @@ export const LearnAnythingView: React.FC<Props> = ({
       (t) => t.id === low || t.title.toLowerCase() === low || (low.length >= 4 && t.title.toLowerCase().includes(low))
     );
     if (matchedDsa && !['python', 'databases', 'web development', 'artificial intelligence', 'networking', 'operating systems'].includes(low)) {
+      setGuideError(null);
+      setRunError(null);
       setDsaTopicId(matchedDsa.id);
       setMode('dsa_lesson');
       return;
     }
 
     if (low === 'python') {
+      setGuideError(null);
+      setRunError(null);
       setDsaTopicId('variables');
       setMode('dsa_lesson');
       return;
     }
 
     setLoadingGuide(true);
+    setGuideError(null);
+    setRunError(null);
     setCheckChoice(null);
     setTrace(null);
     try {
@@ -91,6 +99,8 @@ export const LearnAnythingView: React.FC<Props> = ({
       setGuide(res);
       setCode(res.miniCode);
       setMode('explore');
+    } catch (err) {
+      setGuideError(err instanceof Error ? err.message : `Could not prepare a lesson for "${q}". Please try again.`);
     } finally {
       setLoadingGuide(false);
     }
@@ -99,11 +109,15 @@ export const LearnAnythingView: React.FC<Props> = ({
   const handleRunMiniCode = async () => {
     if (!code.trim()) return;
     setRunningCode(true);
+    setRunError(null);
     try {
       const res = await apiClient.executeTrace(code, 'python');
       setTrace(res);
       setStepIdx(0);
       onStepContextChange?.(code, 'python', res, 0, guide?.title);
+    } catch (err) {
+      setTrace(null);
+      setRunError(err instanceof Error ? err.message : 'Could not run that example. Please try again.');
     } finally {
       setRunningCode(false);
     }
@@ -199,6 +213,16 @@ export const LearnAnythingView: React.FC<Props> = ({
             </button>
           ))}
         </div>
+
+        {guideError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs text-[#7F1D1D]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+            <span>{guideError}</span>
+          </div>
+        )}
       </div>
 
       {/* Mode A: DSA Academy Lesson / Catalog */}
@@ -252,8 +276,8 @@ export const LearnAnythingView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => void handleRunMiniCode()}
-                  disabled={runningCode}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-bold text-white"
+                  disabled={runningCode || !code.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
                   {runningCode ? 'Running...' : 'Run & Animate'}
@@ -263,10 +287,22 @@ export const LearnAnythingView: React.FC<Props> = ({
                 code={code}
                 language="python"
                 activeLine={trace?.events[stepIdx]?.line}
-                onChange={setCode}
+                onChange={(next) => {
+                  setCode(next);
+                  setTrace(null);
+                }}
                 height="200px"
                 themeMode={themeMode}
               />
+              {runError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-2.5 text-xs text-[#7F1D1D]"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+                  <span>{runError}</span>
+                </div>
+              )}
               {trace && (
                 <ExecutionStageOrchestrator
                   trace={trace}

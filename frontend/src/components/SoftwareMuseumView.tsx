@@ -1,1070 +1,954 @@
-/**
- * Software Museum — Gamer's Coding
- *
- * Five interactive exhibits that explain how software works at a beginner level.
- * Each exhibit uses the existing design system (Tailwind CSS variables, Framer Motion,
- * SPRING_SNAPPY from themeTokens) and matches the professional tone of the rest of the app.
- *
- * Exhibits:
- *   1. How a CPU Executes Code   — fetch → decode → execute pipeline, step by step
- *   2. How Memory Works          — stack vs heap, with visual allocation / deallocation
- *   3. How Databases Store Data  — B-tree page structure and a simple SELECT simulation
- *   4. How Networks Communicate  — HTTP request/response with DNS, TCP handshake
- *   5. How AI Systems Learn      — gradient descent with an interactive loss curve
- *
- * Design decisions:
- *   - No cartoon graphics, no game mechanics, no confetti, no floating objects.
- *   - Every animation has a purpose: it illustrates the concept, not just decorates.
- *   - Reduced-motion respected throughout.
- *   - Self-contained state only — no backend calls needed.
- */
-
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
 import {
+  ArrowLeft,
   ArrowRight,
-  Binary,
-  Brain,
-  ChevronLeft,
-  ChevronRight,
-  CircuitBoard,
+  CheckCircle2,
+  Cpu,
   Database,
+  Globe,
+  HardDrive,
+  Layers,
+  Lock,
   Network,
+  Pause,
   Play,
   RotateCcw,
   Server,
+  Sparkles,
+  Terminal,
 } from 'lucide-react';
-import { SPRING_GENTLE, SPRING_SNAPPY } from '@engine/themeTokens';
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-interface ExhibitMeta {
-  id: string;
-  title: string;
-  tagline: string;
-  icon: React.ReactNode;
-  accentColor: string; // Tailwind class fragment for borders/badges
-  accentHex: string;
-}
-
-// ---------------------------------------------------------------------------
-// Exhibit catalogue
-// ---------------------------------------------------------------------------
-
-const EXHIBITS: ExhibitMeta[] = [
-  {
-    id: 'cpu',
-    title: 'How a CPU Executes Code',
-    tagline: 'The fetch–decode–execute cycle, one instruction at a time',
-    icon: <CircuitBoard className="h-5 w-5" />,
-    accentColor: 'border-[#1D4ED8]/30 text-[#1D4ED8] dark:text-[#93C5FD]',
-    accentHex: '#1D4ED8',
-  },
-  {
-    id: 'memory',
-    title: 'How Memory Works',
-    tagline: 'Stack frames grow and shrink; the heap holds everything else',
-    icon: <Binary className="h-5 w-5" />,
-    accentColor: 'border-[#7C3AED]/30 text-[#7C3AED] dark:text-[#C4B5FD]',
-    accentHex: '#7C3AED',
-  },
-  {
-    id: 'database',
-    title: 'How Databases Store Data',
-    tagline: 'B-tree pages, rows, and how a SELECT finds your record',
-    icon: <Database className="h-5 w-5" />,
-    accentColor: 'border-[#0891B2]/30 text-[#0891B2] dark:text-[#67E8F9]',
-    accentHex: '#0891B2',
-  },
-  {
-    id: 'network',
-    title: 'How Networks Communicate',
-    tagline: 'DNS lookup → TCP handshake → HTTP request → response',
-    icon: <Network className="h-5 w-5" />,
-    accentColor: 'border-[#059669]/30 text-[#059669] dark:text-[#6EE7B7]',
-    accentHex: '#059669',
-  },
-  {
-    id: 'ai',
-    title: 'How AI Systems Learn',
-    tagline: 'Gradient descent: nudging weights down the loss curve',
-    icon: <Brain className="h-5 w-5" />,
-    accentColor: 'border-[#D97706]/30 text-[#D97706] dark:text-[#FCD34D]',
-    accentHex: '#D97706',
-  },
-];
-
-// ---------------------------------------------------------------------------
-// Exhibit 1 — CPU
-// ---------------------------------------------------------------------------
-
-type CpuPhase = 'idle' | 'fetch' | 'decode' | 'execute' | 'writeback' | 'done';
-
-const CPU_PROGRAM = [
-  { asm: 'LOAD  R1, #5', description: 'Load the constant 5 into register R1', result: 'R1 = 5' },
-  { asm: 'LOAD  R2, #3', description: 'Load the constant 3 into register R2', result: 'R2 = 3' },
-  { asm: 'ADD   R3, R1, R2', description: 'Add R1 and R2, put the result in R3', result: 'R3 = 8' },
-  { asm: 'STORE R3, MEM[0]', description: 'Write R3\'s value to memory address 0', result: 'MEM[0] = 8' },
-  { asm: 'HALT', description: 'Stop execution', result: 'CPU halted' },
-];
-
-const CPU_PHASES: { phase: CpuPhase; label: string; detail: string }[] = [
-  { phase: 'fetch', label: 'Fetch', detail: 'The Program Counter (PC) points to the next instruction. The CPU reads that instruction from memory into the Instruction Register (IR).' },
-  { phase: 'decode', label: 'Decode', detail: 'The Control Unit breaks the instruction into parts: the operation (opcode) and the operands (registers or constants it needs).' },
-  { phase: 'execute', label: 'Execute', detail: 'The Arithmetic Logic Unit (ALU) performs the operation — loading a value, adding numbers, or comparing results.' },
-  { phase: 'writeback', label: 'Write Back', detail: 'The result is written back to a register or main memory. The Program Counter advances to the next instruction.' },
-];
-
-function CpuExhibit({ reducedMotion }: { reducedMotion: boolean }) {
-  const [instrIdx, setInstrIdx] = useState(0);
-  const [phaseIdx, setPhaseIdx] = useState(-1); // -1 = idle
-  const [registers, setRegisters] = useState({ R1: '—', R2: '—', R3: '—' });
-  const [mem, setMem] = useState<string>('—');
-  const [running, setRunning] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  const reset = useCallback(() => {
-    if (timerRef.current !== null) clearTimeout(timerRef.current);
-    setInstrIdx(0);
-    setPhaseIdx(-1);
-    setRegisters({ R1: '—', R2: '—', R3: '—' });
-    setMem('—');
-    setRunning(false);
-  }, []);
-
-  const advancePhase = useCallback(() => {
-    // Keep all state transitions at the callback level (never inside an updater)
-    // so React StrictMode's double-invocation of updaters cannot apply side
-    // effects twice.
-    const next = phaseIdx + 1;
-    if (next < CPU_PHASES.length) {
-      setPhaseIdx(next);
-      return;
-    }
-
-    const instr = CPU_PROGRAM[instrIdx];
-    if (instr) {
-      const updated = { ...registers };
-      if (instr.result.startsWith('R1')) updated.R1 = instr.result.split('= ')[1];
-      else if (instr.result.startsWith('R2')) updated.R2 = instr.result.split('= ')[1];
-      else if (instr.result.startsWith('R3')) updated.R3 = instr.result.split('= ')[1];
-      setRegisters(updated);
-      if (instr.result.startsWith('MEM')) setMem(instr.result.split('= ')[1]);
-    }
-    setPhaseIdx(-1); // idle between instructions
-    if (instrIdx + 1 >= CPU_PROGRAM.length) {
-      setRunning(false);
-    } else {
-      setInstrIdx(instrIdx + 1);
-    }
-  }, [phaseIdx, instrIdx, registers]);
-
-  useEffect(() => {
-    if (!running) return;
-    const delay = reducedMotion ? 180 : 820;
-    timerRef.current = window.setTimeout(advancePhase, delay);
-    return () => { if (timerRef.current !== null) clearTimeout(timerRef.current); };
-  }, [running, phaseIdx, advancePhase, reducedMotion]);
-
-  const currentPhase = phaseIdx >= 0 ? CPU_PHASES[phaseIdx] : null;
-  const currentInstr = CPU_PROGRAM[instrIdx];
-  const isDone = instrIdx >= CPU_PROGRAM.length - 1 && phaseIdx === -1 && registers.R3 !== '—';
-
-  return (
-    <div className="space-y-5">
-      <p className="text-sm text-[var(--ink-secondary)] leading-relaxed max-w-2xl">
-        Every program, no matter how complex, is broken into tiny instructions. The CPU runs the same four-step cycle billions of times per second to execute them all.
-      </p>
-
-      {/* Controls */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={running || isDone}
-          onClick={() => {
-            // Show the fetch phase immediately so the button never feels dead.
-            setPhaseIdx(0);
-            setRunning(true);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
-        >
-          <Play className="h-3.5 w-3.5" />
-          {isDone ? 'Program Complete' : running ? 'Running…' : 'Run Program'}
-        </button>
-        <button
-          type="button"
-          onClick={reset}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2 text-xs font-bold text-[var(--ink-primary)]"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reset
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {/* Instruction memory */}
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-          <div className="mb-3 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">Program Memory</div>
-          <div className="space-y-1">
-            {CPU_PROGRAM.map((instr, i) => (
-              <div
-                key={i}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 font-mono text-xs transition-colors ${
-                  i === instrIdx && running
-                    ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#93C5FD]'
-                    : i < instrIdx
-                    ? 'text-[var(--ink-secondary)] line-through opacity-50'
-                    : 'text-[var(--ink-primary)]'
-                }`}
-              >
-                <span className="w-5 text-right text-[9px] text-[var(--ink-secondary)]">{i}</span>
-                <span>{instr.asm}</span>
-                {i === instrIdx && running && (
-                  <span className="ml-auto text-[9px] font-bold uppercase text-[#1D4ED8]">← PC</span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* CPU pipeline + registers */}
-        <div className="space-y-3">
-          {/* Cycle phases */}
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-            <div className="mb-3 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">CPU Pipeline Cycle</div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {CPU_PHASES.map((p, i) => (
-                <div
-                  key={p.phase}
-                  className={`rounded-lg border px-2 py-2 text-center text-[10px] font-bold transition-all ${
-                    phaseIdx === i
-                      ? 'border-[#1D4ED8] bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#93C5FD]'
-                      : 'border-[var(--border-hairline)] text-[var(--ink-secondary)]'
-                  }`}
-                >
-                  {p.label}
-                </div>
-              ))}
-            </div>
-            <AnimatePresence mode="wait">
-              {currentPhase && (
-                <motion.div
-                  key={currentPhase.phase}
-                  initial={reducedMotion ? false : { opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={SPRING_SNAPPY}
-                  className="mt-3 rounded-xl bg-[#1D4ED8]/5 p-3 text-[11px] text-[var(--ink-primary)] leading-relaxed"
-                >
-                  <span className="font-bold text-[#1D4ED8] dark:text-[#93C5FD]">{currentPhase.label}: </span>
-                  {currentPhase.detail}
-                </motion.div>
-              )}
-              {!currentPhase && currentInstr && running && (
-                <motion.div
-                  key="instr"
-                  initial={reducedMotion ? false : { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.2 }}
-                  className="mt-3 text-[11px] text-[var(--ink-secondary)]"
-                >
-                  Executing: <span className="font-mono font-bold text-[var(--ink-primary)]">{currentInstr.asm}</span>
-                </motion.div>
-              )}
-              {isDone && (
-                <motion.div
-                  key="done"
-                  initial={reducedMotion ? false : { opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={SPRING_GENTLE}
-                  className="mt-3 rounded-xl border border-[#059669]/30 bg-[#ECFDF5] p-3 text-[11px] font-semibold text-[#065F46] dark:bg-[#022c22] dark:text-[#6EE7B7]"
-                >
-                  All instructions executed. The program ran to completion.
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Registers & Memory */}
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-            <div className="mb-3 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">Registers &amp; Memory</div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {Object.entries(registers).map(([k, v]) => (
-                <div key={k} className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-center">
-                  <div className="font-mono text-[10px] text-[var(--ink-secondary)]">{k}</div>
-                  <div className="mt-0.5 font-mono text-sm font-bold text-[var(--ink-primary)]">{v}</div>
-                </div>
-              ))}
-              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-center">
-                <div className="font-mono text-[10px] text-[var(--ink-secondary)]">MEM[0]</div>
-                <div className="mt-0.5 font-mono text-sm font-bold text-[var(--ink-primary)]">{mem}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Exhibit 2 — Memory (Stack & Heap)
-// ---------------------------------------------------------------------------
-
-interface StackFrame { fn: string; vars: Array<{ name: string; value: string }> }
-interface HeapBlock { id: number; label: string; size: number; freed: boolean }
-
-const MEMORY_STEPS: Array<{
-  label: string;
-  code: string;
-  explanation: string;
-  stack: StackFrame[];
-  heap: HeapBlock[];
-}> = [
-  {
-    label: 'Program starts',
-    code: 'def main():\n    x = 10',
-    explanation: 'main() is called. A new stack frame is created for it. The local variable x = 10 lives in that frame.',
-    stack: [{ fn: 'main()', vars: [{ name: 'x', value: '10' }] }],
-    heap: [],
-  },
-  {
-    label: 'Allocate on heap',
-    code: 'data = [1, 2, 3]  # list',
-    explanation: 'Lists in Python are heap-allocated objects. The variable "data" in the stack frame holds a reference (pointer) to the actual list object on the heap.',
-    stack: [{ fn: 'main()', vars: [{ name: 'x', value: '10' }, { name: 'data', value: '→ heap[0]' }] }],
-    heap: [{ id: 0, label: 'list [1,2,3]', size: 3, freed: false }],
-  },
-  {
-    label: 'Call a function',
-    code: 'def double(n):\n    result = n * 2',
-    explanation: 'Calling double() pushes a new frame onto the call stack. main() is paused; control passes to double(). Both frames exist simultaneously.',
-    stack: [
-      { fn: 'double(n=10)', vars: [{ name: 'n', value: '10' }, { name: 'result', value: '20' }] },
-      { fn: 'main()', vars: [{ name: 'x', value: '10' }, { name: 'data', value: '→ heap[0]' }] },
-    ],
-    heap: [{ id: 0, label: 'list [1,2,3]', size: 3, freed: false }],
-  },
-  {
-    label: 'Function returns',
-    code: '    return result\n# back in main()',
-    explanation: 'double() finishes. Its stack frame is popped and destroyed. main() resumes. The return value is passed back through the stack.',
-    stack: [{ fn: 'main()', vars: [{ name: 'x', value: '10' }, { name: 'data', value: '→ heap[0]' }, { name: 'y', value: '20' }] }],
-    heap: [{ id: 0, label: 'list [1,2,3]', size: 3, freed: false }],
-  },
-  {
-    label: 'Memory freed (GC)',
-    code: 'del data\n# garbage collected',
-    explanation: 'The reference to the list is removed. Python\'s garbage collector detects no more references exist and frees the heap block. In C/C++ you would call free() manually.',
-    stack: [{ fn: 'main()', vars: [{ name: 'x', value: '10' }, { name: 'y', value: '20' }] }],
-    heap: [{ id: 0, label: 'list [1,2,3]', size: 3, freed: true }],
-  },
-];
-
-function MemoryExhibit({ reducedMotion }: { reducedMotion: boolean }) {
-  const [step, setStep] = useState(0);
-  const current = MEMORY_STEPS[step];
-
-  return (
-    <div className="space-y-5">
-      <p className="text-sm text-[var(--ink-secondary)] leading-relaxed max-w-2xl">
-        Every running program uses two regions of memory. The <strong className="text-[var(--ink-primary)]">stack</strong> holds function call frames in a strict last-in-first-out order. The <strong className="text-[var(--ink-primary)]">heap</strong> holds objects that need to outlive a single function call.
-      </p>
-
-      {/* Step selector */}
-      <div className="flex flex-wrap items-center gap-2">
-        {MEMORY_STEPS.map((s, i) => (
-          <button
-            key={i}
-            type="button"
-            onClick={() => setStep(i)}
-            className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-              i === step
-                ? 'border-[#7C3AED] bg-[#7C3AED]/10 text-[#7C3AED] dark:text-[#C4B5FD]'
-                : 'border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[#7C3AED]/50'
-            }`}
-          >
-            {i + 1}. {s.label}
-          </button>
-        ))}
-      </div>
-
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={step}
-          initial={reducedMotion ? false : { opacity: 0, x: 12 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -12 }}
-          transition={SPRING_SNAPPY}
-          className="grid grid-cols-1 gap-4 md:grid-cols-3"
-        >
-          {/* Code */}
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[#0F172A] p-4">
-            <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#64748B]">Code</div>
-            <pre className="font-mono text-xs leading-relaxed text-[#E2E8F0] whitespace-pre-wrap">{current.code}</pre>
-          </div>
-
-          {/* Stack */}
-          <div className="rounded-2xl border border-[#7C3AED]/30 bg-[var(--bg-surface)] p-4">
-            <div className="mb-3 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#7C3AED] dark:text-[#C4B5FD]">
-              <Server className="h-3.5 w-3.5" />
-              Call Stack (LIFO)
-            </div>
-            <div className="space-y-2">
-              {[...current.stack].reverse().map((frame, fi) => (
-                <div
-                  key={fi}
-                  className={`rounded-xl border p-2.5 ${
-                    fi === 0
-                      ? 'border-[#7C3AED]/50 bg-[#7C3AED]/5'
-                      : 'border-[var(--border-hairline)] opacity-70'
-                  }`}
-                >
-                  <div className="mb-1 font-mono text-[10px] font-bold text-[#7C3AED] dark:text-[#C4B5FD]">{frame.fn}</div>
-                  {frame.vars.map((v) => (
-                    <div key={v.name} className="flex items-baseline gap-1 font-mono text-[11px]">
-                      <span className="text-[var(--ink-secondary)]">{v.name}</span>
-                      <span className="text-[var(--ink-secondary)]">=</span>
-                      <span className="font-semibold text-[var(--ink-primary)]">{v.value}</span>
-                    </div>
-                  ))}
-                </div>
-              ))}
-              {current.stack.length === 0 && (
-                <div className="text-center text-[11px] text-[var(--ink-secondary)]">Empty</div>
-              )}
-            </div>
-          </div>
-
-          {/* Heap */}
-          <div className="rounded-2xl border border-[#0891B2]/30 bg-[var(--bg-surface)] p-4">
-            <div className="mb-3 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#0891B2] dark:text-[#67E8F9]">
-              <Database className="h-3.5 w-3.5" />
-              Heap (dynamic)
-            </div>
-            <div className="space-y-2">
-              {current.heap.map((block) => (
-                <div
-                  key={block.id}
-                  className={`rounded-xl border p-2.5 transition-all ${
-                    block.freed
-                      ? 'border-dashed border-[#FCA5A5] bg-[#FEF2F2] opacity-60 dark:bg-[#3F0F0F]/40'
-                      : 'border-[#0891B2]/40 bg-[#0891B2]/5'
-                  }`}
-                >
-                  <div className="font-mono text-[10px] font-bold text-[#0891B2] dark:text-[#67E8F9]">
-                    heap[{block.id}]
-                  </div>
-                  <div className="font-mono text-xs text-[var(--ink-primary)]">{block.label}</div>
-                  {block.freed && (
-                    <div className="mt-1 text-[9px] font-bold uppercase text-[#DC2626]">freed / GC'd</div>
-                  )}
-                </div>
-              ))}
-              {current.heap.length === 0 && (
-                <div className="text-center text-[11px] text-[var(--ink-secondary)]">Empty</div>
-              )}
-            </div>
-          </div>
-        </motion.div>
-      </AnimatePresence>
-
-      {/* Explanation */}
-      <div className="rounded-2xl border border-[#7C3AED]/20 bg-[#F5F3FF] dark:bg-[#2E1065]/30 p-4 text-sm text-[var(--ink-primary)] leading-relaxed">
-        <span className="font-bold text-[#7C3AED] dark:text-[#C4B5FD]">Step {step + 1}: </span>
-        {current.explanation}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Exhibit 3 — Database B-tree
-// ---------------------------------------------------------------------------
-
-interface DbRow { id: number; name: string; score: number }
-
-const DB_ROWS: DbRow[] = [
-  { id: 1, name: 'Alice', score: 92 },
-  { id: 2, name: 'Bob', score: 78 },
-  { id: 3, name: 'Carol', score: 88 },
-  { id: 4, name: 'Dave', score: 95 },
-  { id: 5, name: 'Eve', score: 71 },
-  { id: 6, name: 'Frank', score: 83 },
-];
-
-type DbStep = 'idle' | 'parse' | 'plan' | 'scan' | 'found';
-
-const DB_QUERY = "SELECT name, score FROM students WHERE id = 4;";
-
-function DatabaseExhibit({ reducedMotion }: { reducedMotion: boolean }) {
-  const [step, setStep] = useState<DbStep>('idle');
-  const [scannedIdx, setScannedIdx] = useState(-1);
-  const [foundRow, setFoundRow] = useState<DbRow | null>(null);
-  const timerRef = useRef<number | null>(null);
-
-  const reset = () => {
-    if (timerRef.current !== null) clearTimeout(timerRef.current);
-    setStep('idle');
-    setScannedIdx(-1);
-    setFoundRow(null);
-  };
-
-  const runQuery = useCallback(() => {
-    if (step !== 'idle') { reset(); return; }
-    setStep('parse');
-    const delay = reducedMotion ? 100 : 700;
-    timerRef.current = window.setTimeout(() => {
-      setStep('plan');
-      timerRef.current = window.setTimeout(() => {
-        setStep('scan');
-        let idx = 0;
-        const scanNext = () => {
-          setScannedIdx(idx);
-          const row = DB_ROWS[idx];
-          if (row.id === 4) {
-            timerRef.current = window.setTimeout(() => {
-              setFoundRow(row);
-              setStep('found');
-            }, delay);
-          } else if (idx < DB_ROWS.length - 1) {
-            idx++;
-            timerRef.current = window.setTimeout(scanNext, delay);
-          }
-        };
-        timerRef.current = window.setTimeout(scanNext, delay);
-      }, delay);
-    }, delay);
-  }, [step, reducedMotion]);
-
-  useEffect(() => () => { if (timerRef.current !== null) clearTimeout(timerRef.current); }, []);
-
-  const stepInfo: Record<DbStep, { label: string; detail: string }> = {
-    idle: { label: 'Ready', detail: 'Enter a query to run the execution pipeline.' },
-    parse: { label: 'Parse', detail: 'The SQL parser tokenises your query, checks syntax, and builds a parse tree representing the logical operation.' },
-    plan: { label: 'Query Plan', detail: 'The query planner decides the fastest strategy. For a small table it chooses a sequential scan. With an index on "id" it would use a B-tree lookup directly.' },
-    scan: { label: 'Table Scan', detail: 'The storage engine reads pages from disk (or the buffer pool if cached). Each row is tested against the WHERE clause.' },
-    found: { label: 'Result', detail: `Row found. The database returns the projected columns (name, score) to the client and closes the cursor.` },
-  };
-
-  return (
-    <div className="space-y-5">
-      <p className="text-sm text-[var(--ink-secondary)] leading-relaxed max-w-2xl">
-        A relational database stores rows in fixed-size pages on disk. When you run a query, it goes through four stages before returning your data.
-      </p>
-
-      {/* Query */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[#0F172A] px-4 py-2.5 font-mono text-xs text-[#67E8F9]">
-          {DB_QUERY}
-        </div>
-        <button
-          type="button"
-          onClick={step === 'idle' ? runQuery : reset}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0891B2] px-4 py-2.5 text-xs font-bold text-white"
-        >
-          <Play className="h-3.5 w-3.5" />
-          {step === 'idle' ? 'Run Query' : 'Reset'}
-        </button>
-      </div>
-
-      {/* Pipeline indicator */}
-      <div className="flex items-center gap-1.5 flex-wrap">
-        {(['parse', 'plan', 'scan', 'found'] as const).map((s) => (
-          <React.Fragment key={s}>
-            <div
-              className={`rounded-lg border px-3 py-1 text-[11px] font-bold transition-all ${
-                step === s
-                  ? 'border-[#0891B2] bg-[#0891B2]/10 text-[#0891B2] dark:text-[#67E8F9]'
-                  : ['parse', 'plan', 'scan', 'found'].indexOf(s) < ['parse', 'plan', 'scan', 'found'].indexOf(step)
-                  ? 'border-[#059669]/30 bg-[#ECFDF5] text-[#059669] dark:bg-[#022c22] dark:text-[#6EE7B7]'
-                  : 'border-[var(--border-hairline)] text-[var(--ink-secondary)]'
-              }`}
-            >
-              {stepInfo[s].label}
-            </div>
-            {s !== 'found' && <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)]" />}
-          </React.Fragment>
-        ))}
-      </div>
-
-      {/* Detail */}
-      <div className="rounded-2xl border border-[#0891B2]/20 bg-[#ECFEFF]/50 dark:bg-[#083344]/30 p-3.5 text-sm text-[var(--ink-primary)] leading-relaxed">
-        <span className="font-bold text-[#0891B2] dark:text-[#67E8F9]">{stepInfo[step].label}: </span>
-        {stepInfo[step].detail}
-      </div>
-
-      {/* Table rows */}
-      <div className="overflow-x-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-        <table className="w-full border-collapse text-xs">
-          <thead>
-            <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-muted)]">
-              <th className="px-4 py-2.5 text-left font-bold text-[var(--ink-secondary)]">Page / Row</th>
-              <th className="px-4 py-2.5 text-left font-bold text-[var(--ink-secondary)]">id</th>
-              <th className="px-4 py-2.5 text-left font-bold text-[var(--ink-secondary)]">name</th>
-              <th className="px-4 py-2.5 text-left font-bold text-[var(--ink-secondary)]">score</th>
-            </tr>
-          </thead>
-          <tbody>
-            {DB_ROWS.map((row, i) => (
-              <tr
-                key={row.id}
-                className={`border-b border-[var(--border-hairline)] transition-colors ${
-                  foundRow?.id === row.id
-                    ? 'bg-[#059669]/10'
-                    : scannedIdx === i && step === 'scan'
-                    ? 'bg-[#0891B2]/8'
-                    : ''
-                }`}
-              >
-                <td className="px-4 py-2 font-mono text-[var(--ink-secondary)]">
-                  page {Math.floor(i / 2)} / row {i % 2}
-                  {scannedIdx === i && step === 'scan' && (
-                    <span className="ml-2 text-[9px] font-bold uppercase text-[#0891B2]">← scanning</span>
-                  )}
-                  {foundRow?.id === row.id && (
-                    <span className="ml-2 text-[9px] font-bold uppercase text-[#059669]">✓ match</span>
-                  )}
-                </td>
-                <td className="px-4 py-2 font-mono text-[var(--ink-primary)]">{row.id}</td>
-                <td className="px-4 py-2 text-[var(--ink-primary)]">{row.name}</td>
-                <td className="px-4 py-2 font-mono text-[var(--ink-primary)]">{row.score}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Result */}
-      {foundRow && (
-        <motion.div
-          initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={SPRING_GENTLE}
-          className="rounded-2xl border border-[#059669]/30 bg-[#ECFDF5] dark:bg-[#022c22]/40 p-4"
-        >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[#059669] mb-2">Query Result (1 row)</div>
-          <div className="font-mono text-sm text-[var(--ink-primary)]">
-            name: <strong>{foundRow.name}</strong> &nbsp;|&nbsp; score: <strong>{foundRow.score}</strong>
-          </div>
-        </motion.div>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Exhibit 4 — Network HTTP
-// ---------------------------------------------------------------------------
-
-type NetStep = 'idle' | 'dns' | 'tcp1' | 'tcp2' | 'tcp3' | 'request' | 'server' | 'response' | 'done';
-
-const NET_STEPS: Array<{ id: NetStep; from: string; to: string; label: string; detail: string; arrow: string }> = [
-  { id: 'dns', from: 'Browser', to: 'DNS Server', label: 'DNS Lookup', detail: 'The browser needs an IP address for "example.com". It asks a DNS resolver, which walks the domain hierarchy: Root → .com → example.com, returning 93.184.216.34.', arrow: '→' },
-  { id: 'tcp1', from: 'Browser', to: 'Server', label: 'TCP SYN', detail: 'TCP requires a 3-way handshake before any data moves. Step 1: the browser sends SYN (synchronise) to the server.', arrow: '→' },
-  { id: 'tcp2', from: 'Server', to: 'Browser', label: 'TCP SYN-ACK', detail: 'Step 2: the server replies SYN-ACK (synchronise-acknowledge), confirming it received the SYN and is ready.', arrow: '←' },
-  { id: 'tcp3', from: 'Browser', to: 'Server', label: 'TCP ACK', detail: 'Step 3: the browser sends ACK. The connection is now established. Data can flow reliably in both directions.', arrow: '→' },
-  { id: 'request', from: 'Browser', to: 'Server', label: 'HTTP GET /page', detail: 'The browser sends an HTTP request: method (GET), path (/page), headers (Host, Accept, etc.). TLS encrypts this if using HTTPS.', arrow: '→' },
-  { id: 'server', from: 'Server', to: 'Server', label: 'Server processes', detail: 'The server routes the request, runs application code, queries a database if needed, and builds the response body.', arrow: '⚙' },
-  { id: 'response', from: 'Server', to: 'Browser', label: 'HTTP 200 OK', detail: 'The server responds with a status code (200 OK), response headers (Content-Type, Cache-Control), and the body (HTML, JSON, etc.).', arrow: '←' },
-  { id: 'done', from: 'Browser', to: 'Browser', label: 'Render', detail: 'The browser parses the HTML, builds a DOM tree, requests any sub-resources (CSS, JS, images), and paints the page on screen.', arrow: '✓' },
-];
-
-function NetworkExhibit({ reducedMotion }: { reducedMotion: boolean }) {
-  const [activeIdx, setActiveIdx] = useState(-1);
-  const [playing, setPlaying] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  const reset = () => {
-    if (timerRef.current !== null) clearTimeout(timerRef.current);
-    setActiveIdx(-1);
-    setPlaying(false);
-  };
-
-  useEffect(() => {
-    if (!playing) return;
-    if (activeIdx >= NET_STEPS.length - 1) { setPlaying(false); return; }
-    const delay = reducedMotion ? 150 : 900;
-    timerRef.current = window.setTimeout(() => setActiveIdx((i) => i + 1), delay);
-    return () => { if (timerRef.current !== null) clearTimeout(timerRef.current); };
-  }, [playing, activeIdx, reducedMotion]);
-
-  const currentStep = activeIdx >= 0 ? NET_STEPS[activeIdx] : null;
-
-  return (
-    <div className="space-y-5">
-      <p className="text-sm text-[var(--ink-secondary)] leading-relaxed max-w-2xl">
-        When your browser requests a web page, it performs a carefully ordered sequence of steps before a single pixel appears on screen.
-      </p>
-
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => { setActiveIdx(-1); setPlaying(true); }}
-          disabled={playing}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#059669] px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
-        >
-          <Play className="h-3.5 w-3.5" />
-          {playing ? 'Running…' : 'Send Request'}
-        </button>
-        <button type="button" onClick={reset} className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-4 py-2 text-xs font-bold text-[var(--ink-primary)]">
-          <RotateCcw className="h-3.5 w-3.5" /> Reset
-        </button>
-      </div>
-
-      {/* Timeline */}
-      <div className="space-y-1.5">
-        {NET_STEPS.map((s, i) => (
-          <div
-            key={s.id}
-            className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-all ${
-              i === activeIdx
-                ? 'border-[#059669] bg-[#ECFDF5] dark:bg-[#022c22]/40'
-                : i < activeIdx
-                ? 'border-[#059669]/20 bg-[#F0FDF4]/50 dark:bg-[#022c22]/20 opacity-70'
-                : 'border-[var(--border-hairline)] opacity-50'
-            }`}
-          >
-            <span className="shrink-0 w-4 text-center text-[10px] font-bold text-[var(--ink-secondary)]">{i + 1}</span>
-            <span className={`font-mono text-[10px] rounded px-1.5 py-0.5 ${
-              s.arrow === '→' ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] dark:text-[#93C5FD]' :
-              s.arrow === '←' ? 'bg-[#059669]/10 text-[#059669] dark:text-[#6EE7B7]' :
-              'bg-[var(--bg-muted)] text-[var(--ink-secondary)]'
-            }`}>
-              {s.from} {s.arrow} {s.to}
-            </span>
-            <span className="text-xs font-semibold text-[var(--ink-primary)]">{s.label}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Detail panel */}
-      <AnimatePresence mode="wait">
-        {currentStep && (
-          <motion.div
-            key={currentStep.id}
-            initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={SPRING_SNAPPY}
-            className="rounded-2xl border border-[#059669]/25 bg-[#F0FDF4] dark:bg-[#022c22]/30 p-4 text-sm text-[var(--ink-primary)] leading-relaxed"
-          >
-            <span className="font-bold text-[#059669] dark:text-[#6EE7B7]">{currentStep.label}: </span>
-            {currentStep.detail}
-          </motion.div>
-        )}
-        {!playing && activeIdx < 0 && (
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] p-4 text-sm text-[var(--ink-secondary)]">
-            Click "Send Request" to watch each step of a real HTTP request.
-          </div>
-        )}
-        {!playing && activeIdx === NET_STEPS.length - 1 && (
-          <motion.div
-            key="complete"
-            initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={SPRING_GENTLE}
-            className="rounded-2xl border border-[#059669]/30 bg-[#ECFDF5] dark:bg-[#022c22]/40 p-4 text-sm font-semibold text-[#065F46] dark:text-[#6EE7B7]"
-          >
-            All 8 steps complete. The page is rendered in the browser.
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Exhibit 5 — AI / Gradient Descent
-// ---------------------------------------------------------------------------
-
-function sigmoid(x: number): number {
-  return 1 / (1 + Math.exp(-x));
-}
-
-function mse(pred: number, target: number): number {
-  return 0.5 * (pred - target) ** 2;
-}
-
-function AiExhibit({ reducedMotion }: { reducedMotion: boolean }) {
-  // A single-neuron regression: y = sigmoid(w * x + b), target = 0.8
-  const [weight, setWeight] = useState(0.1);
-  const [bias, setBias] = useState(0.0);
-  const [lossHistory, setLossHistory] = useState<number[]>([]);
-  const [training, setTraining] = useState(false);
-  const [epoch, setEpoch] = useState(0);
-  const timerRef = useRef<number | null>(null);
-  const stateRef = useRef({ w: 0.1, b: 0.0, ep: 0 });
-  const LR = 0.4;
-  const X = 1.0;
-  const TARGET = 0.8;
-  const MAX_EPOCHS = 40;
-
-  const reset = () => {
-    if (timerRef.current !== null) clearInterval(timerRef.current);
-    setTraining(false);
-    setWeight(0.1);
-    setBias(0.0);
-    setLossHistory([]);
-    setEpoch(0);
-    stateRef.current = { w: 0.1, b: 0.0, ep: 0 };
-  };
-
-  const train = useCallback(() => {
-    if (training) return;
-    setTraining(true);
-    stateRef.current = { w: weight, b: bias, ep: epoch };
-    const delay = reducedMotion ? 40 : 180;
-    timerRef.current = window.setInterval(() => {
-      const { w, b, ep } = stateRef.current;
-      if (ep >= MAX_EPOCHS) {
-        clearInterval(timerRef.current!);
-        setTraining(false);
-        return;
-      }
-      const pred = sigmoid(w * X + b);
-      const loss = mse(pred, TARGET);
-      // dL/dw = (pred - target) * pred * (1 - pred) * X
-      const dPred = pred * (1 - pred);
-      const dLoss = pred - TARGET;
-      const newW = w - LR * dLoss * dPred * X;
-      const newB = b - LR * dLoss * dPred;
-      stateRef.current = { w: newW, b: newB, ep: ep + 1 };
-      setWeight(newW);
-      setBias(newB);
-      setEpoch(ep + 1);
-      setLossHistory((prev) => [...prev, loss]);
-    }, delay);
-  }, [training, weight, bias, epoch, reducedMotion]);
-
-  useEffect(() => () => { if (timerRef.current !== null) clearInterval(timerRef.current); }, []);
-
-  const pred = sigmoid(weight * X + bias);
-  const currentLoss = mse(pred, TARGET);
-  const maxLoss = Math.max(...lossHistory, 0.3);
-  const svgW = 300;
-  const svgH = 90;
-  const points = lossHistory.map((l, i) => {
-    const x = (i / Math.max(1, MAX_EPOCHS - 1)) * svgW;
-    const y = svgH - (l / maxLoss) * svgH * 0.9 - 4;
-    return `${x},${y}`;
-  }).join(' ');
-
-  return (
-    <div className="space-y-5">
-      <p className="text-sm text-[var(--ink-secondary)] leading-relaxed max-w-2xl">
-        A neural network learns by repeatedly adjusting its parameters to reduce its prediction error. This exhibit shows a single neuron learning to output 0.8 from input 1.0 using <strong className="text-[var(--ink-primary)]">gradient descent</strong>.
-      </p>
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {/* Neuron diagram */}
-        <div className="rounded-2xl border border-[#D97706]/30 bg-[var(--bg-surface)] p-5 space-y-4">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#D97706] dark:text-[#FCD34D]">Neuron State</div>
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl border border-[#D97706]/40 bg-[#FFFBEB] dark:bg-[#451A03]/30 px-3 py-2 text-center min-w-[64px]">
-              <div className="text-[9px] text-[var(--ink-secondary)]">Input x</div>
-              <div className="font-mono text-lg font-bold text-[var(--ink-primary)]">1.0</div>
-            </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
-            <div className="flex-1 rounded-xl border-2 border-[#D97706]/50 bg-[#FFFBEB] dark:bg-[#451A03]/30 p-3 text-center">
-              <div className="text-[9px] text-[var(--ink-secondary)]">w·x + b → sigmoid</div>
-              <div className="font-mono text-xs text-[var(--ink-secondary)]">
-                {weight.toFixed(3)} × 1 + {bias.toFixed(3)}
-              </div>
-            </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
-            <div className="rounded-xl border border-[#D97706]/40 bg-[#FFFBEB] dark:bg-[#451A03]/30 px-3 py-2 text-center min-w-[64px]">
-              <div className="text-[9px] text-[var(--ink-secondary)]">Output ŷ</div>
-              <div className={`font-mono text-lg font-bold ${currentLoss < 0.005 ? 'text-[#059669]' : 'text-[var(--ink-primary)]'}`}>
-                {pred.toFixed(4)}
-              </div>
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-2 text-center text-xs">
-            <div className="rounded-lg bg-[var(--bg-muted)] p-2">
-              <div className="text-[9px] text-[var(--ink-secondary)]">Weight w</div>
-              <div className="font-mono font-bold text-[var(--ink-primary)]">{weight.toFixed(4)}</div>
-            </div>
-            <div className="rounded-lg bg-[var(--bg-muted)] p-2">
-              <div className="text-[9px] text-[var(--ink-secondary)]">Bias b</div>
-              <div className="font-mono font-bold text-[var(--ink-primary)]">{bias.toFixed(4)}</div>
-            </div>
-            <div className="rounded-lg bg-[var(--bg-muted)] p-2">
-              <div className="text-[9px] text-[var(--ink-secondary)]">Loss</div>
-              <div className={`font-mono font-bold ${currentLoss < 0.005 ? 'text-[#059669]' : 'text-[#D97706] dark:text-[#FCD34D]'}`}>
-                {currentLoss.toFixed(5)}
-              </div>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={train} disabled={training || epoch >= MAX_EPOCHS} className="flex-1 rounded-xl bg-[#D97706] py-2 text-xs font-bold text-white disabled:opacity-40">
-              {epoch === 0 ? 'Train' : epoch >= MAX_EPOCHS ? 'Converged' : 'Training…'}
-            </button>
-            <button type="button" onClick={reset} aria-label="Reset training" title="Reset training" className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)]">
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Loss curve */}
-        <div className="rounded-2xl border border-[#D97706]/30 bg-[var(--bg-surface)] p-5 space-y-3">
-          <div className="flex items-baseline justify-between">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#D97706] dark:text-[#FCD34D]">Loss Curve</div>
-            <div className="text-[11px] text-[var(--ink-secondary)]">Epoch {epoch}/{MAX_EPOCHS}</div>
-          </div>
-          <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full rounded-xl bg-[#0F172A]" style={{ minHeight: '90px' }}>
-            <line x1="0" y1={svgH} x2={svgW} y2={svgH} stroke="#334155" strokeWidth="1" />
-            <text x="2" y="10" fill="#94A3B8" fontSize="8">High loss</text>
-            <text x="2" y={svgH - 2} fill="#94A3B8" fontSize="8">Low loss</text>
-            {lossHistory.length > 1 && (
-              <polyline
-                points={points}
-                fill="none"
-                stroke="#F59E0B"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            )}
-            {lossHistory.length === 0 && (
-              <text x={svgW / 2} y={svgH / 2} fill="#475569" fontSize="9" textAnchor="middle" dominantBaseline="middle">
-                Press Train to see the loss decrease
-              </text>
-            )}
-          </svg>
-          <div className="space-y-2 text-xs text-[var(--ink-secondary)] leading-relaxed">
-            <p>Each epoch, the neuron measures how wrong it was (the <span className="text-[var(--ink-primary)] font-semibold">loss</span>), computes the gradient (direction of steepest increase), and moves the weight and bias a small step in the <em>opposite</em> direction.</p>
-            <p>Repeating this thousands of times is how a large language model learns from billions of examples.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Props & main component
-// ---------------------------------------------------------------------------
+import { DotMatrixWaveCanvas } from './scene3d/EditorialScenePrimitives';
 
 interface Props {
   reducedMotion: boolean;
 }
 
+type MuseumCategory = 'hardware' | 'systems' | 'data' | 'ai_cloud';
+
+interface ExhibitStep {
+  title: string;
+  caption: string;
+  layerTag: string;
+  activeNodeIndex: number;
+  metrics: Array<{ label: string; value: string }>;
+}
+
+interface ExhibitSpec {
+  id: string;
+  index: string;
+  category: MuseumCategory;
+  topology: 'pipeline' | 'memory' | 'grid' | 'tree' | 'ring' | 'globe' | 'lattice';
+  title: string;
+  subtitle: string;
+  summary: string;
+  failureCase: string;
+  accentHex: number;
+  icon: React.ReactNode;
+  steps: ExhibitStep[];
+  quiz: {
+    question: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  };
+}
+
+const EXHIBITS: ExhibitSpec[] = [
+  {
+    id: 'cpu-pipeline',
+    index: '01',
+    category: 'hardware',
+    topology: 'pipeline',
+    title: 'CPU & Instruction Pipeline',
+    subtitle: 'Fetch, decode, execute, write-back inside clocked silicon stages',
+    summary: 'Modern CPUs overlap multiple instructions simultaneously across pipeline stages instead of finishing one instruction completely before starting the next.',
+    failureCase: 'Branch misprediction flushes in-flight stages and wastes 12-20 clock cycles.',
+    accentHex: 0x32d583,
+    icon: <Cpu className="h-4 w-4" />,
+    steps: [
+      { title: 'Instruction Fetch (IF)', caption: 'Program Counter (PC) reads raw opcode bytes from L1 instruction cache.', layerTag: 'L1-I Cache -> IR', activeNodeIndex: 0, metrics: [{ label: 'L1 Hit', value: '~4 cycles' }, { label: 'Width', value: '64-bit' }] },
+      { title: 'Decode & Register Rename (ID)', caption: 'Control unit splits instruction into micro-ops and maps architectural registers.', layerTag: 'Decoder Unit', activeNodeIndex: 1, metrics: [{ label: 'Micro-ops', value: '4–6/cycle' }, { label: 'Hazards', value: 'Checked' }] },
+      { title: 'Execute / ALU (EX)', caption: 'Arithmetic Logic Unit computes sums, shifts, and memory addresses in parallel.', layerTag: 'ALU Cluster', activeNodeIndex: 2, metrics: [{ label: 'Latency', value: '1 cycle' }, { label: 'Temp', value: '62°C' }] },
+      { title: 'Commit & Write-Back (WB)', caption: 'Completed results retire in program order back to register file.', layerTag: 'Reorder Buffer', activeNodeIndex: 3, metrics: [{ label: 'IPC', value: '3.4' }, { label: 'Status', value: 'Retired' }] },
+    ],
+    quiz: {
+      question: 'Why does instruction pipelining boost CPU throughput without doubling clock speed?',
+      options: ['It removes RAM completely', 'Different pipeline stages process consecutive instructions concurrently', 'It skips decoding opcodes'],
+      correctIndex: 1,
+      explanation: 'Overlapping Fetch, Decode, Execute, and Write-Back allows multiple instructions to progress each clock tick.',
+    },
+  },
+  {
+    id: 'alu-logic-gates',
+    index: '02',
+    category: 'hardware',
+    topology: 'grid',
+    title: 'Logic Gates & ALU Silicon',
+    subtitle: 'Boolean NAND, XOR & Half-Adders forming binary computation',
+    summary: 'Every subtraction, hash, and floating-point shader reduces down to voltage rails switching billions of CMOS NAND/XOR transistors.',
+    failureCase: 'Integer overflow wraps two-complement bits silently when carry-out bit is discarded.',
+    accentHex: 0xc8f382,
+    icon: <Cpu className="h-4 w-4" />,
+    steps: [
+      { title: 'CMOS Voltage Rails', caption: '0V (LOW / 0) and 0.9V (HIGH / 1) switch pMOS and nMOS gates.', layerTag: 'Gate Oxide', activeNodeIndex: 0, metrics: [{ label: 'Node', value: '4nm' }, { label: 'Vcore', value: '0.92V' }] },
+      { title: 'XOR Sum + AND Carry', caption: 'A full-adder combines two XOR gates and two AND gates to add binary bits + carry-in.', layerTag: 'Adder Tree', activeNodeIndex: 1, metrics: [{ label: 'Bit Width', value: '64-bit' }, { label: 'Delay', value: '0.25ns' }] },
+      { title: 'Flag Register Update', caption: 'Zero, Negative, Overflow, and Carry flags update hardware condition codes.', layerTag: 'FLAGS Reg', activeNodeIndex: 2, metrics: [{ label: 'Zero Flag', value: 'ZF=0' }, { label: 'Carry', value: 'CF=1' }] },
+    ],
+    quiz: {
+      question: 'Which two gates form a minimal 1-bit Half-Adder?',
+      options: ['XOR for Sum and AND for Carry', 'OR for Sum and NOT for Carry', 'NOR only'],
+      correctIndex: 0,
+      explanation: '1+1 outputs Sum=0 (XOR) and Carry=1 (AND).',
+    },
+  },
+  {
+    id: 'memory-stack-heap',
+    index: '03',
+    category: 'hardware',
+    topology: 'memory',
+    title: 'Memory: Stack, Heap & Virtual Pages',
+    subtitle: 'LIFO call frames, dynamic allocations & MMU address translation',
+    summary: 'The stack moves a single pointer deterministically for function locals; the heap tracks free blocks across arbitrary lifetimes; virtual memory isolates every process.',
+    failureCase: 'Unbounded recursion exhausts stack guard pages cleanly via StackOverflow; leaked heap blocks trigger OOM killer.',
+    accentHex: 0x32d583,
+    icon: <Layers className="h-4 w-4" />,
+    steps: [
+      { title: 'Stack Frame Push', caption: 'Calling a function pushes return address and local variables onto contiguous high memory.', layerTag: 'RSP Frame', activeNodeIndex: 0, metrics: [{ label: 'Alloc Time', value: 'O(1)' }, { label: 'Guard', value: '8 MB' }] },
+      { title: 'Heap Block Allocation', caption: 'Dynamic objects request arena slabs from the allocator (malloc / GC heap).', layerTag: 'Heap Arena', activeNodeIndex: 1, metrics: [{ label: 'Alloc Time', value: 'Amortized' }, { label: 'Fragment', value: '4.1%' }] },
+      { title: 'TLB & Page Table Walk', caption: 'MMU translates virtual 4KB pages to physical DRAM frames via TLB cache.', layerTag: 'CR3 Page Table', activeNodeIndex: 2, metrics: [{ label: 'Page Size', value: '4 KB' }, { label: 'TLB Hit', value: '99.2%' }] },
+    ],
+    quiz: {
+      question: 'Why is stack allocation usually faster than general heap allocation?',
+      options: ['Stack memory lives inside SSD sectors', 'Stack only adjusts a contiguous stack pointer register', 'Heap variables cannot hold numbers'],
+      correctIndex: 1,
+      explanation: 'Pushing a stack frame moves SP monotonically, whereas heap allocation searches size bins and updates metadata.',
+    },
+  },
+  {
+    id: 'storage-ssd',
+    index: '04',
+    category: 'hardware',
+    topology: 'grid',
+    title: 'Storage, NVMe SSDs & File Systems',
+    subtitle: 'NAND flash blocks, wear leveling, inodes & write-ahead journals',
+    summary: 'SSDs erase entire multi-megabyte blocks before rewriting 4KB pages, coordinated by the Flash Translation Layer and OS filesystem journal.',
+    failureCase: 'Power loss mid-inode rewrite corrupts directory trees unless journalled (ext4/NTFS/WAL).',
+    accentHex: 0x60a5fa,
+    icon: <HardDrive className="h-4 w-4" />,
+    steps: [
+      { title: 'Page Cache Writeback', caption: 'OS buffers dirty 4KB pages in RAM before flushing async I/O queues.', layerTag: 'VFS Page Cache', activeNodeIndex: 0, metrics: [{ label: 'RAM Hit', value: '0.1 us' }, { label: 'Queue', value: 'NVMe 64' }] },
+      { title: 'NVMe Controller & FTL', caption: 'Controller maps logical LBA sectors to physical NAND dies with wear leveling.', layerTag: 'FTL Remap', activeNodeIndex: 1, metrics: [{ label: 'IOPS', value: '650k' }, { label: 'Wear', value: 'Balanced' }] },
+      { title: 'Journal Commit & Fsync', caption: 'Metadata journal entries fsync safely before updating pointer tables.', layerTag: 'EXT4 Journal', activeNodeIndex: 2, metrics: [{ label: 'Durability', value: 'fsync' }, { label: 'CRC32', value: 'Valid' }] },
+    ],
+    quiz: {
+      question: 'What guarantees durability if power fails halfway through saving a file?',
+      options: ['CPU L1 Cache', 'Write-ahead metadata journaling + fsync', 'Monitor refresh rate'],
+      correctIndex: 1,
+      explanation: 'Journaling writes intended metadata changes sequentially first so incomplete updates replay cleanly on reboot.',
+    },
+  },
+  {
+    id: 'os-kernel',
+    index: '05',
+    category: 'systems',
+    topology: 'ring',
+    title: 'Operating Systems & Kernel Rings',
+    subtitle: 'Privilege boundaries (Ring 3 vs Ring 0), syscalls & interrupts',
+    summary: 'User programs never touch disks or NICs directly; every I/O crosses an explicit syscall trap into Kernel Space where isolation and scheduling live.',
+    failureCase: 'Excessive tiny syscalls starve throughput via user/kernel context-switch TLB churn.',
+    accentHex: 0x32d583,
+    icon: <Server className="h-4 w-4" />,
+    steps: [
+      { title: 'Ring 3 User Space', caption: 'Applications run isolated with restricted virtual address spaces and unprivileged instructions.', layerTag: 'Ring 3 Sandbox', activeNodeIndex: 0, metrics: [{ label: 'Privilege', value: 'CPL=3' }, { label: 'Safety', value: 'Isolated' }] },
+      { title: 'SYSCALL Trap', caption: 'CPU saves user registers and enters kernel syscall table handler.', layerTag: 'Kernel Entry', activeNodeIndex: 1, metrics: [{ label: 'Overhead', value: '~120ns' }, { label: 'Table', value: 'sys_call' }] },
+      { title: 'Driver & Interrupt Handler', caption: 'Kernel dispatches DMA requests and schedules waiting threads upon IRQ.', layerTag: 'DMA / IRQ', activeNodeIndex: 2, metrics: [{ label: 'IRQ Wait', value: 'Async' }, { label: 'CPL', value: '0' }] },
+    ],
+    quiz: {
+      question: 'Why must user applications issue a syscall instead of reading raw disk sectors directly?',
+      options: ['Hardware prevents Ring 3 user code from corrupting other processes or storage', 'User code cannot call functions', 'Disks only speak JSON'],
+      correctIndex: 0,
+      explanation: 'Ring 0 kernel checks permissions, enforces filesystem ACLs, and serializes hardware access safely.',
+    },
+  },
+  {
+    id: 'threads-concurrency',
+    index: '06',
+    category: 'systems',
+    topology: 'pipeline',
+    title: 'Processes, Threads & Concurrency',
+    subtitle: 'Preemptive scheduling, mutex locks, atomics & event loops',
+    summary: 'Threads share process heap memory while keeping independent stacks, requiring atomic primitives, mutexes, or single-threaded async event loops to prevent races.',
+    failureCase: 'Lock acquisition order cycles (Thread A waits B, B waits A) freeze services in deadlock.',
+    accentHex: 0xa78bfa,
+    icon: <Layers className="h-4 w-4" />,
+    steps: [
+      { title: 'Scheduler Time Slice', caption: 'OS CFS/scheduler assigns runnable threads across CPU cores.', layerTag: 'Core Runqueue', activeNodeIndex: 0, metrics: [{ label: 'Quantum', value: '4 ms' }, { label: 'Switch', value: '~1.5 us' }] },
+      { title: 'Atomic CAS / Mutex', caption: 'Hardware Compare-And-Swap arbitrates shared state updates safely.', layerTag: 'LOCK CMPXCHG', activeNodeIndex: 1, metrics: [{ label: 'Race Check', value: 'Safe' }, { label: 'Contention', value: 'Low' }] },
+      { title: 'Async Event Loop (epoll/kqueue)', caption: 'Non-blocking I/O multiplexes thousands of sockets without extra thread stacks.', layerTag: 'Reactor Poll', activeNodeIndex: 2, metrics: [{ label: 'Sockets', value: '50k+' }, { label: 'Stacks', value: '1' }] },
+    ],
+    quiz: {
+      question: 'What differentiates two threads inside the same process from two separate processes?',
+      options: ['Threads share virtual address space and open descriptors; processes have isolated address spaces', 'Threads cannot run on multi-core CPUs', 'Processes share local variables'],
+      correctIndex: 0,
+      explanation: 'Threads share code, global variables, and heap memory while keeping separate stacks and register contexts.',
+    },
+  },
+  {
+    id: 'compilers-runtimes',
+    index: '07',
+    category: 'systems',
+    topology: 'pipeline',
+    title: 'Compilers, Bytecode & Runtimes',
+    subtitle: 'Lexing, ASTs, SSA IR optimization, JIT tiers & garbage collection',
+    summary: 'Source characters transform into tokens, Abstract Syntax Trees, SSA intermediate form, and either native machine code or JIT-compiled bytecode.',
+    failureCase: 'Unbounded object graphs trigger Stop-The-World GC pauses violating P99 tail latency SLAs.',
+    accentHex: 0xc8f382,
+    icon: <Terminal className="h-4 w-4" />,
+    steps: [
+      { title: 'Lexer & Parser -> AST', caption: 'Source text becomes structured syntax nodes with scope and type metadata.', layerTag: 'AST Graph', activeNodeIndex: 0, metrics: [{ label: 'Pass', value: 'Front-end' }, { label: 'Checks', value: 'Typecheck' }] },
+      { title: 'SSA IR Optimization', caption: 'Constant folding, dead code elimination, and loop unrolling optimize IR.', layerTag: 'LLVM / IR', activeNodeIndex: 1, metrics: [{ label: 'Folded', value: 'Dead code' }, { label: 'Inlined', value: 'Hot fns' }] },
+      { title: 'Machine Code & Runtime GC', caption: 'Emitter outputs ELF/PE binary or bytecode VM with generational GC.', layerTag: 'x86 / ARM64', activeNodeIndex: 2, metrics: [{ label: 'Target', value: 'Native' }, { label: 'GC', value: 'Generational' }] },
+    ],
+    quiz: {
+      question: 'What is the role of Intermediate Representation (IR) in modern compilers like LLVM?',
+      options: ['Displays UI themes', 'Decouples language front-ends from target CPU machine code optimization', 'Replaces RAM'],
+      correctIndex: 1,
+      explanation: 'Optimizers operate on a clean language/CPU-neutral SSA IR before lowering to x86, ARM, or WASM.',
+    },
+  },
+  {
+    id: 'networks-packets',
+    index: '08',
+    category: 'systems',
+    topology: 'globe',
+    title: 'Computer Networks & Packet Routing',
+    subtitle: 'DNS resolution, TCP 3-way handshake, congestion windows & BGP hops',
+    summary: 'Every packet hops dynamically across autonomous routers via IP headers while TCP guarantees ordered, lossless byte streams using ACKs and congestion control.',
+    failureCase: 'High packet loss collapses TCP congestion windows, causing head-of-line stalling.',
+    accentHex: 0x32d583,
+    icon: <Globe className="h-4 w-4" />,
+    steps: [
+      { title: 'DNS Lookup & Anycast', caption: 'Recursive resolver walks Root -> TLD -> Authoritative nameserver to return server IP.', layerTag: 'UDP :53 / DoH', activeNodeIndex: 0, metrics: [{ label: 'Cached TTL', value: '300s' }, { label: 'Lookup', value: '14ms' }] },
+      { title: 'TCP SYN / SYN-ACK / ACK', caption: 'Sequence numbers align and MTU / window scaling negotiate session capacity.', layerTag: 'L4 Transport', activeNodeIndex: 1, metrics: [{ label: 'RTT', value: '28ms' }, { label: 'Window', value: '64KB+' }] },
+      { title: 'TLS 1.3 & BGP Routing', caption: 'Submarine fiber and BGP tables route encrypted application frames globally.', layerTag: 'BGP + TLS', activeNodeIndex: 2, metrics: [{ label: 'Cipher', value: 'AES-GCM' }, { label: 'Hops', value: '9 AS' }] },
+    ],
+    quiz: {
+      question: 'Why does TCP use sequence numbers and acknowledgements (ACKs)?',
+      options: ['To compress PNG images', 'To reassemble out-of-order packets and retransmit lost segments', 'To bypass DNS'],
+      correctIndex: 1,
+      explanation: 'IP networks may reorder or drop packets; TCP sequence numbers allow exact reassembly and selective retransmission.',
+    },
+  },
+  {
+    id: 'browsers-dom',
+    index: '09',
+    category: 'systems',
+    topology: 'tree',
+    title: 'Web Browsers & DOM Rendering',
+    subtitle: 'HTML/CSSOM trees, Layout, Paint layers & GPU compositing',
+    summary: 'Browsers parse bytes into DOM + CSSOM trees, compute geometry during Layout, rasterize Paint records, and Composite GPU textures at 60/120 FPS.',
+    failureCase: 'Reading layout offsets inside tight animation loops triggers costly forced synchronous reflow.',
+    accentHex: 0x60a5fa,
+    icon: <Layers className="h-4 w-4" />,
+    steps: [
+      { title: 'DOM + CSSOM Trees', caption: 'HTML parser builds elements while CSS stylesheets resolve cascading rules.', layerTag: 'Render Tree', activeNodeIndex: 0, metrics: [{ label: 'Nodes', value: '1,240' }, { label: 'Cascade', value: 'Resolved' }] },
+      { title: 'Layout Geometry & Paint', caption: 'Box coordinates resolve x/y/width/height; paint commands group into layers.', layerTag: 'Layout Engine', activeNodeIndex: 1, metrics: [{ label: 'Budget', value: '16.6ms' }, { label: 'Reflow', value: 'Skipped' }] },
+      { title: 'GPU Compositor Thread', caption: 'Transforms and opacity animate on compositor textures without touching CPU main thread.', layerTag: 'GPU Compositor', activeNodeIndex: 2, metrics: [{ label: 'FPS', value: '120Hz' }, { label: 'GPU', value: 'Active' }] },
+    ],
+    quiz: {
+      question: 'Which CSS properties animate fastest because they skip Layout and Paint on the GPU compositor?',
+      options: ['width and margin-top', 'transform and opacity', 'border-width and font-size'],
+      correctIndex: 1,
+      explanation: 'Composite-only properties (`transform`, `opacity`) move already-rasterized layers on the GPU.',
+    },
+  },
+  {
+    id: 'apis-http',
+    index: '10',
+    category: 'systems',
+    topology: 'pipeline',
+    title: 'APIs, HTTP & Request Lifecycle',
+    subtitle: 'Reverse proxies, auth middleware, rate limits, FastAPI & WebSockets',
+    summary: 'Inbound API traffic passes edge TLS termination, rate-limiting buckets, Pydantic schema validation, database pools, and structured JSON/stream responses.',
+    failureCase: 'Unindexed N+1 endpoint queries exhaust DB connection pools under concurrency spikes.',
+    accentHex: 0x32d583,
+    icon: <Network className="h-4 w-4" />,
+    steps: [
+      { title: 'Edge Ingress & TLS Termination', caption: 'Load balancer validates TLS, sets X-Forwarded headers, and enforces request quotas.', layerTag: 'Reverse Proxy', activeNodeIndex: 0, metrics: [{ label: 'Proto', value: 'HTTP/2' }, { label: 'Rate', value: 'Safe' }] },
+      { title: 'Auth & Schema Validation', caption: 'Bearer hash lookup verifies user identity; strict schemas reject malformed inputs.', layerTag: 'Auth Guard', activeNodeIndex: 1, metrics: [{ label: 'Token', value: 'Verified' }, { label: 'IDOR', value: 'Blocked' }] },
+      { title: 'Service Pool & JSON Response', caption: 'Handler reads indexed data via pooled connection and serializes typed response.', layerTag: 'ASGI Worker', activeNodeIndex: 2, metrics: [{ label: 'P95', value: '18ms' }, { label: 'Status', value: '200 OK' }] },
+    ],
+    quiz: {
+      question: 'Why are user ownership checks enforced on backend API endpoints rather than only in frontend UI?',
+      options: ['Frontend runs faster', 'Anyone can invoke HTTP endpoints directly with curl/scripts bypassing the UI', 'Databases ignore SQL filters'],
+      correctIndex: 1,
+      explanation: 'Clients are untrusted; backend endpoints must always scope queries strictly to the authenticated user ID.',
+    },
+  },
+  {
+    id: 'databases-btrees',
+    index: '11',
+    category: 'data',
+    topology: 'tree',
+    title: 'Relational Databases & B-Trees',
+    subtitle: 'Slotted heap pages, balanced B+Trees, WAL & query planners',
+    summary: 'Relational engines store rows in disk pages and index keys inside shallow B+Trees so million-row lookups complete in 3-4 page reads.',
+    failureCase: 'Missing WHERE indexes force full sequential table scans across gigabytes of disk.',
+    accentHex: 0xc8f382,
+    icon: <Database className="h-4 w-4" />,
+    steps: [
+      { title: 'SQL Parser & Cost Planner', caption: 'Planner estimates row selectivity from column histograms and picks Index vs Seq Scan.', layerTag: 'Query Optimizer', activeNodeIndex: 0, metrics: [{ label: 'Plan', value: 'Index Scan' }, { label: 'Cost', value: '12.4' }] },
+      { title: 'B+Tree Traversal', caption: 'Root -> internal node -> leaf pointer locates matching Tuple ID in O(log N) page hops.', layerTag: 'B+Tree Index', activeNodeIndex: 1, metrics: [{ label: 'Depth', value: '3 levels' }, { label: 'Fanout', value: '~500' }] },
+      { title: 'Buffer Pool & Tuple Fetch', caption: 'Matching heap page is read from shared RAM buffers or fetched cleanly from disk.', layerTag: 'Buffer Pool', activeNodeIndex: 2, metrics: [{ label: 'Hit Ratio', value: '98.5%' }, { label: 'Rows', value: '14' }] },
+    ],
+    quiz: {
+      question: 'How many B+Tree levels typically index 100 million keys with a branching factor of ~500?',
+      options: ['Over 100 levels', 'Only 3–4 levels', '100 million levels'],
+      correctIndex: 1,
+      explanation: '500^3 = 125,000,000, meaning a 3-to-4 level balanced B+Tree finds any record in a handful of reads.',
+    },
+  },
+  {
+    id: 'caching-transactions',
+    index: '12',
+    category: 'data',
+    topology: 'memory',
+    title: 'Caching, Indexes & ACID Transactions',
+    subtitle: 'MVCC snapshots, Write-Ahead Logs (WAL), LRU caches & isolation',
+    summary: 'Transactions pair Write-Ahead Logging with Multi-Version Concurrency Control (MVCC) so readers never block writers while preserving ACID guarantees.',
+    failureCase: 'Cache stampede on hot expired key thunders straight into primary DB if unguarded.',
+    accentHex: 0x32d583,
+    icon: <Database className="h-4 w-4" />,
+    steps: [
+      { title: 'Write-Ahead Log (WAL)', caption: 'Changes append sequentially to WAL storage before random heap pages are dirtied.', layerTag: 'WAL Append', activeNodeIndex: 0, metrics: [{ label: 'Atomicity', value: 'ACID' }, { label: 'Durability', value: 'Synced' }] },
+      { title: 'MVCC Snapshot Visibility', caption: 'Each transaction sees consistent row versions stamped with txn IDs without read locks.', layerTag: 'MVCC Tuple', activeNodeIndex: 1, metrics: [{ label: 'Isolation', value: 'Snapshot' }, { label: 'Read Lock', value: 'Zero' }] },
+      { title: 'Cache-Aside & TTL Jitter', caption: 'Hot read keys serve from in-memory LRU cache with randomized jitter preventing stampedes.', layerTag: 'LRU Cache', activeNodeIndex: 2, metrics: [{ label: 'Speedup', value: '40x' }, { label: 'Eviction', value: 'LRU' }] },
+    ],
+    quiz: {
+      question: 'Why does MVCC allow readers to query rows concurrently without blocking active writers?',
+      options: ['It turns off transactions', 'Each row keeps immutable version visibility timestamps per snapshot', 'It stores data only in CSS'],
+      correctIndex: 1,
+      explanation: 'Transactions inspect row version xmin/xmax metadata consistent with their snapshot start timestamp.',
+    },
+  },
+  {
+    id: 'distributed-consensus',
+    index: '13',
+    category: 'data',
+    topology: 'ring',
+    title: 'Distributed Systems & Consensus',
+    subtitle: 'Raft leader election, quorums, partitions & idempotent retries',
+    summary: 'Multi-node clusters tolerate machine crashes using majority quorums (N/2 + 1) and Raft term leases so split-brain writes never diverge.',
+    failureCase: 'Non-idempotent payment retries during network partitions double-charge users.',
+    accentHex: 0x60a5fa,
+    icon: <Network className="h-4 w-4" />,
+    steps: [
+      { title: 'Leader Heartbeat & Terms', caption: 'One elected leader replicates AppendEntries logs across follower nodes.', layerTag: 'Raft Term #14', activeNodeIndex: 0, metrics: [{ label: 'Quorum', value: '3 / 5' }, { label: 'Heartbeat', value: '50ms' }] },
+      { title: 'Network Partition & Split Guard', caption: 'Minority side cannot reach quorum and rejects writes cleanly until healed.', layerTag: 'Partition Guard', activeNodeIndex: 1, metrics: [{ label: 'CAP Mode', value: 'CP Safe' }, { label: 'Split Brain', value: '0' }] },
+      { title: 'Idempotency Keys', caption: 'Retries replay cached outcome rather than duplicating side effects.', layerTag: 'Idempotent Log', activeNodeIndex: 2, metrics: [{ label: 'Duplicate', value: 'Ignored' }, { label: 'Exactly-1', value: 'Logical' }] },
+    ],
+    quiz: {
+      question: 'In a 5-node Raft cluster, what minimum quorum of nodes must acknowledge a write before commit?',
+      options: ['2 nodes', '3 nodes (majority)', 'All 5 always'],
+      correctIndex: 1,
+      explanation: 'A majority quorum of floor(5/2)+1 = 3 guarantees any two quorums overlap on at least one up-to-date node.',
+    },
+  },
+  {
+    id: 'cryptography-auth',
+    index: '14',
+    category: 'data',
+    topology: 'ring',
+    title: 'Cryptography, Auth & Zero-Trust',
+    subtitle: 'Argon2/bcrypt salted hashes, TLS 1.3 ECDHE & signed short-lived tokens',
+    summary: 'Passwords use slow memory/work-hardened hashes with unique salts; sessions rotate short-lived tokens and check permissions on every boundary.',
+    failureCase: 'Predictable secrets, missing IDOR checks, or plain SHA-256 without work factor expose accounts.',
+    accentHex: 0xfbbf24,
+    icon: <Lock className="h-4 w-4" />,
+    steps: [
+      { title: 'Salted Slow Key Derivation', caption: 'bcrypt/Argon2 adds per-user random salt and intentional CPU/memory work factor.', layerTag: 'Hash Boundary', activeNodeIndex: 0, metrics: [{ label: 'Algo', value: 'bcrypt' }, { label: 'Plaintext', value: 'Never' }] },
+      { title: 'Ephemeral ECDHE + AES-GCM', caption: 'Forward-secret session keys protect traffic even if long-term certs rotate later.', layerTag: 'TLS 1.3', activeNodeIndex: 1, metrics: [{ label: 'Forward Sec', value: 'Yes' }, { label: 'Integrity', value: 'AEAD' }] },
+      { title: 'Token Rotation & Scoped Ownership', caption: 'Refresh rotation revokes stolen sessions; resource queries verify owner userId.', layerTag: 'Zero Trust', activeNodeIndex: 2, metrics: [{ label: 'IDOR', value: 'Blocked' }, { label: 'TTL', value: '180s' }] },
+    ],
+    quiz: {
+      question: 'Why must user passwords use bcrypt or Argon2 rather than plain SHA-256?',
+      options: ['SHA-256 only works on integers', 'Plain SHA-256 executes billions of guesses/sec on GPUs; bcrypt/Argon2 add intentional cost + salt', 'bcrypt encrypts CSS'],
+      correctIndex: 1,
+      explanation: 'Slow salted KDFs raise the cost of brute-force cracking by orders of magnitude.',
+    },
+  },
+  {
+    id: 'git-internals',
+    index: '15',
+    category: 'ai_cloud',
+    topology: 'tree',
+    title: 'Git Internals & Content-Addressed DAG',
+    subtitle: 'Blobs, trees, commits & branch pointers inside a hash graph',
+    summary: 'Git is an immutable content-addressed database: every file is a hashed blob, directories are trees, and branches are lightweight 40-char commit pointers.',
+    failureCase: 'Force-pushing shared main rewrites DAG ancestry and strands teammate local branches.',
+    accentHex: 0x32d583,
+    icon: <Terminal className="h-4 w-4" />,
+    steps: [
+      { title: 'Blob Object Hashing', caption: 'File contents compress with zlib and address under SHA-1/SHA-256 digest.', layerTag: 'Object Store', activeNodeIndex: 0, metrics: [{ label: 'Type', value: 'Blob' }, { label: 'Dedup', value: 'Auto' }] },
+      { title: 'Tree & Commit DAG', caption: 'Commits snapshot entire directory trees with parent pointers forming an immutable DAG.', layerTag: 'Commit Node', activeNodeIndex: 1, metrics: [{ label: 'Parent', value: '1 or 2' }, { label: 'Immutable', value: 'Yes' }] },
+      { title: 'Branch Pointer & 3-Way Merge', caption: 'Merging traces common ancestor LCA cleanly across parallel DAG histories.', layerTag: 'HEAD -> ref', activeNodeIndex: 2, metrics: [{ label: 'Branch Move', value: '41 Bytes' }, { label: 'Safety', value: 'Reflog' }] },
+    ],
+    quiz: {
+      question: 'What actually happens internally when you create a new Git branch?',
+      options: ['Git copies every source file on disk twice', 'Git writes one small file containing the target commit hash', 'Git pushes to GitHub automatically'],
+      correctIndex: 1,
+      explanation: 'A Git branch is simply a movable pointer referencing an existing commit SHA in `.git/refs/heads/`.',
+    },
+  },
+  {
+    id: 'containers-cicd',
+    index: '16',
+    category: 'ai_cloud',
+    topology: 'grid',
+    title: 'Containers, Cloud & CI/CD Pipelines',
+    subtitle: 'Linux namespaces, cgroups, multi-stage builds & zero-downtime rollouts',
+    summary: 'Containers share the host kernel while isolating PIDs, network, and mounts via namespaces + cgroups; CI/CD builds immutable artifacts pushed behind healthchecks.',
+    failureCase: 'Running unpinned packages or ignoring healthchecks deploys broken builds directly to traffic.',
+    accentHex: 0x60a5fa,
+    icon: <Server className="h-4 w-4" />,
+    steps: [
+      { title: 'Multi-Stage Image Layers', caption: 'Build tools compile frontend assets first; tiny runtime copies only dist + API.', layerTag: 'OverlayFS', activeNodeIndex: 0, metrics: [{ label: 'Size', value: '-65%' }, { label: 'Immutable', value: 'SHA' }] },
+      { title: 'Namespaces & cgroup Quotas', caption: 'Kernel limits container CPU/RAM and isolates filesystem + process trees.', layerTag: 'Kernel Isolate', activeNodeIndex: 1, metrics: [{ label: 'Overhead', value: '<2%' }, { label: 'Mem Cap', value: 'Enforced' }] },
+      { title: 'Healthcheck Readiness & Cutover', caption: 'Traffic routes only after `/api/health` returns 200 DB-ready.', layerTag: 'Edge Router', activeNodeIndex: 2, metrics: [{ label: 'Downtime', value: '0s' }, { label: 'Rollback', value: 'Instant' }] },
+    ],
+    quiz: {
+      question: 'Unlike full Virtual Machines, how do Linux containers isolate processes lightly?',
+      options: ['By running inside browser localStorage', 'By sharing the host OS kernel while isolating via namespaces and cgroups', 'By emulating x86 BIOS per app'],
+      correctIndex: 1,
+      explanation: 'Containers avoid booting a separate guest OS kernel, keeping startup in milliseconds.',
+    },
+  },
+  {
+    id: 'neural-rag',
+    index: '17',
+    category: 'ai_cloud',
+    topology: 'lattice',
+    title: 'Neural Networks, Embeddings & RAG',
+    subtitle: 'Attention layers, dense vector spaces & citation-grounded retrieval',
+    summary: 'Transformers project tokens into semantic vectors; RAG indexes external knowledge chunks into vector space so generated answers stay grounded and citable.',
+    failureCase: 'Skipping chunk retrieval lets models fabricate confident unsupported facts (hallucination).',
+    accentHex: 0xc8f382,
+    icon: <Sparkles className="h-4 w-4" />,
+    steps: [
+      { title: 'Chunking & Vector Projection', caption: 'Documents split along semantic boundaries and embed into normalized floating-point coordinates.', layerTag: '192D / 768D', activeNodeIndex: 0, metrics: [{ label: 'Overlap', value: '120 ch' }, { label: 'Norm', value: 'L2=1.0' }] },
+      { title: 'Hybrid Cosine Retrieval', caption: 'Query vector ranks nearest chunks combining dense semantic + lexical token overlap.', layerTag: 'Top-K Search', activeNodeIndex: 1, metrics: [{ label: 'Similarity', value: 'Cosine' }, { label: 'Latency', value: '<8ms' }] },
+      { title: 'Grounded Synthesis + Citations', caption: 'Prompt binds strictly to retrieved chunks so every claim links back to `[1]`..`[K]`.', layerTag: 'RAG Prompt', activeNodeIndex: 2, metrics: [{ label: 'Citations', value: 'Verified' }, { label: 'Halluc.', value: 'Guarded' }] },
+    ],
+    quiz: {
+      question: 'Why does Retrieval-Augmented Generation (RAG) significantly reduce factual hallucinations?',
+      options: ['It increases model temperature to 2.0', 'It retrieves verifiable source chunks at query time and restricts answers to cited evidence', 'It deletes training weights'],
+      correctIndex: 1,
+      explanation: 'RAG grounds generation in real retrieved passages rather than relying solely on parametric memory.',
+    },
+  },
+];
+
+const Museum3DStage: React.FC<{
+  exhibit: ExhibitSpec;
+  activeStepIdx: number;
+  reducedMotion: boolean;
+}> = ({ exhibit, activeStepIdx, reducedMotion }) => {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [webglOk, setWebglOk] = useState(true);
+  const activeStepRef = useRef(activeStepIdx);
+  activeStepRef.current = activeStepIdx;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    let renderer: THREE.WebGLRenderer | null = null;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      setWebglOk(false);
+      return;
+    }
+
+    const scene = new THREE.Scene();
+    const w = host.clientWidth || 560;
+    const h = host.clientHeight || 300;
+    const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+    camera.position.set(0, 1.85, 5.8);
+    camera.lookAt(0, 0.1, 0);
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h);
+    host.innerHTML = '';
+    host.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.7));
+    const key = new THREE.DirectionalLight(0xffffff, 1.65);
+    key.position.set(4, 6, 4);
+    scene.add(key);
+
+    const rim = new THREE.PointLight(exhibit.accentHex, 3.6, 15);
+    rim.position.set(-3, 2.5, -2);
+    scene.add(rim);
+
+    const grid = new THREE.GridHelper(12, 20, exhibit.accentHex, 0x1e293b);
+    grid.position.y = -1.2;
+    (grid.material as THREE.Material).transparent = true;
+    (grid.material as THREE.Material).opacity = 0.28;
+    scene.add(grid);
+
+    const root = new THREE.Group();
+    scene.add(root);
+
+    const nodes: THREE.Mesh[] = [];
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.28 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9, roughness: 0.18 });
+    const activeMat = new THREE.MeshStandardMaterial({
+      color: exhibit.accentHex,
+      emissive: exhibit.accentHex,
+      emissiveIntensity: 0.45,
+      metalness: 0.35,
+      roughness: 0.2,
+    });
+
+    const nodeCount = Math.max(3, exhibit.steps.length);
+    for (let i = 0; i < nodeCount; i++) {
+      let mesh: THREE.Mesh;
+      if (exhibit.topology === 'pipeline') {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.95), i === 0 ? activeMat : baseMat);
+        mesh.position.set((i - (nodeCount - 1) / 2) * 1.35, 0, 0);
+      } else if (exhibit.topology === 'memory') {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.38, 1.35), i === 0 ? activeMat : chromeMat);
+        mesh.position.set(0, (i - (nodeCount - 1) / 2) * 0.56, 0);
+      } else if (exhibit.topology === 'tree') {
+        mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.46), i === 0 ? activeMat : chromeMat);
+        const angle = (i / nodeCount) * Math.PI * 1.4 - 0.7;
+        mesh.position.set(i === 0 ? 0 : Math.sin(angle) * 1.8, i === 0 ? 0.85 : -0.45, i === 0 ? 0 : Math.cos(angle) * 0.7);
+      } else if (exhibit.topology === 'globe') {
+        const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.92, 1), baseMat);
+        if (i === 0) root.add(core);
+        mesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), i === 0 ? activeMat : chromeMat);
+        const a = (i / nodeCount) * Math.PI * 2;
+        mesh.position.set(Math.cos(a) * 1.75, Math.sin(a * 2) * 0.45, Math.sin(a) * 1.75);
+      } else if (exhibit.topology === 'lattice') {
+        mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), i === 0 ? activeMat : chromeMat);
+        const a = (i / nodeCount) * Math.PI * 2;
+        mesh.position.set(Math.cos(a) * 1.45, (i - 1) * 0.38, Math.sin(a) * 1.45);
+      } else {
+        mesh = new THREE.Mesh(new THREE.TorusKnotGeometry(0.32, 0.1, 48, 8), i === 0 ? activeMat : chromeMat);
+        const a = (i / nodeCount) * Math.PI * 2;
+        mesh.position.set(Math.cos(a) * 1.45, 0, Math.sin(a) * 1.45);
+      }
+      root.add(mesh);
+      nodes.push(mesh);
+    }
+
+    let dragRotY = 0;
+    let dragRotX = 0;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    const onDown = (e: PointerEvent) => {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragRotY += (e.clientX - lastX) * 0.008;
+      dragRotX = Math.max(-0.6, Math.min(0.6, dragRotX + (e.clientY - lastY) * 0.005));
+      lastX = e.clientX;
+      lastY = e.clientY;
+    };
+    const onUp = () => {
+      dragging = false;
+    };
+
+    const canvas = renderer.domElement;
+    canvas.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp);
+
+    const onResize = () => {
+      const nw = host.clientWidth || 560;
+      const nh = host.clientHeight || 300;
+      camera.aspect = nw / nh;
+      camera.updateProjectionMatrix();
+      renderer?.setSize(nw, nh);
+    };
+    window.addEventListener('resize', onResize);
+
+    let raf = 0;
+    let t = 0;
+    const renderFrame = () => {
+      if (!renderer) return;
+      const targetIdx = activeStepRef.current % nodes.length;
+      nodes.forEach((m, idx) => {
+        const isTarget = idx === targetIdx;
+        m.material = isTarget ? activeMat : idx % 2 === 0 ? chromeMat : baseMat;
+        const s = isTarget ? 1.18 : 0.94;
+        m.scale.set(s, s, s);
+      });
+      if (!dragging && !reducedMotion) {
+        dragRotY += 0.005;
+      }
+      root.rotation.y = dragRotY;
+      root.rotation.x = dragRotX;
+      renderer.render(scene, camera);
+    };
+
+    renderFrame();
+    if (!reducedMotion) {
+      const loop = () => {
+        if (!document.hidden) {
+          t += 0.016;
+          if (nodes[activeStepRef.current % nodes.length]) {
+            nodes[activeStepRef.current % nodes.length].rotation.y = t * 0.7;
+          }
+          renderFrame();
+        }
+        raf = window.requestAnimationFrame(loop);
+      };
+      raf = window.requestAnimationFrame(loop);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      canvas.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('resize', onResize);
+      renderer?.dispose();
+    };
+  }, [exhibit.id, exhibit.accentHex, exhibit.topology, exhibit.steps.length, reducedMotion]);
+
+  if (!webglOk) {
+    return (
+      <div className="flex h-[260px] flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#090F0D] p-6 text-center text-slate-300">
+        {exhibit.icon}
+        <div className="mt-2 text-sm font-bold text-white">{exhibit.title} (2D Fallback)</div>
+        <p className="mt-1 max-w-sm text-xs text-slate-400">
+          Stage {activeStepIdx + 1}: {exhibit.steps[activeStepIdx]?.layerTag}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-[#080D0C]">
+      <div ref={hostRef} className="h-[260px] w-full cursor-grab active:cursor-grabbing sm:h-[310px]" />
+      <div className="pointer-events-none absolute top-3 left-3 rounded-lg border border-white/15 bg-black/65 px-2.5 py-1 font-mono text-[10px] font-bold text-[#C8F382] backdrop-blur-xs">
+        DRAG TO ORBIT · LAYER: {exhibit.steps[activeStepIdx]?.layerTag}
+      </div>
+    </div>
+  );
+};
+
 export const SoftwareMuseumView: React.FC<Props> = ({ reducedMotion }) => {
-  const [selectedId, setSelectedId] = useState<string>('cpu');
+  const [category, setCategory] = useState<'all' | MuseumCategory>('all');
+  const [selectedId, setSelectedId] = useState<string>(EXHIBITS[0].id);
+  const [stepIdx, setStepIdx] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [quizChoice, setQuizChoice] = useState<number | null>(null);
 
-  const selectedExhibit = EXHIBITS.find((e) => e.id === selectedId) ?? EXHIBITS[0];
-  const selectedIdx = EXHIBITS.findIndex((e) => e.id === selectedId);
+  const visibleExhibits = useMemo(
+    () => (category === 'all' ? EXHIBITS : EXHIBITS.filter((e) => e.category === category)),
+    [category]
+  );
 
-  const navigate = (direction: 'prev' | 'next') => {
-    const next = direction === 'next'
-      ? (selectedIdx + 1) % EXHIBITS.length
-      : (selectedIdx - 1 + EXHIBITS.length) % EXHIBITS.length;
-    setSelectedId(EXHIBITS[next].id);
+  const exhibit = useMemo(
+    () => EXHIBITS.find((e) => e.id === selectedId) || visibleExhibits[0] || EXHIBITS[0],
+    [selectedId, visibleExhibits]
+  );
+
+  const activeStep = exhibit.steps[stepIdx] || exhibit.steps[0];
+
+  useEffect(() => {
+    if (!playing || reducedMotion) return;
+    const id = window.setInterval(() => {
+      setStepIdx((prev) => (prev + 1) % exhibit.steps.length);
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [playing, reducedMotion, exhibit.steps.length]);
+
+  const selectExhibit = (id: string) => {
+    setSelectedId(id);
+    setStepIdx(0);
+    setPlaying(false);
+    setQuizChoice(null);
+  };
+
+  const currentIdxInVisible = Math.max(0, visibleExhibits.findIndex((e) => e.id === exhibit.id));
+
+  const stepRelativeExhibit = (delta: number) => {
+    if (!visibleExhibits.length) return;
+    const nextIdx = (currentIdxInVisible + delta + visibleExhibits.length) % visibleExhibits.length;
+    selectExhibit(visibleExhibits[nextIdx].id);
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-
-      {/* Header */}
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex items-center gap-2 rounded-xl border border-[#0F766E]/30 bg-[#F0FDFA] dark:bg-[#042F2E]/40 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#0F766E] dark:text-[#2DD4BF]">
-            <Server className="h-3.5 w-3.5" />
-            Software Museum
+    <div className="space-y-6 pb-8">
+      {/* Museum Architectural Header Band */}
+      <section className="overflow-hidden rounded-3xl border border-white/15 bg-obsidian-studio p-6 text-white shadow-xl sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl space-y-2">
+            <div className="editorial-kicker text-[#32D583]">
+              SOFTWARE MUSEUM · 17 INTERACTIVE ARCHITECTURE EXHIBITS
+            </div>
+            <h1 className="font-display text-2xl font-bold tracking-tight sm:text-4xl">
+              How software actually executes, from silicon gates to distributed systems.
+            </h1>
+            <p className="text-xs leading-relaxed text-slate-300 sm:text-sm">
+              Orbit real-time 3D hardware and system topologies, inspect failure modes, and step through execution layers across all 17 core computer science galleries.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 rounded-2xl border border-white/15 bg-black/50 px-3.5 py-2 font-mono text-xs">
+            <span className="text-[#C8F382]">{exhibit.index}</span>
+            <span className="text-slate-500">/</span>
+            <span>{String(EXHIBITS.length).padStart(2, '0')}</span>
           </div>
         </div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">
-          How Software Actually Works
-        </h1>
-        <p className="max-w-2xl text-sm text-[var(--ink-secondary)] leading-relaxed">
-          Five interactive exhibits that peel back the layers of a computer — from the instructions a CPU executes, through memory and databases, to how AI systems learn. No jargon, no assumed knowledge.
-        </p>
-      </div>
 
-      {/* Exhibit tabs — scrollable on mobile */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {EXHIBITS.map((exhibit) => (
-          <button
-            key={exhibit.id}
-            type="button"
-            onClick={() => setSelectedId(exhibit.id)}
-            className={`flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
-              selectedId === exhibit.id
-                ? 'border-[#0F766E] bg-[#0F766E] text-white'
-                : 'border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[#0F766E]/50 hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            {exhibit.icon}
-            <span className="hidden sm:inline">{exhibit.title}</span>
-            <span className="sm:hidden">{exhibit.title.split(' ')[1]}</span>
-          </button>
-        ))}
-      </div>
+        {/* Category Filter Strip */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'All 17 Exhibits' },
+                { id: 'hardware', label: '01 Hardware & Memory' },
+                { id: 'systems', label: '02 OS, Compilers & Web' },
+                { id: 'data', label: '03 Databases & Security' },
+                { id: 'ai_cloud', label: '04 Git, Cloud & AI/RAG' },
+              ] as const
+            ).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategory(cat.id)}
+                className={`rounded-xl px-3 py-1.5 font-mono text-[11px] font-bold transition-colors ${
+                  category === cat.id
+                    ? 'bg-[#C8F382] text-[#090F0D]'
+                    : 'border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
 
-      {/* Exhibit panel */}
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={selectedId}
-          initial={reducedMotion ? false : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={SPRING_GENTLE}
-          className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-xs"
-        >
-          {/* Exhibit header */}
-          <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${selectedExhibit.accentColor}`}>
-                {selectedExhibit.icon}
-                Exhibit {selectedIdx + 1} of {EXHIBITS.length}
-              </div>
-              <h2 className="font-display text-xl font-bold text-[var(--ink-primary)]">{selectedExhibit.title}</h2>
-              <p className="text-xs text-[var(--ink-secondary)]">{selectedExhibit.tagline}</p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => stepRelativeExhibit(-1)}
+              aria-label="Previous exhibit"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/5 text-white hover:bg-white/15"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => stepRelativeExhibit(1)}
+              aria-label="Next exhibit"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/5 text-white hover:bg-white/15"
+            >
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* HOLM-inspired Horizontal Filmstrip Exhibit Selector */}
+        <div className="mt-4 flex gap-2.5 overflow-x-auto pb-2">
+          {visibleExhibits.map((item) => {
+            const active = item.id === exhibit.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectExhibit(item.id)}
+                className={`flex min-w-[205px] shrink-0 flex-col justify-between rounded-2xl border p-3.5 text-left transition-all ${
+                  active
+                    ? 'border-[#C8F382] bg-[#0F7E5C]/25 shadow-lg'
+                    : 'border-white/10 bg-black/35 hover:border-white/30'
+                }`}
+              >
+                <div className="flex items-center justify-between font-mono text-[10px] font-bold">
+                  <span className={active ? 'text-[#C8F382]' : 'text-[#32D583]'}>{item.index}</span>
+                  {item.icon}
+                </div>
+                <div className="mt-2 font-display text-xs font-bold text-white">{item.title}</div>
+                <div className="mt-1 line-clamp-1 text-[10px] text-slate-400">{item.subtitle}</div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Main Two-Column Exhibit Inspector */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-7">
+          <Museum3DStage exhibit={exhibit} activeStepIdx={stepIdx} reducedMotion={reducedMotion} />
+
+          {/* Step Transport Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPlaying((p) => !p)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F7E5C] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0B5D44]"
+              >
+                {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {playing ? 'Pause Cycle' : 'Animate Pipeline'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaying(false);
+                  setStepIdx((prev) => (prev + 1) % exhibit.steps.length);
+                }}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-semibold text-[var(--ink-primary)]"
+              >
+                Next Stage
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlaying(false);
+                  setStepIdx(0);
+                }}
+                aria-label="Reset stages"
+                className="rounded-xl border border-[var(--border-hairline)] p-2 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-label="Previous exhibit"
-                onClick={() => navigate('prev')}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Next exhibit"
-                onClick={() => navigate('next')}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
+            <span className="font-mono text-xs text-[var(--ink-secondary)]">
+              Stage {stepIdx + 1} / {exhibit.steps.length}
+            </span>
+          </div>
+
+          {/* Interactive Stage Timeline */}
+          <div className="space-y-2">
+            {exhibit.steps.map((st, idx) => {
+              const active = idx === stepIdx;
+              return (
+                <button
+                  key={st.title}
+                  type="button"
+                  onClick={() => {
+                    setPlaying(false);
+                    setStepIdx(idx);
+                  }}
+                  className={`flex w-full items-start justify-between gap-4 rounded-2xl border p-4 text-left transition-all ${
+                    active
+                      ? 'border-[#0F7E5C] bg-[#0F7E5C]/8 dark:bg-[#32D583]/10'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-slate-400/50'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold text-[#0F7E5C] dark:text-[#32D583]">
+                      <span>STAGE 0{idx + 1}</span>
+                      <span>·</span>
+                      <span>{st.layerTag}</span>
+                    </div>
+                    <div className="mt-1 font-display text-sm font-bold text-[var(--ink-primary)]">
+                      {st.title}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">{st.caption}</p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {st.metrics.map((m) => (
+                      <span
+                        key={m.label}
+                        className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-primary)]"
+                      >
+                        {m.label}: <strong>{m.value}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right Column: Engineering Specification, Failure Mode & Concept Check */}
+        <div className="space-y-4 lg:col-span-5">
+          <div className="bg-arch-grid rounded-3xl border border-[var(--border-hairline)] p-5 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="editorial-kicker text-[#0F7E5C] dark:text-[#32D583]">
+                EXHIBIT {exhibit.index} · ARCHITECTURE BRIEF
+              </span>
+              <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[var(--ink-secondary)]">
+                {exhibit.category.replace('_', ' ')}
+              </span>
+            </div>
+
+            <h2 className="font-display text-2xl font-bold text-[var(--ink-primary)]">{exhibit.title}</h2>
+            <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">{exhibit.summary}</p>
+
+            <div className="rounded-2xl border border-[#F59E0B]/35 bg-[#FFFBEB]/70 p-3.5 text-xs text-[#78350F] dark:bg-[#451A03]/40 dark:text-[#FDE68A]">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-wider">
+                Common Production Failure Mode
+              </div>
+              <p className="mt-1 leading-relaxed">{exhibit.failureCase}</p>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+              <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ink-secondary)]">
+                Active Inspection Readout
+              </div>
+              <div className="mt-2 font-display text-sm font-bold text-[var(--ink-primary)]">
+                {activeStep.title}
+              </div>
+              <p className="mt-1 text-xs text-[var(--ink-secondary)]">{activeStep.caption}</p>
             </div>
           </div>
 
-          {/* Exhibit content */}
-          {selectedId === 'cpu' && <CpuExhibit reducedMotion={reducedMotion} />}
-          {selectedId === 'memory' && <MemoryExhibit reducedMotion={reducedMotion} />}
-          {selectedId === 'database' && <DatabaseExhibit reducedMotion={reducedMotion} />}
-          {selectedId === 'network' && <NetworkExhibit reducedMotion={reducedMotion} />}
-          {selectedId === 'ai' && <AiExhibit reducedMotion={reducedMotion} />}
-        </motion.div>
-      </AnimatePresence>
+          {/* Interactive Concept Verification */}
+          <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <div className="editorial-kicker text-[#0F7E5C] dark:text-[#32D583]">
+              ARCHITECTURE CONCEPT CHECK
+            </div>
+            <p className="text-sm font-semibold text-[var(--ink-primary)]">{exhibit.quiz.question}</p>
+            <div className="space-y-2">
+              {exhibit.quiz.options.map((opt, idx) => {
+                const picked = quizChoice === idx;
+                const correct = idx === exhibit.quiz.correctIndex;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setQuizChoice(idx)}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${
+                      picked
+                        ? correct
+                          ? 'border-[#10B981] bg-[#ECFDF5] text-[#065F46] dark:bg-[#064E3B]/40 dark:text-[#A7F3D0]'
+                          : 'border-[#EF4444] bg-[#FEF2F2] text-[#991B1B] dark:bg-[#7F1D1D]/40 dark:text-[#FECACA]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)] hover:border-slate-400'
+                    }`}
+                  >
+                    <span>{opt}</span>
+                    {picked && correct && <CheckCircle2 className="h-4 w-4 shrink-0 text-[#10B981]" />}
+                  </button>
+                );
+              })}
+            </div>
+            {quizChoice !== null && (
+              <p className="rounded-xl bg-[var(--bg-muted)] p-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
+                {exhibit.quiz.explanation}
+              </p>
+            )}
+          </div>
 
-      {/* Dot pagination */}
-      <div className="flex justify-center gap-2">
-        {EXHIBITS.map((e, i) => (
-          <button
-            key={e.id}
-            type="button"
-            aria-label={`Go to ${e.title}`}
-            onClick={() => setSelectedId(e.id)}
-            className={`h-2 rounded-full transition-all ${
-              i === selectedIdx ? 'w-6 bg-[#0F766E]' : 'w-2 bg-[var(--border-hairline)]'
-            }`}
-          />
-        ))}
+          <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#090F0D] p-4 text-white">
+            <div className="flex items-center justify-between font-mono text-[10px] text-[#32D583]">
+              <span>LIVE HARDWARE TOPOLOGY WAVE</span>
+              <span>17 / 17 ARCHIVED</span>
+            </div>
+            <DotMatrixWaveCanvas reducedMotion={reducedMotion} height={74} className="mt-2" />
+          </div>
+        </div>
       </div>
     </div>
   );

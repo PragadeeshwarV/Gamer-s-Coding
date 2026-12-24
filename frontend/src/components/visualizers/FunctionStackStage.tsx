@@ -10,14 +10,19 @@ interface Props {
   reducedMotion?: boolean;
 }
 
-const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[] }> = ({ stack }) => {
+const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[]; reducedMotion?: boolean }> = ({
+  stack,
+  reducedMotion = false,
+}) => {
   const mountRef = useRef<HTMLDivElement>(null);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
+    setWebglUnavailable(false);
 
-    const width = container.clientWidth || 360;
+    const width = Math.max(240, container.clientWidth || 360);
     const height = 210;
 
     const scene = new THREE.Scene();
@@ -31,10 +36,11 @@ const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[] }> = ({ stack }) =>
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true });
     } catch {
+      setWebglUnavailable(true);
       return;
     }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -61,27 +67,68 @@ const ThreeStackView: React.FC<{ stack: StackFrameSnapshot[] }> = ({ stack }) =>
 
     let rafId = 0;
     let angle = 0;
-    const animate = () => {
-      angle += 0.008;
+    const renderFrame = () => {
       meshes.forEach((m, i) => {
         m.rotation.y = Math.sin(angle + i * 0.2) * 0.25;
       });
       renderer.render(scene, camera);
-      rafId = requestAnimationFrame(animate);
     };
-    animate();
+    const animate = () => {
+      rafId = 0;
+      if (document.hidden) return;
+      angle += 0.008;
+      renderFrame();
+      rafId = window.requestAnimationFrame(animate);
+    };
+    const start = () => {
+      if (reducedMotion || document.hidden || rafId) return;
+      rafId = window.requestAnimationFrame(animate);
+    };
+
+    // Always draw one static frame; only loop when motion is allowed and the tab is visible.
+    renderFrame();
+    start();
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else {
+        start();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      meshes.forEach((mesh) => {
+        mesh.geometry.dispose();
+        const material = mesh.material;
+        if (Array.isArray(material)) material.forEach((m) => m.dispose());
+        else material.dispose();
+      });
       renderer.dispose();
+      if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
-  }, [stack]);
+  }, [stack, reducedMotion]);
 
   return (
     <div className="space-y-1.5">
-      <div ref={mountRef} className="h-[210px] w-full overflow-hidden rounded-lg border border-[#FDBA74]" />
+      <div className="relative h-[210px] w-full overflow-hidden rounded-lg border border-[#FDBA74]">
+        <div ref={mountRef} className="h-full w-full" />
+        {webglUnavailable && (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#FAF8F5] px-4 text-center text-xs text-[#7C2D12]">
+            3D stack preview is unavailable on this device. Switch back to 2D Cards View to inspect the call stack.
+          </div>
+        )}
+      </div>
       <p className="text-[11px] text-[#7C2D12]">
         3D Call Stack Depth: Each stacked block is an active function frame (orange = currently executing top frame).
+        {reducedMotion ? ' Static preview (reduced motion is on).' : ''}
       </p>
     </div>
   );
@@ -115,7 +162,7 @@ export const FunctionStackStage: React.FC<Props> = ({ stack, reducedMotion }) =>
       </div>
 
       {show3D ? (
-        <ThreeStackView stack={stack} />
+        <ThreeStackView stack={stack} reducedMotion={reducedMotion} />
       ) : (
         <div className="flex flex-col-reverse gap-2.5">
           <AnimatePresence>

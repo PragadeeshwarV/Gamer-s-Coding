@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
   AlertTriangle,
@@ -74,6 +74,7 @@ export const DsaAcademyView: React.FC<Props> = ({
   const [trace, setTrace] = useState<ExecutionTraceResponse | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
   const [running, setRunning] = useState(false);
+  const runLessonReqRef = useRef(0);
 
   // Quick note inside lesson
   const [noteOpen, setNoteOpen] = useState(false);
@@ -97,6 +98,7 @@ export const DsaAcademyView: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
+    runLessonReqRef.current += 1;
     setCode(activeLesson.code);
     setTrace(null);
     setStepIdx(0);
@@ -123,14 +125,25 @@ export const DsaAcademyView: React.FC<Props> = ({
   }, [categoryFilter, searchQuery]);
 
   const handleRunLessonCode = async () => {
+    const reqId = ++runLessonReqRef.current;
+    const lessonId = activeLesson.id;
     setRunning(true);
+    setNotice(null);
+    setTrace(null);
+    setStepIdx(0);
     try {
       const res = await apiClient.executeTrace(code, 'python');
+      if (reqId !== runLessonReqRef.current) return;
       setTrace(res);
       setStepIdx(0);
       onStepContextChange?.(code, 'python', res, 0, activeLesson.title);
+    } catch (err) {
+      if (reqId !== runLessonReqRef.current) return;
+      setTrace(null);
+      onStepContextChange?.(code, 'python', null, 0, activeLesson.title);
+      setNotice(err instanceof Error ? `Could not run "${lessonId}": ${err.message}` : `Could not run "${lessonId}".`);
     } finally {
-      setRunning(false);
+      if (reqId === runLessonReqRef.current) setRunning(false);
     }
   };
 
@@ -437,7 +450,13 @@ export const DsaAcademyView: React.FC<Props> = ({
                 language="python"
                 activeLine={trace?.events[stepIdx]?.line}
                 errorLine={trace?.error?.line}
-                onChange={setCode}
+                onChange={(next) => {
+                  setCode(next);
+                  runLessonReqRef.current += 1;
+                  setTrace(null);
+                  setStepIdx(0);
+                  onStepContextChange?.(next, 'python', null, 0, activeLesson.title);
+                }}
                 themeMode={themeMode}
               />
             </div>

@@ -23,14 +23,17 @@ def _run_windows_ocr(image_path: Path) -> str:
     ps_bin = shutil.which("powershell") or shutil.which("pwsh")
     if not ps_bin:
         return ""
-    proc = subprocess.run(
-        [ps_bin, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(WIN_OCR_SCRIPT), "-ImagePath", str(image_path)],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        encoding="utf-8",
-        errors="replace",
-    )
+    try:
+        proc = subprocess.run(
+            [ps_bin, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(WIN_OCR_SCRIPT), "-ImagePath", str(image_path)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
     if proc.returncode == 0:
         return proc.stdout.strip()
     return ""
@@ -40,14 +43,17 @@ def _run_tesseract_ocr(image_path: Path) -> str:
     tess = shutil.which("tesseract")
     if not tess:
         return ""
-    proc = subprocess.run(
-        [tess, str(image_path), "stdout", "--psm", "6"],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        encoding="utf-8",
-        errors="replace",
-    )
+    try:
+        proc = subprocess.run(
+            [tess, str(image_path), "stdout", "--psm", "6"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
     if proc.returncode == 0:
         return proc.stdout.strip()
     return ""

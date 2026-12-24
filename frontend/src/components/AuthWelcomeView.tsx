@@ -43,8 +43,8 @@ const HIGHLIGHTS = [
   },
   {
     icon: Compass,
-    title: 'Structured Career Roadmaps & Mayura AI',
-    desc: 'Guided lessons, persistent AI tutoring chats, bookmarks, and synced study notes.',
+    title: 'Structured Career Roadmaps & AI Mentor',
+    desc: 'Guided lessons, RAG-grounded AI tutoring chats, bookmarks, and synced study notes.',
   },
   {
     icon: Trophy,
@@ -185,7 +185,7 @@ export const AuthWelcomeView: React.FC<Props> = ({
                   size="lg"
                   reducedMotion={reducedMotion}
                   interactive
-                  message="Sign in or create your personal Gamer's Coding account to unlock Mayura AI, Code Playground, Roadmaps, and Adaptive Interviews."
+                  message="Sign in or create your personal Gamer's Coding account to unlock AI Mentor, Code Playground, Roadmaps, and Adaptive Interviews."
                 />
                 <div className="space-y-2">
                   <h1 className="font-display text-2xl font-extrabold tracking-tight text-[var(--ink-primary)] sm:text-3xl">

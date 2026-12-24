@@ -50,7 +50,7 @@ interface Props {
 }
 
 const STARTER_PROMPTS = [
-  'Hi Mayura!',
+  'Hello AI Mentor — what should I practice next?',
   'What is a variable?',
   'Why do we use loops?',
   'Explain this code line by line',
@@ -555,7 +555,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-extrabold text-[var(--ink-primary)]">
-                  {activeConv ? activeConv.title : 'New Chat with Mayura'}
+                  {activeConv ? activeConv.title : 'New AI Mentor Session'}
                 </h2>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -711,7 +711,10 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
         )}
 
         {errorMsg && (
-          <div className="m-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#7F1D1D]">
+          <div
+            data-testid="chat-error-banner"
+            className="m-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#7F1D1D]"
+          >
             <div className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-[#DC2626]" />
               <span>{errorMsg}</span>
@@ -868,13 +871,13 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask Mayura anything—coding concepts, debugging, your code, or say hi..."
-            className="h-10 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3.5 text-sm text-[var(--ink-primary)] focus:border-[#0D9488] focus:outline-none"
+            className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3.5 text-sm text-[var(--ink-primary)] focus:border-[#0D9488] focus:outline-none"
           />
           {sending ? (
             <button
               type="button"
               onClick={handleStopGenerating}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#DC2626] px-4 text-xs font-bold text-white hover:bg-[#B91C1C]"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#DC2626] px-4 text-xs font-bold text-white hover:bg-[#B91C1C]"
             >
               <StopCircle className="h-4 w-4" />
               Stop
@@ -883,7 +886,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
             <button
               type="submit"
               disabled={!input.trim()}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-40"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-40"
             >
               <Send className="h-4 w-4" />
               Send

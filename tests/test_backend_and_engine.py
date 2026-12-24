@@ -465,12 +465,37 @@ def test_q_zip_upload_and_question_test_runner():
         json={"code": "ans = 42", "language": "python", "testHarness": "assert ans == 42"},
     ).json()
     assert pass_res["passed"] is True
+    assert pass_res["harnessAvailable"] is True
+    assert pass_res["message"] is None
 
     fail_res = client.post(
         "/api/questions/test",
         json={"code": "ans = 10", "language": "python", "testHarness": "assert ans == 42"},
     ).json()
     assert fail_res["passed"] is False
+    assert fail_res["harnessAvailable"] is True
+    assert fail_res["message"] is None
+
+    # Without a Python harness the runner must never claim tests passed, even if
+    # the user's code prints the success marker itself.
+    spoof_res = client.post(
+        "/api/questions/test",
+        json={"code": "print('ALL_TESTS_PASSED')", "language": "python", "testHarness": ""},
+    ).json()
+    assert spoof_res["passed"] is False
+    assert spoof_res["harnessAvailable"] is False
+    assert "No automated test assertions" in (spoof_res["message"] or "")
+    assert spoof_res["trace"]["events"], "execution trace should still be returned"
+
+    # Non-Python languages have no harness support yet, but still get their trace back.
+    js_res = client.post(
+        "/api/questions/test",
+        json={"code": "console.log(42);", "language": "javascript", "testHarness": "expect(1).toBe(1)"},
+    ).json()
+    assert js_res["passed"] is False
+    assert js_res["harnessAvailable"] is False
+    assert "only available for Python" in (js_res["message"] or "")
+    assert js_res["trace"]["events"]
 
 
 def test_r_learn_any_topic_endpoint():
@@ -483,12 +508,103 @@ def test_r_learn_any_topic_endpoint():
         ("Cybersecurity", "custom_flow"),
     ]
     for topic, expected_theme in topics:
-        resp = client.post("/api/learn/topic", json={"topic": topic, "level": "beginner"})
+        resp = client.post("/api/learn/topic", json={"topic": topic, "level": "beginner", "provider": "offline"})
         assert resp.status_code == 200
         data = resp.json()
         assert data["visualTheme"] == expected_theme
         assert len(data["keySteps"]) >= 3
         assert len(data["checkQuestion"]["options"]) == 3
+
+
+def test_topic_guide_domain_matching_and_llm_sanitization():
+    from app.services import topic_guide
+
+    # Whole-word/phrase matching avoids accidental substring domain hits.
+    assert topic_guide._match_curated_domain("a") is None
+    assert topic_guide._match_curated_domain("closure") is None
+    assert topic_guide._match_curated_domain("comfortable") is None
+    assert topic_guide._match_curated_domain("table") is None
+    assert topic_guide._match_curated_domain("os") == "operating systems"
+    assert topic_guide._match_curated_domain("Operating Systems") == "operating systems"
+    assert topic_guide._match_curated_domain("machine learning") == "artificial intelligence"
+    assert topic_guide._match_curated_domain("sql") == "databases"
+    assert topic_guide._match_curated_domain("packets") == "networking"
+    assert topic_guide._match_curated_domain("frontend") == "web development"
+
+    # Fenced JSON and JSON embedded in prose should both parse; garbage stays None.
+    assert topic_guide._parse_json_object('```json\n{"a": 1}\n```') == {"a": 1}
+    assert topic_guide._parse_json_object('Sure! {"a": {"b": 2}} hope that helps') == {"a": {"b": 2}}
+    assert topic_guide._parse_json_object("not json at all") is None
+    assert topic_guide._parse_json_object(None) is None
+
+    valid_llm = {
+        "title": "  Closures  ",
+        "simpleExplanation": "A closure remembers variables from the scope where the function was created.",
+        "realWorldAnalogy": "Like a backpack that keeps your tools with you wherever you go.",
+        "keySteps": ["Define the outer function", "Return the inner function", "Call it later"],
+        "miniCode": "```python\ndef outer():\n    x = 1\n    return lambda: x\n```",
+        "checkQuestion": {
+            "question": "What does a closure keep?",
+            "options": ["Outer scope variables", "Only constants"],
+            "correctIndex": 1,
+            "explanation": "It captures bindings from the enclosing lexical scope.",
+        },
+        "nextTopics": ["Decorators", "Decorators", "Generators"],
+        "visualTheme": "neural_net",
+        "id": "evil-id",
+        "source": "spoofed",
+    }
+    normalized = topic_guide._normalize_generated_guide(valid_llm, "Closures", "gemini")
+    assert normalized is not None
+    assert normalized["id"] == "closures"
+    assert normalized["title"] == "Closures"
+    assert normalized["visualTheme"] == "custom_flow"
+    assert normalized["source"] == "gemini"
+    assert normalized["miniCode"].startswith("def outer():")
+    assert normalized["nextTopics"] == ["Decorators", "Generators"]
+    assert normalized["checkQuestion"]["options"] == ["Outer scope variables", "Only constants"]
+    assert normalized["checkQuestion"]["correctIndex"] == 1
+
+    # Invalid untrusted payloads must be rejected rather than partially trusted.
+    bad_payloads = [
+        None,
+        "string",
+        {**valid_llm, "title": " "},
+        {**valid_llm, "simpleExplanation": "too short"},
+        {**valid_llm, "realWorldAnalogy": "short"},
+        {**valid_llm, "miniCode": "   "},
+        {**valid_llm, "keySteps": ["only one"]},
+        {**valid_llm, "keySteps": "not a list"},
+        {**valid_llm, "checkQuestion": {**valid_llm["checkQuestion"], "options": ["only one"]}},
+        {**valid_llm, "checkQuestion": {**valid_llm["checkQuestion"], "correctIndex": 2}},
+        {**valid_llm, "checkQuestion": {**valid_llm["checkQuestion"], "correctIndex": -1}},
+        {**valid_llm, "checkQuestion": {**valid_llm["checkQuestion"], "correctIndex": True}},
+        {**valid_llm, "checkQuestion": {**valid_llm["checkQuestion"], "options": []}},
+        {**valid_llm, "checkQuestion": "not an object"},
+    ]
+    for bad in bad_payloads:
+        assert topic_guide._normalize_generated_guide(bad, "Closures", "gemini") is None
+
+    # Custom topic fallback goes through the endpoint with a slugified id, and the
+    # curated route still handles whole-word aliases.
+    closure_resp = client.post(
+        "/api/learn/topic", json={"topic": "Closures", "level": "beginner", "provider": "offline"}
+    ).json()
+    assert closure_resp["id"] == "closures"
+    assert closure_resp["visualTheme"] == "custom_flow"
+    assert closure_resp["source"] == "offline-structured"
+
+    single_letter = client.post(
+        "/api/learn/topic", json={"topic": "a", "level": "beginner", "provider": "offline"}
+    ).json()
+    assert single_letter["visualTheme"] == "custom_flow"
+    assert single_letter["source"] == "offline-structured"
+
+    os_resp = client.post(
+        "/api/learn/topic", json={"topic": "os", "level": "beginner", "provider": "offline"}
+    ).json()
+    assert os_resp["visualTheme"] == "os_scheduler"
+    assert os_resp["source"] == "curated"
 
 
 def test_s_gemini_tutor_status_validation_and_error_mapping(monkeypatch):
@@ -691,6 +807,37 @@ def test_w_unclear_screenshot_guard():
     assert data["isUnclear"] is True
     assert data["analysis"] is None
     assert "clearer" in (data.get("warning") or "").lower() or "unclear" in (data.get("warning") or "").lower()
+
+
+def test_ocr_engine_timeout_degrades_gracefully(monkeypatch):
+    """OCR helper timeouts must not bubble up as HTTP 500 on question uploads."""
+    import io
+    import subprocess
+    from pathlib import Path
+    from PIL import Image
+    from app.services import ocr_service
+
+    def raise_timeout(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired(cmd="ocr", timeout=15)
+
+    monkeypatch.setattr(ocr_service.subprocess, "run", raise_timeout)
+    monkeypatch.setattr(ocr_service, "WIN_OCR_SCRIPT", Path(__file__))
+    monkeypatch.setattr(ocr_service.os, "name", "nt")
+    monkeypatch.setattr(
+        ocr_service.shutil,
+        "which",
+        lambda binary: "powershell" if binary == "powershell" else "tesseract",
+    )
+    assert ocr_service._run_windows_ocr(Path("dummy.png")) == ""
+    assert ocr_service._run_tesseract_ocr(Path("dummy.png")) == ""
+
+    img = Image.new("RGB", (240, 120), (240, 240, 240))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    parsed = ocr_service.extract_text_from_image(buf.getvalue(), "blank.png")
+    assert parsed["isUnclear"] is True
+    assert parsed["extractedText"] == ""
+    assert "unclear" in (parsed.get("warning") or "").lower()
 
 
 def test_x_downloads_inventory():

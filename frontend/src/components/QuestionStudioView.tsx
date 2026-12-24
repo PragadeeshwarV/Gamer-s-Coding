@@ -92,7 +92,13 @@ export const QuestionStudioView: React.FC<Props> = ({
   const [trace, setTrace] = useState<ExecutionTraceResponse | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
   const [runningCode, setRunningCode] = useState(false);
-  const [testResult, setTestResult] = useState<{ passed: boolean; stdout: string[]; errorMsg?: string } | null>(null);
+  const [testResult, setTestResult] = useState<{
+    passed: boolean;
+    harnessAvailable: boolean;
+    message?: string | null;
+    stdout: string[];
+    errorMsg?: string;
+  } | null>(null);
   const [interviewMode, setInterviewMode] = useState(false);
 
   // Upload state (images, PDF, DOCX, TXT)
@@ -201,6 +207,7 @@ export const QuestionStudioView: React.FC<Props> = ({
   const handleRunSolution = async () => {
     if (!code.trim()) return;
     setRunningCode(true);
+    setAnalyzeError(null);
     setTestResult(null);
     try {
       const res = await apiClient.executeTrace(code, language);
@@ -211,6 +218,7 @@ export const QuestionStudioView: React.FC<Props> = ({
         confetti({ particleCount: 40, spread: 55, origin: { y: 0.7 } });
       }
     } catch (err) {
+      setTrace(null);
       setAnalyzeError(err instanceof Error ? err.message : 'Execution failed.');
     } finally {
       setRunningCode(false);
@@ -220,20 +228,29 @@ export const QuestionStudioView: React.FC<Props> = ({
   const handleTestSolution = async () => {
     if (!code.trim()) return;
     setRunningCode(true);
+    setAnalyzeError(null);
+    setTestResult(null);
     try {
       const harness = language === 'python' ? analysis?.testHarnessCode?.python || '' : '';
       const res = await apiClient.testQuestionSolution(code, language, harness);
       setTrace(res.trace);
       setStepIdx(0);
+      const harnessAvailable = res.harnessAvailable ?? Boolean(harness.trim());
+      const errorMsg = res.error?.friendlyExplanation || res.error?.message;
       setTestResult({
-        passed: res.passed,
+        passed: Boolean(res.passed) && harnessAvailable,
+        harnessAvailable,
+        message: res.message || null,
         stdout: res.stdout,
-        errorMsg: res.error?.friendlyExplanation || res.error?.message,
+        errorMsg,
       });
-      if (res.passed && !reducedMotion) {
+      onStepContextChange?.(code, language, res.trace, 0, analysis?.title);
+      if (harnessAvailable && res.passed && !reducedMotion) {
         confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
       }
     } catch (err) {
+      setTrace(null);
+      setTestResult(null);
       setAnalyzeError(err instanceof Error ? err.message : 'Test check failed.');
     } finally {
       setRunningCode(false);
@@ -253,10 +270,12 @@ export const QuestionStudioView: React.FC<Props> = ({
 
   const currentStepMeta = TEACHING_STEPS[teachingStep - 1] || TEACHING_STEPS[0];
 
-  const mayuraState: MayuraState = uploadError
-    ? 'confused'
-    : !analysis
-    ? 'explaining'
+  // Keep the idle/error mascot static: an infinite animation on the landing
+  // form consumes a main-thread frame budget that starves OCR uploads on
+  // software rendered/low-power devices. The inline error banner still gives
+  // the confused-upload guidance.
+  const mayuraState: MayuraState = !analysis
+    ? 'teaching'
     : teachingStep === 8 && quizSelection !== null
     ? quizCorrect
       ? 'correct_celebration'
@@ -925,7 +944,11 @@ export const QuestionStudioView: React.FC<Props> = ({
                             type="button"
                             onClick={() => {
                               setLanguage(lang);
-                              setCode(analysis.starterCode[lang]);
+                              setCode(analysis.starterCode[lang] || '');
+                              setTrace(null);
+                              setStepIdx(0);
+                              setTestResult(null);
+                              setAnalyzeError(null);
                             }}
                             className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize ${
                               language === lang
@@ -961,13 +984,19 @@ export const QuestionStudioView: React.FC<Props> = ({
 
                     {testResult && (
                       <div
+                        role={testResult.harnessAvailable && !testResult.passed ? 'alert' : 'status'}
                         className={`rounded-xl border p-3 text-xs font-semibold ${
-                          testResult.passed
+                          !testResult.harnessAvailable
+                            ? 'border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]'
+                            : testResult.passed
                             ? 'border-[#6EE7B7] bg-[#ECFDF5] text-[#065F46]'
                             : 'border-[#FCA5A5] bg-[#FEF2F2] text-[#7F1D1D]'
                         }`}
                       >
-                        {testResult.passed
+                        {!testResult.harnessAvailable
+                          ? testResult.message ||
+                            'Automated tests are not available for this solution yet. Use Run & Animate to inspect the trace below.'
+                          : testResult.passed
                           ? 'All test cases passed! Watch the step-by-step execution trace below.'
                           : `Test check failed: ${testResult.errorMsg || 'Output did not match expected assertion.'}`}
                       </div>
@@ -980,7 +1009,12 @@ export const QuestionStudioView: React.FC<Props> = ({
                           language={language}
                           activeLine={trace?.events[stepIdx]?.line}
                           errorLine={trace?.error?.line}
-                          onChange={setCode}
+                          onChange={(next) => {
+                            setCode(next);
+                            setTrace(null);
+                            setStepIdx(0);
+                            setTestResult(null);
+                          }}
                           themeMode={themeMode}
                         />
                       </div>

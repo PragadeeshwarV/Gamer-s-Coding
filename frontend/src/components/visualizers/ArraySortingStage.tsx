@@ -17,16 +17,19 @@ export const ArraySortingStage: React.FC<Props> = ({ event, reducedMotion }) => 
 
   useEffect(() => {
     if (reducedMotion || !activeDetail || !containerRef.current) return;
-    const targets = activeDetail.indices
-      .map((idx) => containerRef.current?.querySelector(`[data-cell="${activeDetail.varName}-${idx}"]`))
-      .filter(Boolean);
-    if (targets.length > 0) {
-      gsap.fromTo(
-        targets,
-        { y: -10, scale: 1.08 },
-        { y: 0, scale: 1, duration: 0.45, ease: 'back.out(1.7)', stagger: 0.06 }
-      );
-    }
+    const ctx = gsap.context(() => {
+      const targets = activeDetail.indices
+        .map((idx) => containerRef.current?.querySelector(`[data-cell="${activeDetail.varName}-${idx}"]`))
+        .filter(Boolean);
+      if (targets.length > 0) {
+        gsap.fromTo(
+          targets,
+          { y: -10, scale: 1.08 },
+          { y: 0, scale: 1, duration: 0.45, ease: 'back.out(1.7)', stagger: 0.06 }
+        );
+      }
+    }, containerRef);
+    return () => ctx.revert();
   }, [activeDetail, event.stepIndex, reducedMotion]);
 
   if (lists.length === 0) return null;

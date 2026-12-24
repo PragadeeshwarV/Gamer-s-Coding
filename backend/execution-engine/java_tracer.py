@@ -77,13 +77,19 @@ def run_java_trace(source: str) -> Dict[str, Any]:
         java_file = Path(tmpdir) / "Main.java"
         java_file.write_text(wrapped, encoding="utf-8")
 
-        comp = subprocess.run(
-            [javac_bin, str(java_file)],
-            capture_output=True,
-            text=True,
-            timeout=6,
-            cwd=tmpdir,
-        )
+        try:
+            comp = subprocess.run(
+                [javac_bin, str(java_file)],
+                capture_output=True,
+                text=True,
+                timeout=12,
+                cwd=tmpdir,
+            )
+        except subprocess.TimeoutExpired:
+            res = PolyglotInterpreter(source, "java").run()
+            res["capabilityNote"] = "Core Java Step-by-Step Tracer (JDK compiler cold-start timed out)"
+            res["limitations"] = "JDK compiler exceeded 12s cold-start timeout; traced using core Java step analyzer."
+            return res
         if comp.returncode != 0:
             err = _friendly_javac_error(comp.stderr or comp.stdout)
             err["line"] = max(1, err["line"] - line_offset)

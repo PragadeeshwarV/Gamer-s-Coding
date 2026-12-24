@@ -173,19 +173,23 @@ export const TutorDrawer: React.FC<Props> = ({
 
   const handleNewChat = async () => {
     stopGenerating();
-    setMessages([]);
     setErrorMsg(null);
     setLastFailedPrompt(null);
     setShowHistoryList(false);
     voiceEngine.stop();
-    const created = await apiClient.createConversation({
-      title: 'New Chat',
-      contextType: lessonTitle ? 'lesson' : problemTitle ? 'question' : code ? 'code' : 'general',
-      context: { language, lessonTitle, problemTitle },
-    });
-    onSelectConversation(created.id);
-    const res = await apiClient.listConversations();
-    setConversations(res.conversations);
+    try {
+      const created = await apiClient.createConversation({
+        title: 'New Chat',
+        contextType: lessonTitle ? 'lesson' : problemTitle ? 'question' : code ? 'code' : 'general',
+        context: { language, lessonTitle, problemTitle },
+      });
+      setMessages([]);
+      onSelectConversation(created.id);
+      const res = await apiClient.listConversations();
+      setConversations(res.conversations);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not start a new chat.');
+    }
   };
 
   const handleClearChat = async () => {
@@ -335,7 +339,7 @@ export const TutorDrawer: React.FC<Props> = ({
   })();
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full max-w-md flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-canvas)] shadow-2xl">
+    <aside className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full max-w-md flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-canvas)] pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)] shadow-2xl">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
         <div className="flex items-center gap-2.5">

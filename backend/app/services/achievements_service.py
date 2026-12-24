@@ -23,7 +23,7 @@ ACHIEVEMENT_CATALOG: List[Dict[str, Any]] = [
     {
         "id": "first_spark",
         "title": "First Spark",
-        "description": "Started your Gamer's Coding journey with Mayura.",
+        "description": "Started your Gamer's Coding engineering journey.",
         "category": "onboarding",
         "mayuraUnlock": "none",
     },

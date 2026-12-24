@@ -159,20 +159,31 @@ export const LiveHumanRoomView: React.FC<Props> = ({
         });
       }
 
-      // Only recreate peer connections when actual tracks change. Simple
-      // enable/disable toggles are handled by track.enabled above.
+      // Add or replace tracks on active peer connections and renegotiate so remote
+      // browsers / mobile WebViews actually receive newly enabled video or audio.
       if (needVideo || needAudio) {
         setLocalStream(combined);
-        Object.values(pcsRef.current).forEach((pc) => {
-          combined.getTracks().forEach((tr) => {
+        for (const [peerId, pc] of Object.entries(pcsRef.current)) {
+          let needsRenegotiation = false;
+          for (const tr of combined.getTracks()) {
             const sender = pc.getSenders().find((s) => s.track?.kind === tr.kind);
             if (sender) {
               if (sender.track !== tr) void sender.replaceTrack(tr);
             } else {
               pc.addTrack(tr, combined);
+              needsRenegotiation = true;
             }
-          });
-        });
+          }
+          if (needsRenegotiation && pc.signalingState === 'stable' && wsRef.current?.readyState === WebSocket.OPEN) {
+            try {
+              const offer = await pc.createOffer();
+              await pc.setLocalDescription(offer);
+              wsRef.current.send(JSON.stringify({ type: 'webrtc_offer', toUserId: peerId, sdp: offer }));
+            } catch {
+              // Peer will renegotiate on next signaling cycle
+            }
+          }
+        }
       }
       setCamEnabled(Boolean(videoTrack && wantVideo));
       setMicEnabled(Boolean(audioTrack && wantAudio));
@@ -185,8 +196,13 @@ export const LiveHumanRoomView: React.FC<Props> = ({
   useEffect(() => {
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = localStream;
+      if (localStream) {
+        localVideoRef.current.play().catch(() => {
+          // Safe fallback when mobile autoplay requires tap
+        });
+      }
     }
-  }, [localStream]);
+  }, [localStream, camEnabled]);
 
   // Real Web Audio microphone activity RMS monitor
   useEffect(() => {
@@ -204,10 +220,14 @@ export const LiveHumanRoomView: React.FC<Props> = ({
     const buf = new Uint8Array(analyser.frequencyBinCount);
 
     const tick = () => {
+      if (document.hidden) {
+        raf = 0;
+        return;
+      }
       analyser.getByteFrequencyData(buf);
       const avg = buf.reduce((a, b) => a + b, 0) / Math.max(1, buf.length);
       const norm = Math.min(1, avg / 60);
-      setSpeakingLevels((prev) => ({ ...prev, [myUserId]: norm }));
+      setSpeakingLevels((prev) => (Math.abs((prev[myUserId] || 0) - norm) > 0.04 ? { ...prev, [myUserId]: norm } : prev));
       const now = Date.now();
       if (now - lastEmit > 350 && wsRef.current?.readyState === WebSocket.OPEN) {
         lastEmit = now;
@@ -215,9 +235,22 @@ export const LiveHumanRoomView: React.FC<Props> = ({
       }
       raf = window.requestAnimationFrame(tick);
     };
+    const resume = () => {
+      if (!raf && !document.hidden) raf = window.requestAnimationFrame(tick);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (raf) window.cancelAnimationFrame(raf);
+        raf = 0;
+      } else {
+        resume();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     raf = window.requestAnimationFrame(tick);
     return () => {
-      window.cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (raf) window.cancelAnimationFrame(raf);
       void ctx.close().catch(() => {});
     };
   }, [localStream, micEnabled, myUserId]);
@@ -242,18 +275,20 @@ export const LiveHumanRoomView: React.FC<Props> = ({
         }
       };
       pc.ontrack = (ev) => {
-        // ev.streams[0] is set on most desktop browsers.
-        // On some mobile browsers (Android WebView, some iOS Safari versions)
-        // the stream is attached but empty — handle both patterns.
-        if (ev.streams && ev.streams.length > 0) {
-          setRemoteStreams((prev) => ({ ...prev, [peerUserId]: ev.streams[0] }));
+        // ev.streams[0] is set on most desktop browsers; mobile WebViews/Safari often
+        // deliver individual tracks or reuse the same MediaStream object ref when a second
+        // track arrives later. Clone into a fresh MediaStream ref so React always updates <video>.
+        const incomingStream = ev.streams && ev.streams.length > 0 ? ev.streams[0] : null;
+        if (incomingStream) {
+          setRemoteStreams((prev) => ({
+            ...prev,
+            [peerUserId]: new MediaStream(incomingStream.getTracks()),
+          }));
         } else if (ev.track) {
-          // Build a synthetic MediaStream from individual tracks for mobile compat.
           setRemoteStreams((prev) => {
-            const existing = prev[peerUserId];
-            const stream = existing instanceof MediaStream ? existing : new MediaStream();
-            stream.addTrack(ev.track);
-            return { ...prev, [peerUserId]: stream };
+            const prior = prev[peerUserId];
+            const baseTracks = prior instanceof MediaStream ? prior.getTracks().filter((t) => t.id !== ev.track.id) : [];
+            return { ...prev, [peerUserId]: new MediaStream([...baseTracks, ev.track]) };
           });
         }
       };

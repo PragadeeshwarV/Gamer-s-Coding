@@ -356,7 +356,7 @@ def execute_visual_trace(code: str, language: str = "python") -> Dict[str, Any]:
     }
 
     payload = json.dumps({"code": code, "language": lang})
-    timeout_sec = max(settings.execution_timeout_sec, 8.0) if lang == "java" else settings.execution_timeout_sec
+    timeout_sec = max(settings.execution_timeout_sec, 16.0) if lang == "java" else settings.execution_timeout_sec
     try:
         proc = subprocess.run(
             cmd,

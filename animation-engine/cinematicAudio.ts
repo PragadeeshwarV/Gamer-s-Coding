@@ -112,19 +112,8 @@ class CinematicAudioEngine {
   }
 
   private preloadRawAudio(): Promise<ArrayBuffer | null> {
-    if (this.rawAudioPromise) return this.rawAudioPromise;
-    if (typeof fetch !== 'function') return Promise.resolve(null);
-    const url = resolveSignatureClipUrl();
-    this.rawAudioPromise = fetch(url)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.arrayBuffer();
-      })
-      .catch(() => {
-        this.rawAudioPromise = null;
-        return null;
-      });
-    return this.rawAudioPromise;
+    // Peacock animal audio disabled per brand guidelines; clean Web Audio cues used instead.
+    return Promise.resolve(null);
   }
 
   private decodeSignatureBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
@@ -396,44 +385,24 @@ class CinematicAudioEngine {
 
   private playRealPeacockCallOnce(
     mode: 'opening' | 'closing',
-    volume: number,
-    playbackRate = 1.0,
-    fromUserGesture = false
+    _volume: number,
+    _playbackRate = 1.0,
+    _fromUserGesture = false
   ): void {
+    // Replaced animal wav call with subtle architectural studio chord via Web Audio.
     if (this.isMuted() || typeof window === 'undefined') return;
-    if (mode === 'opening' && (this.introPeacockPlayed || this.introSkipped)) return;
-    if (mode === 'closing' && this.closingPeacockPlayed) return;
-    if (this.isPlayingPeacock || this.playAttemptInFlight) return;
-
-    // 1. When triggered directly inside a user gesture for a queued cue, invoke audio.play()
-    //    or running AudioBufferSource synchronously right inside this interaction frame.
     const ctx = this.getRunningContext();
-    if (ctx && this.decodedBuffer && this.playViaBufferSource(ctx, this.decodedBuffer, mode, volume, playbackRate)) {
-      return;
+    if (mode === 'opening') this.introPeacockPlayed = true;
+    else this.closingPeacockPlayed = true;
+    this.pendingPeacockCue = null;
+    if (!ctx) return;
+    if (mode === 'opening') {
+      this.playTone(ctx, 220.0, 0.45, 0, 'sine', 0.018, 0.04);
+      this.playTone(ctx, 329.63, 0.55, 0.08, 'triangle', 0.015, 0.04);
+    } else {
+      this.playTone(ctx, 329.63, 0.45, 0, 'sine', 0.015, 0.04);
+      this.playTone(ctx, 220.0, 0.6, 0.1, 'triangle', 0.014, 0.05);
     }
-
-    if (fromUserGesture) {
-      this.playViaHtmlAudio(mode, volume, playbackRate);
-      return;
-    }
-
-    // 2. When invoked from a post-unlock timer (e.g. Exit farewell_bow 750ms after Exit click
-    //    or delayed intro cue after user already tapped early), decode buffer if unlocked,
-    //    falling back to HTMLAudioElement cleanly.
-    if (ctx && !this.decodedBuffer && this.userUnlocked) {
-      void this.decodeSignatureBuffer(ctx).then((buf) => {
-        if (this.isMuted() || this.isPlayingPeacock || this.playAttemptInFlight) return;
-        if (mode === 'opening' && (this.introPeacockPlayed || this.introSkipped)) return;
-        if (mode === 'closing' && this.closingPeacockPlayed) return;
-        if (buf && ctx.state === 'running' && this.playViaBufferSource(ctx, buf, mode, volume, playbackRate)) {
-          return;
-        }
-        this.playViaHtmlAudio(mode, volume, playbackRate);
-      });
-      return;
-    }
-
-    this.playViaHtmlAudio(mode, volume, playbackRate);
   }
 
   public beginOpeningSequence(): void {
@@ -536,17 +505,6 @@ class CinematicAudioEngine {
     if (typeof window === 'undefined' || this.isMuted()) {
       return () => {};
     }
-    // Prefetch WAV bytes & pre-buffer Audio element (without calling play/AudioContext) during load
-    void this.preloadRawAudio();
-    const el = this.getOrCreateAudioElement();
-    if (el && typeof el.load === 'function') {
-      try {
-        el.load();
-      } catch {
-        // ignore
-      }
-    }
-
     if (typeof window.addEventListener !== 'function') {
       return () => {};
     }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, Optional
 import httpx
 from google import genai
@@ -8,6 +9,191 @@ from google.genai import types as genai_types
 
 from ..core.config import settings
 from .ai_tutor import resolve_gemini_api_key, resolve_gemini_model
+
+_ALLOWED_VISUAL_THEMES = {"neural_net", "network", "database", "os_scheduler", "web_assembly", "custom_flow"}
+
+# Whole-word/phrase aliases for the curated domains. Using explicit aliases plus
+# word-boundary matching prevents short inputs (like "a" or "os" inside another word)
+# from being misclassified into a curated domain.
+DOMAIN_ALIASES: Dict[str, tuple[str, ...]] = {
+    "artificial intelligence": (
+        "artificial intelligence",
+        "ai",
+        "neural network",
+        "neural networks",
+        "machine learning",
+        "deep learning",
+    ),
+    "networking": (
+        "networking",
+        "computer networking",
+        "network",
+        "networks",
+        "internet",
+        "http",
+        "https",
+        "packet",
+        "packets",
+    ),
+    "databases": (
+        "databases",
+        "database",
+        "sql",
+        "sqlite",
+        "mysql",
+        "postgres",
+        "postgresql",
+        "relational database",
+    ),
+    "operating systems": (
+        "operating systems",
+        "operating system",
+        "os",
+        "process scheduling",
+        "cpu scheduling",
+        "scheduler",
+    ),
+    "web development": (
+        "web development",
+        "web dev",
+        "web",
+        "html",
+        "css",
+        "frontend",
+        "front-end",
+    ),
+}
+
+
+def _match_curated_domain(topic_lower: str) -> Optional[str]:
+    normalized = re.sub(r"\s+", " ", topic_lower.strip().lower())
+    if len(normalized) < 2:
+        return None
+    for key, aliases in DOMAIN_ALIASES.items():
+        for alias in aliases:
+            if re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", normalized):
+                return key
+    return None
+
+
+def _slugify_topic(raw: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", raw.strip().lower()).strip("-")
+    return slug[:80] or "custom-topic"
+
+
+def _clean_text(value: Any, max_len: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return re.sub(r"\s+", " ", value).strip()[:max_len]
+
+
+def _clean_multiline(value: Any, max_len: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    cleaned = value.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_+-]*\s*\n?", "", cleaned)
+        cleaned = re.sub(r"\n?```$", "", cleaned)
+    return cleaned.strip()[:max_len]
+
+
+def _parse_json_object(raw_text: Optional[str]) -> Any:
+    if not raw_text or not isinstance(raw_text, str):
+        return None
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_+-]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        return json.loads(cleaned)
+    except Exception:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end > start:
+            try:
+                return json.loads(cleaned[start : end + 1])
+            except Exception:
+                return None
+    return None
+
+
+def _normalize_generated_guide(payload: Any, raw: str, source: str) -> Optional[Dict[str, Any]]:
+    """Validate and normalize untrusted LLM JSON into the public TopicGuide shape."""
+    if not isinstance(payload, dict):
+        return None
+
+    title = _clean_text(payload.get("title"), 120)
+    explanation = _clean_text(payload.get("simpleExplanation"), 1500)
+    analogy = _clean_text(payload.get("realWorldAnalogy"), 800)
+    mini_code = _clean_multiline(payload.get("miniCode"), 3000)
+    if len(title) < 2 or len(explanation) < 20 or len(analogy) < 10 or not mini_code:
+        return None
+
+    raw_steps = payload.get("keySteps")
+    if not isinstance(raw_steps, list):
+        return None
+    steps = []
+    for step in raw_steps:
+        text = _clean_text(step, 400)
+        if text:
+            steps.append(text)
+        if len(steps) >= 6:
+            break
+    if len(steps) < 2:
+        return None
+
+    question_obj = payload.get("checkQuestion")
+    if not isinstance(question_obj, dict):
+        return None
+    question = _clean_text(question_obj.get("question"), 400)
+    question_explanation = _clean_text(question_obj.get("explanation"), 600)
+    raw_options = question_obj.get("options")
+    if not question or not question_explanation or not isinstance(raw_options, list):
+        return None
+    options = []
+    for option in raw_options:
+        text = _clean_text(option, 240)
+        if text:
+            options.append(text)
+        if len(options) >= 5:
+            break
+    if len(options) < 2:
+        return None
+    correct_index = question_obj.get("correctIndex")
+    if isinstance(correct_index, bool) or not isinstance(correct_index, int):
+        return None
+    if correct_index < 0 or correct_index >= len(options):
+        return None
+
+    raw_next = payload.get("nextTopics")
+    next_topics = []
+    if isinstance(raw_next, list):
+        for item in raw_next:
+            text = _clean_text(item, 80)
+            if text and text not in next_topics:
+                next_topics.append(text)
+            if len(next_topics) >= 5:
+                break
+    if not next_topics:
+        next_topics = ["Variables", "Loops", "Binary Trees"]
+
+    return {
+        "id": _slugify_topic(raw),
+        "title": title,
+        "visualTheme": "custom_flow",
+        "simpleExplanation": explanation,
+        "realWorldAnalogy": analogy,
+        "keySteps": steps,
+        "miniCode": mini_code,
+        "checkQuestion": {
+            "question": question,
+            "options": options,
+            "correctIndex": correct_index,
+            "explanation": question_explanation,
+        },
+        "nextTopics": next_topics,
+        "source": source,
+    }
 
 DOMAIN_TOPICS: Dict[str, Dict[str, Any]] = {
     "artificial intelligence": {
@@ -136,20 +322,9 @@ async def generate_topic_guide(topic: str, level: str = "beginner", provider: st
     raw = topic.strip()
     low = raw.lower()
 
-    for key, data in DOMAIN_TOPICS.items():
-        if key in low or low in key:
-            return {**data, "source": "curated"}
-
-    if "neural" in low or "machine learning" in low or low == "ai":
-        return {**DOMAIN_TOPICS["artificial intelligence"], "source": "curated"}
-    if "network" in low or "internet" in low or "http" in low or "packet" in low:
-        return {**DOMAIN_TOPICS["networking"], "source": "curated"}
-    if "sql" in low or "database" in low or "table" in low:
-        return {**DOMAIN_TOPICS["databases"], "source": "curated"}
-    if "operating" in low or "process" in low or "scheduler" in low or low == "os":
-        return {**DOMAIN_TOPICS["operating systems"], "source": "curated"}
-    if "web" in low or "html" in low or "css" in low or "frontend" in low:
-        return {**DOMAIN_TOPICS["web development"], "source": "curated"}
+    curated_key = _match_curated_domain(low)
+    if curated_key:
+        return {**DOMAIN_TOPICS[curated_key], "source": "curated"}
 
     # Gemini or OpenAI enrichment for arbitrary custom topics when configured
     gemini_key = resolve_gemini_api_key(api_key)
@@ -171,12 +346,9 @@ async def generate_topic_guide(topic: str, level: str = "beginner", provider: st
                     temperature=0.4,
                 ),
             )
-            parsed = json.loads((resp.text or "").strip())
-            parsed["id"] = low.replace(" ", "-")
-            parsed["visualTheme"] = "custom_flow"
-            parsed["nextTopics"] = ["Variables", "Loops", "Binary Trees"]
-            parsed["source"] = "gemini"
-            return parsed
+            parsed = _normalize_generated_guide(_parse_json_object(resp.text), raw, "gemini")
+            if parsed:
+                return parsed
         except Exception:
             pass
 
@@ -200,19 +372,17 @@ async def generate_topic_guide(topic: str, level: str = "beginner", provider: st
                     },
                 )
                 resp.raise_for_status()
-                parsed = json.loads(resp.json()["choices"][0]["message"]["content"])
-                parsed["id"] = low.replace(" ", "-")
-                parsed["visualTheme"] = "custom_flow"
-                parsed["nextTopics"] = ["Variables", "Loops", "Binary Trees"]
-                parsed["source"] = "openai"
-                return parsed
+                content = resp.json()["choices"][0]["message"]["content"]
+                parsed = _normalize_generated_guide(_parse_json_object(content), raw, "openai")
+                if parsed:
+                    return parsed
         except Exception:
             pass
 
     # Deterministic structured breakdown for ANY custom topic offline
     clean_title = raw.title() if raw else "Programming Concept"
     return {
-        "id": low.replace(" ", "-") or "custom-topic",
+        "id": _slugify_topic(raw) if raw else "custom-topic",
         "title": clean_title,
         "visualTheme": "custom_flow",
         "simpleExplanation": (

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Bookmark,
@@ -99,6 +99,14 @@ export const CodeExplorerView: React.FC<Props> = ({
   const [trace, setTrace] = useState<ExecutionTraceResponse | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
   const [running, setRunning] = useState(false);
+  const runTraceReqRef = useRef(0);
+
+  const clearTrace = (nextCode: string, nextLang: ProgrammingLanguage) => {
+    runTraceReqRef.current += 1;
+    setTrace(null);
+    setStepIdx(0);
+    onStepContextChange?.(nextCode, nextLang, null, 0);
+  };
 
   // Upload & Feedback states
   const [dragActive, setDragActive] = useState(false);
@@ -122,28 +130,48 @@ export const CodeExplorerView: React.FC<Props> = ({
   const handleRunTrace = async (overrideCode?: string, overrideLang?: ProgrammingLanguage) => {
     const src = overrideCode ?? code;
     const lang = overrideLang ?? language;
+    const reqId = ++runTraceReqRef.current;
     setRunning(true);
     setErrorNotice(null);
+    setTrace(null);
+    setStepIdx(0);
+    onStepContextChange?.(src, lang, null, 0);
     try {
       const res = await apiClient.executeTrace(src, lang);
+      if (reqId !== runTraceReqRef.current) return;
       setTrace(res);
       setStepIdx(0);
       onStepContextChange?.(src, lang, res, 0);
     } catch (err) {
+      if (reqId !== runTraceReqRef.current) return;
+      setTrace(null);
+      setStepIdx(0);
+      onStepContextChange?.(src, lang, null, 0);
       setErrorNotice(`Could not reach backend tracer: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      setRunning(false);
+      if (reqId === runTraceReqRef.current) setRunning(false);
     }
   };
 
   const handleLanguageChange = (nextLang: ProgrammingLanguage) => {
     setLanguage(nextLang);
     setTrace(null);
+    setStepIdx(0);
     const sample = CODE_SAMPLES.find((s) => s.language === nextLang);
     if (sample) {
       setCode(sample.code);
+      runTraceReqRef.current += 1;
+      onStepContextChange?.(sample.code, nextLang, null, 0);
       setStatusNotice(`Switched to ${LANGUAGE_MAP[nextLang].label} (${LANGUAGE_MAP[nextLang].badgeText}). Loaded starter example.`);
+    } else {
+      runTraceReqRef.current += 1;
+      onStepContextChange?.(code, nextLang, null, 0);
     }
+  };
+
+  const handleEditorChange = (nextCode: string) => {
+    setCode(nextCode);
+    clearTrace(nextCode, language);
   };
 
   const handleSingleOrSmartUpload = async (file: File) => {
@@ -169,6 +197,7 @@ export const CodeExplorerView: React.FC<Props> = ({
         });
         if (text) {
           setCode(text);
+          clearTrace(text, language);
           setStatusNotice(`Extracted text/code from "${file.name}" using ${res.engine}.`);
         } else {
           setErrorNotice(res.warning || `Could not extract text from "${file.name}".`);
@@ -183,7 +212,7 @@ export const CodeExplorerView: React.FC<Props> = ({
       const detectedLang = detectLanguageFromFilename(file.name) || language;
       setLanguage(detectedLang);
       setCode(text);
-      setTrace(null);
+      clearTrace(text, detectedLang);
       setUploadedFilePreview({
         name: file.name,
         lines: text.split(/\r?\n/).length,
@@ -244,6 +273,7 @@ export const CodeExplorerView: React.FC<Props> = ({
         const firstLang = detectLanguageFromFilename(uploaded[0].path) || 'python';
         setLanguage(firstLang);
         setCode(uploaded[0].content);
+        clearTrace(uploaded[0].content, firstLang);
       }
       setSubMode('project');
       setStatusNotice(
@@ -281,7 +311,7 @@ export const CodeExplorerView: React.FC<Props> = ({
     const lang = detectLanguageFromFilename(sym.filePath) || 'python';
     setLanguage(lang);
     setCode(snippet);
-    setTrace(null);
+    clearTrace(snippet, lang);
     setStatusNotice(
       `Isolated \`${sym.name}\` from ${sym.filePath} (lines ${sym.startLine}–${sym.endLine}). Click Run & Animate!`
     );
@@ -624,9 +654,10 @@ export const CodeExplorerView: React.FC<Props> = ({
                           setSelectedFilePath(f.path);
                           const fileObj = projectFiles.find((pf) => pf.path === f.path);
                           if (fileObj) {
-                            const lang = detectLanguageFromFilename(f.path);
-                            if (lang) setLanguage(lang);
+                            const nextLang = detectLanguageFromFilename(f.path) || language;
+                            setLanguage(nextLang);
                             setCode(fileObj.content);
+                            clearTrace(fileObj.content, nextLang);
                           }
                         }}
                         className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs ${
@@ -703,7 +734,7 @@ export const CodeExplorerView: React.FC<Props> = ({
       <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* 14-Language Selector */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 sm:w-auto">
             <label className="text-xs font-bold text-[var(--ink-secondary)]" htmlFor="lang-select">
               Language:
             </label>
@@ -712,7 +743,7 @@ export const CodeExplorerView: React.FC<Props> = ({
               value={language}
               onChange={(e) => handleLanguageChange(e.target.value as ProgrammingLanguage)}
               aria-label="Programming language"
-              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)]"
+              className="w-full min-w-0 max-w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-2 text-xs font-bold text-[var(--ink-primary)] sm:w-auto"
             >
               {SUPPORTED_LANGUAGES.map((lang) => (
                 <option key={lang.id} value={lang.id}>
@@ -769,7 +800,7 @@ export const CodeExplorerView: React.FC<Props> = ({
               language={language}
               activeLine={trace?.events[stepIdx]?.line}
               errorLine={trace?.error?.line}
-              onChange={setCode}
+              onChange={handleEditorChange}
               themeMode={themeMode}
             />
           </div>

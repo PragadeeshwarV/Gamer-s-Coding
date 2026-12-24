@@ -27,32 +27,32 @@ from .battles_service import BATTLE_PROBLEMS, evaluate_sandbox_test_cases
 INTERVIEWER_PERSONAS: Dict[str, Dict[str, str]] = {
     "mayura": {
         "id": "mayura",
-        "name": "Mayura",
+        "name": "Aria Coordinator",
         "title": "AI Interview Coordinator (Simulation Guide)",
         "style": "Guides rounds, explains the practice process, clarifies prompts, and helps you review your performance — never represents a real employer.",
     },
     "lion": {
         "id": "lion",
-        "name": "Lion",
-        "title": "AI Technical Simulation Persona",
+        "name": "Marcus Vance",
+        "title": "AI Systems & Technical Simulation Lead",
         "style": "Simulates technical depth, edge-case probing, and architecture follow-up questions for practice.",
     },
     "owl": {
         "id": "owl",
-        "name": "Owl",
-        "title": "AI Analytical & Conceptual Simulation Persona",
+        "name": "Dr. Elena Chen",
+        "title": "AI Analytical & Conceptual Simulation Lead",
         "style": "Simulates analytical reasoning, conceptual trade-offs, and diagnostic follow-up questions.",
     },
     "fox": {
         "id": "fox",
-        "name": "Fox",
-        "title": "AI Coding & Problem-Solving Simulation Persona",
+        "name": "Devon Rao",
+        "title": "AI Coding & Problem-Solving Simulation Lead",
         "style": "Simulates practical coding exercises, debugging walkthroughs, and algorithmic thinking.",
     },
     "elephant": {
         "id": "elephant",
-        "name": "Elephant",
-        "title": "AI Managerial & Workplace Simulation Persona",
+        "name": "Nadia Kapoor",
+        "title": "AI Managerial & Workplace Simulation Lead",
         "style": "Simulates ownership, teamwork, communication, and workplace scenario questions.",
     },
 }

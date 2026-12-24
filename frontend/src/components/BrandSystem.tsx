@@ -80,7 +80,7 @@ export const GCWordmark: React.FC<{
   </span>
 );
 
-export const MayuraEmblem: React.FC<{
+export const MentorEmblem: React.FC<{
   size?: number;
   className?: string;
 }> = ({ size = 28, className = '' }) => (
@@ -92,24 +92,21 @@ export const MayuraEmblem: React.FC<{
     aria-hidden="true"
     className={`shrink-0 ${className}`}
   >
-    <polygon points="14,4 50,4 60,14 60,50 50,60 14,60 4,50 4,14" fill="#0F766E" />
-    <path d="M 32 46 C 20 40 16 25 22 15 C 26 21 30 28 32 46 Z" fill="#14B8A6" opacity="0.55" />
-    <path d="M 32 46 C 44 40 48 25 42 15 C 38 21 34 28 32 46 Z" fill="#14B8A6" opacity="0.55" />
-    <line x1="32" y1="21" x2="26" y2="12" stroke="#FBBF24" strokeWidth="2" strokeLinecap="round" />
-    <line x1="32" y1="21" x2="32" y2="10" stroke="#FBBF24" strokeWidth="2" strokeLinecap="round" />
-    <line x1="32" y1="21" x2="38" y2="12" stroke="#FBBF24" strokeWidth="2" strokeLinecap="round" />
-    <circle cx="26" cy="12" r="2" fill="#FBBF24" />
-    <circle cx="32" cy="10" r="2.2" fill="#F8FAFC" />
-    <circle cx="38" cy="12" r="2" fill="#FBBF24" />
-    <path d="M 22 50 C 22 39 25.5 34 32 34 C 38.5 34 42 39 42 50 Z" fill="#1E3A8A" />
-    <circle cx="32" cy="28" r="8.5" fill="#1D4ED8" stroke="#F8FAFC" strokeWidth="1.6" />
-    <circle cx="29" cy="27.5" r="2.2" fill="#F8FAFC" />
-    <circle cx="35" cy="27.5" r="2.2" fill="#F8FAFC" />
-    <circle cx="29" cy="27.5" r="1.1" fill="#0F172A" />
-    <circle cx="35" cy="27.5" r="1.1" fill="#0F172A" />
-    <polygon points="30,30.5 34,30.5 32,34.5" fill="#F59E0B" />
+    <polygon points="16,6 48,6 58,16 58,48 48,58 16,58 6,48 6,16" fill="#0F172A" stroke="#0F7E5C" strokeWidth="2" />
+    <circle cx="32" cy="32" r="15" stroke="#32D583" strokeWidth="1.5" strokeDasharray="3 3" opacity="0.7" />
+    <path
+      d="M 16 32 H 23 L 27 22 L 32 42 L 37 25 L 41 32 H 48"
+      stroke="#32D583"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <circle cx="32" cy="32" r="2.6" fill="#F8FAFC" />
   </svg>
 );
+
+/** Backward-compatible export alias; renders clean geometric studio signal emblem. */
+export const MayuraEmblem = MentorEmblem;
 
 const SECTION_BADGE_BG: Record<BrandSectionId, string> = {
   home: '#0F172A',

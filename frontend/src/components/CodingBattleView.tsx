@@ -195,11 +195,11 @@ export const CodingBattleView: React.FC<Props> = ({
                   value={inviteJoinCode}
                   onChange={(e) => setInviteJoinCode(e.target.value)}
                   placeholder="Enter invite code (e.g. A1B2C3)"
-                  className="flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs uppercase text-[var(--ink-primary)]"
+                  className="min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs uppercase text-[var(--ink-primary)]"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#1E40AF] px-4 py-2 text-xs font-bold text-white"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#1E40AF] px-4 py-2 text-xs font-bold text-white"
                 >
                   <Users className="h-3.5 w-3.5" /> Join Match
                 </button>

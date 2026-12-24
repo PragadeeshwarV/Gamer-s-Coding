@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, Resp
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -34,6 +35,7 @@ from .core.database import (
     get_db,
     init_db,
 )
+from .routers.ai_workspace_router import router as ai_workspace_router
 from .routers.auth_router import router as auth_router
 from .routers.interview_router import router as interview_router
 from .routers.platform_router import router as platform_router
@@ -635,16 +637,32 @@ def test_question_solution(
     db: Session = Depends(get_db),
 ):
     require_user_from_bearer(db, authorization)
+    harness = req.testHarness.strip() if req.language == "python" else ""
+    harness_available = bool(harness)
     combined = req.code.rstrip()
-    if req.language == "python" and req.testHarness.strip():
-        combined = f"{combined}\n\n# Automated Test Harness\n{req.testHarness.strip()}\nprint('ALL_TESTS_PASSED')"
+    if harness_available:
+        combined = f"{combined}\n\n# Automated Test Harness\n{harness}\nprint('ALL_TESTS_PASSED')"
     trace = execute_visual_trace(combined, req.language)
     last_stdout = trace["events"][-1]["stdout"] if trace.get("events") else []
-    passed = bool(trace.get("success")) and (
-        not req.testHarness.strip() or any("ALL_TESTS_PASSED" in str(ln) for ln in last_stdout)
-    )
+    if harness_available:
+        passed = bool(trace.get("success")) and any("ALL_TESTS_PASSED" in str(ln) for ln in last_stdout)
+        message = None
+    else:
+        passed = False
+        if req.language != "python":
+            message = (
+                "Automated test harnesses are only available for Python solutions right now. "
+                "Use Run & Animate to inspect your code step by step."
+            )
+        else:
+            message = (
+                "No automated test assertions are defined for this problem yet. "
+                "Use Run & Animate, or add assert statements to verify your output."
+            )
     return {
         "passed": passed,
+        "harnessAvailable": harness_available,
+        "message": message,
         "trace": trace,
         "stdout": last_stdout,
         "error": trace.get("error"),
@@ -671,7 +689,7 @@ async def upload_question_document(
     if len(raw_bytes) > settings.max_upload_bytes * 3:
         raise HTTPException(status_code=413, detail="Uploaded file exceeds 6 MB limit.")
     try:
-        extracted = extract_uploaded_document(raw_bytes, safe_name)
+        extracted = await run_in_threadpool(extract_uploaded_document, raw_bytes, safe_name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1925,6 +1943,7 @@ app.include_router(platform_router)
 app.include_router(recording_router)
 app.include_router(interview_router)
 app.include_router(recruitment_router)
+app.include_router(ai_workspace_router)
 
 
 # ----------------- Standalone Production SPA Serving -----------------

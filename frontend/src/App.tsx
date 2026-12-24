@@ -4,7 +4,10 @@ import { cinematicAudio } from '@engine/cinematicAudio';
 import { soundEngine } from '@engine/soundEngine';
 import {
   Bell,
+  BookOpen,
   Compass,
+  Cpu,
+  Hammer,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -49,7 +52,6 @@ import { GCWordmark, SectionLogo } from './components/BrandSystem';
 import { Experience3DCinematic } from './components/Experience3DCinematic';
 import { SectionEntrance } from './components/SectionEntrance';
 import { HomeView, type AppNavView } from './components/HomeView';
-import { LearnAnythingView } from './components/LearnAnythingView';
 import { QuestionStudioView } from './components/QuestionStudioView';
 import { CodeExplorerView } from './components/CodeExplorerView';
 import { MayuraChatWorkspace } from './components/MayuraChatWorkspace';
@@ -66,6 +68,9 @@ import { InterviewStudioView } from './components/InterviewStudioView';
 import { CodingBattleView } from './components/CodingBattleView';
 import { OfflineManagerView } from './components/OfflineManagerView';
 import { SoftwareMuseumView } from './components/SoftwareMuseumView';
+import { LearnHubView } from './components/LearnHubView';
+import { PracticeHubView } from './components/PracticeHubView';
+import { BuildHubView } from './components/BuildHubView';
 
 type NavView = AppNavView;
 
@@ -129,11 +134,9 @@ export function App() {
   const [ctxProblemTitle, setCtxProblemTitle] = useState<string | undefined>(undefined);
   const [ctxLessonTitle, setCtxLessonTitle] = useState<string | undefined>(undefined);
 
-  // Dynamic 3D Opening & Closing Cinematics + Rotating Quotes
+  // Dynamic 3D Opening & Closing Cinematics + Rotating Quotes (opt-in on exit; never blocks entry)
   const [openingSelection] = useState(() => selectOpeningCinematic());
-  const [activeCinematicSeq, setActiveCinematicSeq] = useState<CinematicSequenceSpec | null>(
-    () => openingSelection.sequence
-  );
+  const [activeCinematicSeq, setActiveCinematicSeq] = useState<CinematicSequenceSpec | null>(null);
   const [activeCinematicQuote, setActiveCinematicQuote] = useState<RotatedQuote>(() => getOpeningQuote());
   const [openingChallenge] = useState<RotatedQuote>(() => getDailyChallenge());
   const [audioMuted, setAudioMuted] = useState<boolean>(() => cinematicAudio.isMuted());
@@ -243,12 +246,19 @@ export function App() {
     if (getAuthToken() || getRefreshToken()) {
       setAuthChecking(true);
 
-      void apiClient.logout().catch(() => {}).finally(() => {
-        setAuthToken(null);
-        setRefreshToken(null);
-        setUser(null);
-        setAuthChecking(false);
-      });
+      void apiClient
+        .getMe()
+        .then((res) => {
+          applyAuthenticatedUser(res.user, false);
+        })
+        .catch(() => {
+          setAuthToken(null);
+          setRefreshToken(null);
+          setUser(null);
+        })
+        .finally(() => {
+          setAuthChecking(false);
+        });
     } else {
       setAuthChecking(false);
     }
@@ -308,26 +318,26 @@ export function App() {
     setMobileMenuOpen(false);
   };
 
-  // Primary navigation follows the product hierarchy. All major features are
-  // reachable directly, including Interview Studio and Software Museum.
+  // Primary navigation follows LEARN · PRACTICE · BUILD · SOFTWARE MUSEUM + Dashboard.
   const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
+    { id: 'learn', label: 'Learn', icon: <BookOpen className="h-3.5 w-3.5" /> },
+    { id: 'practice', label: 'Practice', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+    { id: 'build', label: 'Build', icon: <Hammer className="h-3.5 w-3.5" /> },
+    { id: 'museum', label: 'Software Museum', icon: <Cpu className="h-3.5 w-3.5" /> },
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
-    { id: 'question', label: 'Understand Your Question', icon: <SectionLogo section="challenges" variant="glyph" size={16} /> },
-    { id: 'code', label: 'Understand Your Code', icon: <SectionLogo section="code_studio" variant="glyph" size={16} /> },
-    { id: 'learn', label: 'Learn Anything', icon: <SectionLogo section="learn" variant="glyph" size={16} /> },
-    { id: 'interview', label: 'Interview Studio', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-    { id: 'museum', label: 'Software Museum', icon: <Compass className="h-3.5 w-3.5" /> },
   ];
 
   const studioQuickItems: Array<{ id: NavView; label: string; icon: React.ReactNode }> = [
-    { id: 'chat', label: 'Saved Learning / History', icon: <SectionLogo section="chat" variant="glyph" size={16} /> },
-    { id: 'dashboard', label: 'Profile & Settings', icon: <UserCircle2 className="h-3.5 w-3.5" /> },
-    { id: 'tools', label: 'Notes & Glossary', icon: <SectionLogo section="notes" variant="glyph" size={16} /> },
-    { id: 'playground', label: 'Visual Coding Studio', icon: <Terminal className="h-3.5 w-3.5" /> },
+    { id: 'question', label: 'Question Studio', icon: <SectionLogo section="challenges" variant="glyph" size={16} /> },
+    { id: 'code', label: 'Code Tracer', icon: <SectionLogo section="code_studio" variant="glyph" size={16} /> },
     { id: 'roadmaps', label: 'Roadmaps', icon: <Compass className="h-3.5 w-3.5" /> },
+    { id: 'playground', label: 'Playground', icon: <Terminal className="h-3.5 w-3.5" /> },
+    { id: 'interview', label: 'Interview Studio', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
     { id: 'battles', label: 'Coding Battles', icon: <Swords className="h-3.5 w-3.5" /> },
+    { id: 'chat', label: 'AI Mentor Chats', icon: <SectionLogo section="chat" variant="glyph" size={16} /> },
+    { id: 'tools', label: 'Notes & Glossary', icon: <SectionLogo section="notes" variant="glyph" size={16} /> },
     { id: 'offline', label: 'Offline Packs', icon: <WifiOff className="h-3.5 w-3.5" /> },
-    { id: 'download', label: 'Get App', icon: <SectionLogo section="projects" variant="glyph" size={16} /> },
+    { id: 'download', label: 'Installers', icon: <SectionLogo section="projects" variant="glyph" size={16} /> },
   ];
 
   const activeExecutionSummary = ctxTrace
@@ -369,7 +379,7 @@ export function App() {
         <AuthWelcomeView
           reducedMotion={reducedMotion}
           authNotice={authNotice}
-          onAuthenticated={(u) => applyAuthenticatedUser(u, true)}
+          onAuthenticated={(u) => applyAuthenticatedUser(u)}
         />
         {activeCinematicSeq && (
           <Experience3DCinematic
@@ -389,7 +399,7 @@ export function App() {
     <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {/* Simple, Calm Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-xs">
+      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 pt-[env(safe-area-inset-top)] backdrop-blur-xs">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
           <button
             type="button"
@@ -406,7 +416,7 @@ export function App() {
               Strict Interview Mode Active — Other Platform Sections Locked
             </div>
           ) : (
-            <nav className="hidden items-center gap-1 lg:flex">
+            <nav className="hidden items-center gap-1 xl:flex">
               {navItems.map((item) => (
                 <button
                   key={item.id}
@@ -426,16 +436,18 @@ export function App() {
           )}
 
           {/* Right Controls: New Chat, Level (inside workspaces), Motion, Theme */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {!strictInterviewLocked && (
               <>
                 <button
                   type="button"
                   onClick={() => void handleStartNewChat()}
+                  aria-label="New Chat"
+                  title="New Chat"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#115E59]"
                 >
                   <SectionLogo section="chat" variant="glyph" size={16} />
-                  <span className="hidden sm:inline">New Chat</span>
+                  <span className="hidden 2xl:inline">New Chat</span>
                 </button>
 
                 {view !== 'home' && (
@@ -443,7 +455,7 @@ export function App() {
                     value={level}
                     onChange={(e) => setLevel(e.target.value as LearningLevel)}
                     aria-label="Learning level"
-                    className="hidden sm:block rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
+                    className="hidden xl:block rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)]"
                   >
                     <option value="beginner">Beginner</option>
                     <option value="intermediate">Intermediate</option>
@@ -474,7 +486,7 @@ export function App() {
                   className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[#0F766E]"
                 >
                   {user ? <UserCircle2 className="h-4 w-4 text-[#0F766E]" /> : <LogIn className="h-3.5 w-3.5 text-[#0F766E]" />}
-                  <span className="hidden xl:inline max-w-[90px] truncate">{user ? user.fullName : 'Sign In'}</span>
+                  <span className="hidden 2xl:inline max-w-[90px] truncate">{user ? user.fullName : 'Sign In'}</span>
                 </button>
               </>
             )}
@@ -487,7 +499,7 @@ export function App() {
               className="hidden sm:inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[#0F766E]"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Exit</span>
+              <span className="hidden 2xl:inline">Exit</span>
             </button>
 
             <button
@@ -497,7 +509,7 @@ export function App() {
               title={audioMuted ? 'Unmute audio' : 'Mute audio'}
               aria-label={audioMuted ? 'Unmute audio' : 'Mute audio'}
               aria-pressed={audioMuted}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#0F766E]"
+              className="hidden h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)] hover:text-[#0F766E] min-[360px]:inline-flex"
             >
               {audioMuted ? <VolumeX className="h-4 w-4 text-[var(--ink-secondary)]" /> : <Volume2 className="h-4 w-4 text-[#0D9488]" />}
             </button>
@@ -517,7 +529,7 @@ export function App() {
                 type="button"
                 onClick={() => setMobileMenuOpen((o) => !o)}
                 aria-label="Toggle navigation menu"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] lg:hidden"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-hairline)] xl:hidden"
               >
                 {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
               </button>
@@ -527,7 +539,7 @@ export function App() {
 
         {/* Mobile Drawer Nav */}
         {mobileMenuOpen && !strictInterviewLocked && (
-          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2 lg:hidden">
+          <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2 xl:hidden">
             <div className="flex flex-col gap-1">
               {navItems.map((item) => (
                 <button
@@ -646,12 +658,18 @@ export function App() {
 
         {view === 'learn' && (
           <SectionEntrance kind="door" reducedMotion={reducedMotion}>
-            <LearnAnythingView
+            <LearnHubView
               level={level}
               reducedMotion={reducedMotion}
               themeMode={themeMode}
               initialTopicId={learnTopicId}
+              initialTab={learnTopicId ? 'topics' : 'roadmaps'}
               onOpenTutor={(q, lTitle) => openTutor(q, lTitle)}
+              onOpenInPlayground={(codeStr, langStr) => {
+                setPlaygroundInit({ code: codeStr, language: langStr });
+                navigateWithTopic('build');
+              }}
+              onRefreshNotifications={refreshNotifications}
               onStepContextChange={(c, lang, tr, idx, lTitle) => {
                 setCtxCode(c);
                 setCtxLang(lang);
@@ -659,6 +677,47 @@ export function App() {
                 setCtxStepIdx(idx);
                 setCtxLessonTitle(lTitle);
               }}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'practice' && (
+          <SectionEntrance kind="question_paper" reducedMotion={reducedMotion}>
+            <PracticeHubView
+              level={level}
+              reducedMotion={reducedMotion}
+              themeMode={themeMode}
+              myUserId={user.id}
+              onStrictChange={(locked) => {
+                setStrictInterviewLocked(locked);
+                if (locked) {
+                  setTutorOpen(false);
+                  setNotificationsOpen(false);
+                  setMobileMenuOpen(false);
+                }
+              }}
+              onRefreshNotifications={refreshNotifications}
+              onOpenTutor={(q) => openTutor(q)}
+              onStepContextChange={(c, lang, tr, idx, title) => {
+                setCtxCode(c);
+                setCtxLang(lang);
+                setCtxTrace(tr);
+                setCtxStepIdx(idx);
+                setCtxProblemTitle(title);
+              }}
+            />
+          </SectionEntrance>
+        )}
+
+        {view === 'build' && (
+          <SectionEntrance kind="code_window" reducedMotion={reducedMotion}>
+            <BuildHubView
+              reducedMotion={reducedMotion}
+              themeMode={themeMode}
+              initialProgramId={playgroundInit.programId}
+              initialCode={playgroundInit.code}
+              initialLanguage={playgroundInit.language}
+              onRefreshNotifications={refreshNotifications}
             />
           </SectionEntrance>
         )}

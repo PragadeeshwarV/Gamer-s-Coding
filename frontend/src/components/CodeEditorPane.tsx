@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import Editor, { type OnMount } from '@monaco-editor/react';
+import React, { useEffect, useRef, useState } from 'react';
+import Editor, { loader, type OnMount } from '@monaco-editor/react';
 import type { editor } from 'monaco-editor';
 import type { ProgrammingLanguage } from '@shared/types';
 import { LANGUAGE_MAP } from '@shared/languages';
@@ -24,6 +24,42 @@ export const CodeEditorPane: React.FC<Props> = ({
 }) => {
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const decorationsRef = useRef<string[]>([]);
+  const [monacoReady, setMonacoReady] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return () => {
+        alive = false;
+      };
+    }
+
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 1800) : null;
+
+    fetch('https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js', {
+      method: 'HEAD',
+      mode: 'no-cors',
+      signal: ctrl?.signal,
+    })
+      .then(() => loader.init())
+      .then(() => {
+        if (alive) setMonacoReady(true);
+      })
+      .catch(() => {
+        // Offline or CDN blocked: keep crisp built-in monospace editor active without page errors
+        if (alive) setMonacoReady(false);
+      })
+      .finally(() => {
+        if (timer !== null) window.clearTimeout(timer);
+      });
+
+    return () => {
+      alive = false;
+      if (timer !== null) window.clearTimeout(timer);
+      ctrl?.abort();
+    };
+  }, []);
 
   const handleMount: OnMount = (ed) => {
     editorRef.current = ed;
@@ -75,30 +111,50 @@ export const CodeEditorPane: React.FC<Props> = ({
 
   return (
     <div className="w-full min-w-0 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xs h-[250px] sm:h-[360px] lg:h-[410px]">
-      <Editor
-        height="100%"
-        language={monacoLang}
-        value={code}
-        onChange={(v) => onChange(v ?? '')}
-        onMount={handleMount}
-        theme={themeMode === 'dark' ? 'vs-dark' : 'vs'}
-        options={{
-          minimap: { enabled: false },
-          fontSize: 13.5,
-          fontFamily: "'JetBrains Mono', monospace",
-          lineNumbers: 'on',
-          lineNumbersMinChars: 3,
-          folding: false,
-          wordWrap: 'on',
-          wrappingIndent: 'same',
-          scrollBeyondLastLine: false,
-          automaticLayout: true,
-          tabSize: 4,
-          padding: { top: 10, bottom: 10 },
-          renderLineHighlight: 'all',
-          scrollbar: { alwaysConsumeMouseWheel: false },
-        }}
-      />
+      {monacoReady ? (
+        <Editor
+          height="100%"
+          language={monacoLang}
+          value={code}
+          onChange={(v) => onChange(v ?? '')}
+          onMount={handleMount}
+          theme={themeMode === 'dark' ? 'vs-dark' : 'vs'}
+          options={{
+            minimap: { enabled: false },
+            fontSize: 13.5,
+            fontFamily: "'JetBrains Mono', monospace",
+            lineNumbers: 'on',
+            lineNumbersMinChars: 3,
+            folding: false,
+            wordWrap: 'on',
+            wrappingIndent: 'same',
+            scrollBeyondLastLine: false,
+            automaticLayout: true,
+            tabSize: 4,
+            padding: { top: 10, bottom: 10 },
+            renderLineHighlight: 'all',
+            scrollbar: { alwaysConsumeMouseWheel: false },
+          }}
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col">
+          {(activeLine || errorLine) && (
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3 py-1 font-mono text-[11px] text-[var(--ink-secondary)]">
+              <span>{language.toUpperCase()} EDITOR</span>
+              <span>
+                {errorLine ? `Error at line ${errorLine}` : `Active step line ${activeLine}`}
+              </span>
+            </div>
+          )}
+          <textarea
+            aria-label={`${language} code editor`}
+            value={code}
+            onChange={(e) => onChange(e.target.value)}
+            spellCheck={false}
+            className="h-full w-full resize-none bg-transparent p-3 font-mono text-[13px] leading-relaxed text-[var(--ink-primary)] focus:outline-none"
+          />
+        </div>
+      )}
     </div>
   );
 };

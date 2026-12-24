@@ -640,6 +640,60 @@ class HumanEvaluationModel(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class RagDocumentModel(Base):
+    __tablename__ = "rag_documents"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    source_type = Column(String(40), default="note")
+    char_count = Column(Integer, default=0)
+    chunk_count = Column(Integer, default=0)
+    embedding_backend = Column(String(64), default="hashed-ngram-192d")
+    metadata_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class RagDocumentChunkModel(Base):
+    __tablename__ = "rag_document_chunks"
+
+    id = Column(String(64), primary_key=True, index=True)
+    document_id = Column(String(64), ForeignKey("rag_documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    chunk_index = Column(Integer, default=0)
+    content = Column(Text, nullable=False)
+    token_count = Column(Integer, default=0)
+    embedding_json = Column(Text, default="[]")
+    metadata_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class BuildProjectModel(Base):
+    __tablename__ = "build_projects"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    category = Column(String(48), default="workspace")  # workspace | api | database | system_design | git_sim | deployment | portfolio
+    language = Column(String(32), default="python")
+    summary = Column(Text, default="")
+    payload_json = Column(Text, default="{}")
+    status = Column(String(32), default="draft")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class LearnerAnalyticsSnapshotModel(Base):
+    __tablename__ = "learner_analytics_snapshots"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    weakness_clusters_json = Column(Text, default="[]")
+    recommended_paths_json = Column(Text, default="[]")
+    mastery_scores_json = Column(Text, default="[]")
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 def _migrate_missing_columns() -> None:
     """Safely add newly introduced columns to existing SQLite/Postgres tables without losing user data."""
     inspector = inspect(engine)

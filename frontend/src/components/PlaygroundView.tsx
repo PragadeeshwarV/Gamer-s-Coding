@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle2,
@@ -60,34 +60,20 @@ export const PlaygroundView: React.FC<Props> = ({
   const [runResult, setRunResult] = useState<PlaygroundRunResult | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'output' | 'saved' | 'history'>('output');
+  const revisionsReqRef = useRef(0);
 
-  const loadSavedAndHistory = async (programId?: string | null) => {
+  const loadRevisions = async (programId?: string | null) => {
+    const reqId = ++revisionsReqRef.current;
     try {
-      const [pRes, rRes, lRes] = await Promise.all([
-        apiClient.listPlaygroundPrograms(),
-        apiClient.listPlaygroundRevisions(programId || undefined),
-        apiClient.getPlaygroundLanguages().catch(() => ({ languages: [] })),
-      ]);
-      setPrograms(pRes.programs);
-      setRevisions(rRes.revisions);
-      if (lRes.languages?.length) {
-        setRuntimeCatalog(lRes.languages);
+      const rRes = await apiClient.listPlaygroundRevisions(programId || undefined);
+      if (reqId === revisionsReqRef.current) setRevisions(rRes.revisions);
+    } catch (err) {
+      if (reqId === revisionsReqRef.current) {
+        setRevisions([]);
+        setStatusMsg(err instanceof Error ? err.message : 'Could not load revision history.');
       }
-      if (initialProgramId) {
-        const match = pRes.programs.find((p) => p.id === initialProgramId);
-        if (match) {
-          openProgram(match);
-        }
-      }
-    } catch {
-      // ignore initial error
     }
   };
-
-  useEffect(() => {
-    void loadSavedAndHistory();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const openProgram = (p: SavedProgramItem) => {
     setActiveProgramId(p.id);
@@ -96,8 +82,38 @@ export const PlaygroundView: React.FC<Props> = ({
     setCode(p.code);
     setCustomInput(p.customInput || '');
     setTestCases(p.testCases || []);
+    setRunResult(null);
     setStatusMsg(`Loaded "${p.title}".`);
+    void loadRevisions(p.id);
   };
+
+  const loadSavedAndHistory = async (programId?: string | null, openMatch = false) => {
+    try {
+      const [pRes, lRes] = await Promise.all([
+        apiClient.listPlaygroundPrograms(),
+        apiClient.getPlaygroundLanguages().catch(() => ({ languages: [] as RuntimeLanguageInfo[] })),
+      ]);
+      setPrograms(pRes.programs);
+      if (lRes.languages?.length) {
+        setRuntimeCatalog(lRes.languages);
+      }
+      if (openMatch && programId) {
+        const match = pRes.programs.find((p) => p.id === programId);
+        if (match) openProgram(match);
+        else void loadRevisions(null);
+      } else {
+        await loadRevisions(programId);
+      }
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Could not load saved playground data.');
+      void loadRevisions(programId);
+    }
+  };
+
+  useEffect(() => {
+    void loadSavedAndHistory(initialProgramId || null, Boolean(initialProgramId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleLanguageChange = (nextLang: ProgrammingLanguage) => {
     setLanguage(nextLang);
@@ -120,9 +136,10 @@ export const PlaygroundView: React.FC<Props> = ({
     setRunning(true);
     setStatusMsg(null);
     setRightTab('output');
+    const programId = activeProgramId;
     try {
       const res = await apiClient.runPlayground({
-        programId: activeProgramId || undefined,
+        programId: programId || undefined,
         title,
         language,
         code,
@@ -134,9 +151,9 @@ export const PlaygroundView: React.FC<Props> = ({
         setStatusMsg(`Unlocked achievement: ${res.newlyUnlocked.join(', ')}!`);
       }
       onRefreshNotifications?.();
-      const revs = await apiClient.listPlaygroundRevisions(activeProgramId || undefined);
-      setRevisions(revs.revisions);
+      await loadRevisions(programId);
     } catch (err) {
+      setRunResult(null);
       setStatusMsg(err instanceof Error ? err.message : 'Execution failed.');
     } finally {
       setRunning(false);
@@ -146,6 +163,7 @@ export const PlaygroundView: React.FC<Props> = ({
   const handleSave = async () => {
     setSaving(true);
     setStatusMsg(null);
+    let savedProgramId = activeProgramId;
     try {
       const outText = (runResult?.stdout || []).map(String).join('\n');
       const errText = runResult?.error?.message || '';
@@ -159,6 +177,7 @@ export const PlaygroundView: React.FC<Props> = ({
           lastOutput: outText,
           lastError: errText,
         });
+        savedProgramId = activeProgramId;
         setStatusMsg(`Saved new revision of "${title}".`);
       } else {
         const created = await apiClient.savePlaygroundProgram({
@@ -170,15 +189,33 @@ export const PlaygroundView: React.FC<Props> = ({
           lastOutput: outText,
           lastError: errText,
         });
+        savedProgramId = created.id;
         setActiveProgramId(created.id);
         setStatusMsg(`Saved "${created.title}" permanently!`);
       }
       onRefreshNotifications?.();
-      await loadSavedAndHistory();
+      await loadSavedAndHistory(savedProgramId);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Could not save program.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteProgram = async (programId: string) => {
+    try {
+      await apiClient.deletePlaygroundProgram(programId);
+      if (programId === activeProgramId) {
+        setActiveProgramId(null);
+        setRunResult(null);
+        setStatusMsg('Deleted saved program. Editor contents stay open as unsaved.');
+        await loadSavedAndHistory(null);
+      } else {
+        setStatusMsg('Deleted saved program.');
+        await loadSavedAndHistory(activeProgramId);
+      }
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : 'Could not delete saved program.');
     }
   };
 
@@ -513,11 +550,9 @@ export const PlaygroundView: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          void apiClient.deletePlaygroundProgram(p.id).then(() => void loadSavedAndHistory())
-                        }
+                        onClick={() => void handleDeleteProgram(p.id)}
                         className="p-1 text-red-500"
-                        aria-label="Delete saved program"
+                        aria-label={`Delete saved program ${p.title}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -540,6 +575,7 @@ export const PlaygroundView: React.FC<Props> = ({
                         setCode(r.code);
                         setLanguage(r.language as typeof language);
                         setCustomInput(r.customInput);
+                        setRunResult(null);
                         setStatusMsg(`Restored revision from ${r.createdAt ? new Date(r.createdAt).toLocaleTimeString() : 'history'}.`);
                       }}
                       className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-left text-xs hover:border-[#0F766E]"

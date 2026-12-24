@@ -47,7 +47,7 @@ export const NotificationCenter: React.FC<Props> = ({
             animate={{ x: 0 }}
             exit={{ x: 320 }}
             transition={SPRING_SNAPPY}
-            className="flex h-full w-full max-w-md flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
+            className="flex h-dvh w-full max-w-md flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)] shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
               <div className="flex items-center gap-2">

@@ -727,8 +727,8 @@ export const InterviewStudioView: React.FC<Props> = ({
     <div className="mx-auto max-w-6xl space-y-6">
       {/* Header + Mode Switch */}
       <section className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="min-w-0 space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FDFA] dark:bg-[#042F2E] px-2.5 py-0.5 text-[11px] font-bold text-[#0F766E] dark:text-[#5EEAD4]">
               <ShieldCheck className="h-3.5 w-3.5" />
               {studioTrack === 'human_recruitment'
@@ -745,8 +745,8 @@ export const InterviewStudioView: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2 shrink-0">
-            <div className="flex rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold">
+          <div className="flex min-w-0 max-w-full flex-wrap gap-2 xl:shrink-0">
+            <div className="flex max-w-full flex-wrap gap-1 rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setStudioTrack('ai_practice')}
@@ -776,7 +776,7 @@ export const InterviewStudioView: React.FC<Props> = ({
             </div>
 
             {studioTrack === 'ai_practice' && (
-              <div className="flex rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold">
+              <div className="flex max-w-full flex-wrap gap-1 rounded-2xl bg-[var(--bg-muted)] p-1 text-xs font-bold">
                 <button
                   type="button"
                   onClick={() => {

@@ -201,6 +201,37 @@ export async function refreshSessionToken(): Promise<boolean> {
   return inFlightRefresh;
 }
 
+function isPublicAuthFlow(url: string): boolean {
+  return (
+    url.startsWith('/api/auth/login') ||
+    url.startsWith('/api/auth/register') ||
+    url.startsWith('/api/auth/refresh') ||
+    url.startsWith('/api/auth/reset-password') ||
+    url.startsWith('/api/auth/verify-email/confirm')
+  );
+}
+
+function parseErrorMessageFromText(status: number, rawText: string): string {
+  const errText = rawText.trim();
+  if (!errText) {
+    return `HTTP ${status} (empty response from server)`;
+  }
+  try {
+    const parsed = JSON.parse(errText) as { detail?: unknown; message?: unknown; error?: unknown };
+    if (parsed?.detail !== undefined) {
+      return typeof parsed.detail === 'string' ? parsed.detail : JSON.stringify(parsed.detail);
+    }
+    if (parsed?.message !== undefined) return String(parsed.message);
+    if (parsed?.error !== undefined) return String(parsed.error);
+  } catch {
+    // Plain-text or HTML error payload — handled cleanly below
+  }
+  if (/^<!doctype html|^<html/i.test(errText)) {
+    return `Backend returned HTML instead of JSON (HTTP ${status}). Check your Backend Server URL or VITE_API_URL configuration.`;
+  }
+  return errText;
+}
+
 async function requestJson<T>(url: string, init?: RequestInit, _retried = false): Promise<T> {
   const base = getApiBase();
   const authToken = getAuthToken();
@@ -241,13 +272,7 @@ async function requestJson<T>(url: string, init?: RequestInit, _retried = false)
       );
     }
   }
-  const isAuthPublicFlow =
-    url.startsWith('/api/auth/login') ||
-    url.startsWith('/api/auth/register') ||
-    url.startsWith('/api/auth/refresh') ||
-    url.startsWith('/api/auth/reset-password') ||
-    url.startsWith('/api/auth/verify-email/confirm');
-  if (res.status === 401 && !_retried && !isAuthPublicFlow) {
+  if (res.status === 401 && !_retried && !isPublicAuthFlow(url)) {
     const hadCredentials = Boolean(getAuthToken() || getRefreshToken());
     if (hadCredentials && (await refreshSessionToken())) {
       return requestJson<T>(url, init, true);
@@ -282,46 +307,60 @@ async function requestJson<T>(url: string, init?: RequestInit, _retried = false)
 function uploadFormWithProgress<T>(
   url: string,
   formData: FormData,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  retried = false
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${getApiBase()}${url}`);
-    xhr.setRequestHeader('X-Session-Id', getClientSessionId());
-    const authToken = getAuthToken();
-    if (authToken) {
-      xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
-    }
-
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && onProgress) {
-        onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+    const send = () => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${getApiBase()}${url}`);
+      xhr.setRequestHeader('X-Session-Id', getClientSessionId());
+      const authToken = getAuthToken();
+      if (authToken) {
+        xhr.setRequestHeader('Authorization', `Bearer ${authToken}`);
       }
-    };
 
-    xhr.onload = () => {
-      if (onProgress) onProgress(100);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText) as T);
-        } catch {
-          reject(new Error('Invalid JSON response from server.'));
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
         }
-      } else {
-        let msg = xhr.responseText || `Upload failed (HTTP ${xhr.status})`;
-        try {
-          const parsed = JSON.parse(xhr.responseText);
-          if (parsed?.detail) msg = String(parsed.detail);
-        } catch {
-          // keep raw message
-        }
-        reject(new Error(msg));
-      }
-    };
+      };
 
-    xhr.onerror = () => reject(new Error('Network error while uploading file. Make sure the backend server is running.'));
-    xhr.ontimeout = () => reject(new Error('Upload timed out. Try a smaller file.'));
-    xhr.send(formData);
+      xhr.onload = () => {
+        if (xhr.status === 401 && !retried && !isPublicAuthFlow(url)) {
+          const hadCredentials = Boolean(getAuthToken() || getRefreshToken());
+          if (hadCredentials) {
+            void refreshSessionToken().then((refreshed) => {
+              if (refreshed) {
+                if (onProgress) onProgress(0);
+                uploadFormWithProgress<T>(url, formData, onProgress, true).then(resolve, reject);
+                return;
+              }
+              setAuthToken(null);
+              setRefreshToken(null);
+              notifyAuthExpired();
+              reject(new Error(parseErrorMessageFromText(xhr.status, xhr.responseText)));
+            });
+            return;
+          }
+        }
+        if (onProgress) onProgress(100);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText) as T);
+          } catch {
+            reject(new Error('Invalid JSON response from server.'));
+          }
+        } else {
+          reject(new Error(parseErrorMessageFromText(xhr.status, xhr.responseText || `Upload failed (HTTP ${xhr.status})`)));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error while uploading file. Make sure the backend server is running.'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out. Try a smaller file.'));
+      xhr.send(formData);
+    };
+    send();
   });
 }
 
@@ -498,6 +537,8 @@ export const apiClient = {
   testQuestionSolution: (code: string, language: ProgrammingLanguage, testHarness: string) =>
     requestJson<{
       passed: boolean;
+      harnessAvailable?: boolean;
+      message?: string | null;
       trace: ExecutionTraceResponse;
       stdout: string[];
       error?: { errorType: string; message: string; line: number; friendlyExplanation: string; suggestedFix: string };
@@ -634,80 +675,146 @@ export const apiClient = {
       signal?: AbortSignal;
     }
   ): Promise<void> => {
-    const authToken = getAuthToken();
-    const res = await fetch(`${getApiBase()}/api/conversations/${conversationId}/messages/stream`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Session-Id': getClientSessionId(),
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      },
-      body: JSON.stringify(payload),
-      signal: callbacks.signal,
-    });
+    const url = `/api/conversations/${conversationId}/messages/stream`;
 
-    if (!res.ok) {
-      let msg = `Request failed (HTTP ${res.status})`;
-      let errorType = 'http_error';
-      let retryable = res.status >= 500 || res.status === 429;
-      try {
-        const parsed = await res.json();
-        if (parsed?.detail) msg = String(parsed.detail);
-        if (parsed?.errorType) errorType = String(parsed.errorType);
-        if (typeof parsed?.retryable === 'boolean') retryable = parsed.retryable;
-      } catch {
-        // keep default message
-      }
-      callbacks.onError({ errorType, message: msg, retryable });
-      return;
-    }
+    const run = async (retried: boolean): Promise<void> => {
+      const authToken = getAuthToken();
+      const res = await fetch(`${getApiBase()}${url}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Session-Id': getClientSessionId(),
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify(payload),
+        signal: callbacks.signal,
+      });
 
-    if (!res.body) {
-      callbacks.onError({ errorType: 'stream_error', message: 'Streaming response body unavailable.', retryable: true });
-      return;
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      let sepIndex = buffer.indexOf('\n\n');
-      while (sepIndex !== -1) {
-        const rawBlock = buffer.slice(0, sepIndex).trim();
-        buffer = buffer.slice(sepIndex + 2);
-        sepIndex = buffer.indexOf('\n\n');
-
-        if (!rawBlock) continue;
-        for (const line of rawBlock.split('\n')) {
-          if (!line.startsWith('data:')) continue;
-          const jsonStr = line.slice(5).trim();
-          if (!jsonStr) continue;
-          try {
-            const ev = JSON.parse(jsonStr);
-            if (ev.type === 'chunk' && typeof ev.delta === 'string') {
-              callbacks.onDelta(ev.delta);
-            } else if (ev.type === 'done') {
-              callbacks.onDone(ev);
-              return;
-            } else if (ev.type === 'error') {
-              callbacks.onError({
-                errorType: ev.errorType,
-                message: ev.message || 'Mayura could not complete that response.',
-                retryable: ev.retryable ?? true,
-              });
-              return;
-            }
-          } catch {
-            // ignore partial SSE JSON
-          }
+      if (res.status === 401 && !retried && !isPublicAuthFlow(url)) {
+        const hadCredentials = Boolean(getAuthToken() || getRefreshToken());
+        if (hadCredentials && (await refreshSessionToken())) {
+          return run(true);
+        }
+        if (hadCredentials) {
+          setAuthToken(null);
+          setRefreshToken(null);
+          notifyAuthExpired();
         }
       }
-    }
+
+      if (!res.ok) {
+        let errorType = 'http_error';
+        let retryable = res.status >= 500 || res.status === 429;
+        const raw = await res.text().catch(() => '');
+        let message = parseErrorMessageFromText(res.status, raw);
+        if (!raw.trim()) message = `Request failed (HTTP ${res.status})`;
+        try {
+          const parsed = JSON.parse(raw) as { detail?: unknown; errorType?: unknown; retryable?: unknown };
+          if (parsed?.errorType) errorType = String(parsed.errorType);
+          if (typeof parsed?.retryable === 'boolean') retryable = parsed.retryable;
+        } catch {
+          // non-JSON error body already converted to a readable message
+        }
+        if (res.status === 401 || res.status === 403) retryable = false;
+        callbacks.onError({ errorType, message, retryable });
+        return;
+      }
+
+      if (!res.body) {
+        callbacks.onError({ errorType: 'stream_error', message: 'Streaming response body unavailable.', retryable: true });
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let terminal = false;
+
+      const dispatchBlock = (rawBlock: string): boolean => {
+        const dataLines: string[] = [];
+        for (const rawLine of rawBlock.split(/\r?\n/)) {
+          if (rawLine.startsWith('data:')) dataLines.push(rawLine.slice(5).trimStart());
+        }
+        if (dataLines.length === 0) return false;
+        const jsonStr = dataLines.join('\n').trim();
+        if (!jsonStr) return false;
+        let ev: {
+          type?: string;
+          delta?: string;
+          errorType?: string;
+          message?: string;
+          retryable?: boolean;
+        };
+        try {
+          ev = JSON.parse(jsonStr);
+        } catch {
+          return false;
+        }
+        if (ev?.type === 'chunk' && typeof ev.delta === 'string') {
+          callbacks.onDelta(ev.delta);
+          return false;
+        }
+        if (ev?.type === 'done') {
+          terminal = true;
+          callbacks.onDone(ev as Parameters<typeof callbacks.onDone>[0]);
+          return true;
+        }
+        if (ev?.type === 'error') {
+          terminal = true;
+          callbacks.onError({
+            errorType: ev.errorType,
+            message: ev.message || 'Mayura could not complete that response.',
+            retryable: ev.retryable ?? true,
+          });
+          return true;
+        }
+        return false;
+      };
+
+      const drainEvents = (flushRemainder: boolean): boolean => {
+        let match = buffer.match(/\r?\n\r?\n/);
+        while (match && match.index !== undefined) {
+          const rawBlock = buffer.slice(0, match.index);
+          buffer = buffer.slice(match.index + match[0].length);
+          if (rawBlock.trim() && dispatchBlock(rawBlock)) return true;
+          match = buffer.match(/\r?\n\r?\n/);
+        }
+        if (flushRemainder && buffer.trim()) {
+          const remainder = buffer;
+          buffer = '';
+          if (dispatchBlock(remainder)) return true;
+        }
+        return false;
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) {
+          buffer += decoder.decode();
+          drainEvents(true);
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        if (drainEvents(false)) {
+          try {
+            await reader.cancel();
+          } catch {
+            // stream already closed
+          }
+          return;
+        }
+      }
+
+      if (!terminal) {
+        callbacks.onError({
+          errorType: 'stream_incomplete',
+          message: 'The response stream ended unexpectedly. Please click Retry.',
+          retryable: true,
+        });
+      }
+    };
+
+    await run(false);
   },
 
   getChallenges: (params?: { topic?: string; difficulty?: string; refresh?: boolean }) => {
@@ -1437,6 +1544,61 @@ export const apiClient = {
     requestJson<{ deleted: boolean; recording: InterviewRecordingItem }>(`/api/interviews/recordings/${recId}`, {
       method: 'DELETE',
     }),
+
+  // -------- AI Providers, RAG Knowledge Base, ML Analytics & Build Studio --------
+  getAiProviders: () =>
+    requestJson<{
+      activeDefault: string;
+      providers: Array<{ id: string; label: string; configured: boolean; model?: string; endpointConfigured?: boolean }>;
+    }>('/api/ai/providers'),
+  listRagDocuments: () =>
+    requestJson<{ documents: RagDocumentItem[] }>('/api/rag/documents'),
+  ingestRagDocument: (payload: { title: string; content: string; sourceType?: string }) =>
+    requestJson<{ document: RagDocumentItem }>('/api/rag/documents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteRagDocument: (docId: string) =>
+    requestJson<{ deleted: boolean; documentId: string }>(`/api/rag/documents/${docId}`, {
+      method: 'DELETE',
+    }),
+  queryRag: (payload: { query: string; topK?: number; documentId?: string | null }) =>
+    requestJson<RagQueryResponse>('/api/rag/query', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getLearnerAnalytics: () =>
+    requestJson<LearnerAnalyticsResponse>('/api/analytics/learner'),
+  simulateMlAlgorithm: (payload: { algorithm: string; learningRate?: number; iterations?: number; kClusters?: number }) =>
+    requestJson<MlSimulationResponse>('/api/analytics/ml-lab/simulate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listBuildProjects: (category?: string) => {
+    const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+    return requestJson<{ projects: BuildProjectItem[] }>(`/api/build/projects${qs}`);
+  },
+  saveBuildProject: (payload: {
+    title: string;
+    category: string;
+    language?: string;
+    summary?: string;
+    payload?: Record<string, unknown>;
+    status?: string;
+  }) =>
+    requestJson<{ project: BuildProjectItem }>('/api/build/projects', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteBuildProject: (projectId: string) =>
+    requestJson<{ deleted: boolean; projectId: string }>(`/api/build/projects/${projectId}`, {
+      method: 'DELETE',
+    }),
+  runSqliteSandbox: (payload: { setupSql?: string; querySql: string }) =>
+    requestJson<SqliteSandboxResponse>('/api/build/sqlite-sandbox', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export interface MayuraCustomizationConfig {
@@ -2003,4 +2165,99 @@ export function getExplanationForLevel(
 ): string {
   if (!expl) return '';
   return expl[level] || expl.beginner;
+}
+
+export interface RagDocumentItem {
+  id: string;
+  title: string;
+  sourceType: string;
+  charCount: number;
+  chunkCount: number;
+  embeddingBackend: string;
+  createdAt: string | null;
+}
+
+export interface RagCitationItem {
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  chunkIndex: number;
+  content: string;
+  score: number;
+  denseScore: number;
+  lexicalScore: number;
+}
+
+export interface RagQueryResponse {
+  answer: string;
+  mode: string;
+  citations: RagCitationItem[];
+  metrics: {
+    retrievedCount: number;
+    candidatePoolCount?: number;
+    avgScore: number;
+    latencyMs: number;
+    highConfidenceCitations?: number;
+  };
+}
+
+export interface LearnerAnalyticsResponse {
+  masteryScores: Array<{
+    topic: string;
+    masteryScore: number;
+    attempts: number;
+    mistakes: number;
+    cluster: 'proficient' | 'developing' | 'needs_focus';
+  }>;
+  weaknessClusters: Array<{
+    topic: string;
+    masteryScore: number;
+    attempts: number;
+    mistakes: number;
+    cluster: 'proficient' | 'developing' | 'needs_focus';
+  }>;
+  recommendations: Array<{
+    topic: string;
+    priority: string;
+    action: string;
+    targetView: string;
+  }>;
+  activitySummary: {
+    xp: number;
+    streakDays: number;
+    savedPrograms: number;
+    challengesLogged: number;
+    interviewsEvaluated: number;
+    roadmapsStarted: number;
+  };
+  updatedAt: string;
+}
+
+export interface MlSimulationResponse {
+  algorithm: string;
+  title: string;
+  points: number[][];
+  steps: Array<Record<string, unknown>>;
+}
+
+export interface BuildProjectItem {
+  id: string;
+  title: string;
+  category: string;
+  language: string;
+  summary: string;
+  payload: Record<string, unknown>;
+  status: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface SqliteSandboxResponse {
+  success: boolean;
+  error?: string;
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  rowCount: number;
+  tables: Array<{ name: string; ddl: string }>;
+  isolation: string;
 }
