@@ -24,6 +24,7 @@ import {
   ShieldOff,
   Sparkles,
   Subtitles,
+  Trash2,
   Video,
   Volume2,
   VolumeX,
@@ -64,7 +65,7 @@ import { LanguageSelector } from './LanguageSelector';
 import { PresentationRoundPanel } from './PresentationRoundPanel';
 import { RealWorldRecorderPanel } from './RealWorldRecorderPanel';
 import { StrictInterviewGuard } from './StrictInterviewGuard';
-import { InterviewRoomScene3D } from './scene3d/AnimeStudioScenes';
+import { FeatureOpeningScene } from './scene3d/FeatureOpeningScene';
 
 interface Props {
   reducedMotion: boolean;
@@ -129,16 +130,14 @@ export const InterviewStudioView: React.FC<Props> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const lastSubmittedTurnIdRef = useRef<string | null>(null);
 
-  const [studioCalibrated, setStudioCalibrated] = useState<boolean>(() => {
-    if (reducedMotion || typeof window === 'undefined') return true;
-    return window.sessionStorage.getItem('gc_studio_calibrated_v1') === '1';
-  });
+  // Per-mount state ensures every deliberate entry replays the studio opening with variation
+  const [studioCalibrated, setStudioCalibrated] = useState<boolean>(() => Boolean(reducedMotion));
+  const [sessionPaused, setSessionPaused] = useState<boolean>(false);
+  const [confirmSessionAction, setConfirmSessionAction] = useState<'finish' | 'exit' | null>(null);
+  const [confirmDeleteRecId, setConfirmDeleteRecId] = useState<string | null>(null);
 
   const completeCalibration = () => {
     setStudioCalibrated(true);
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem('gc_studio_calibrated_v1', '1');
-    }
   };
 
   // Pre-start consent modal
@@ -300,10 +299,10 @@ export const InterviewStudioView: React.FC<Props> = ({
 
   // Live interview timer
   useEffect(() => {
-    if (!activeInterview || activeInterview.status !== 'active') return;
+    if (!activeInterview || activeInterview.status !== 'active' || sessionPaused) return;
     const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => window.clearInterval(id);
-  }, [activeInterview]);
+  }, [activeInterview, sessionPaused]);
 
   // Seed live coding starter code when entering live_coding round
   useEffect(() => {
@@ -739,7 +738,11 @@ export const InterviewStudioView: React.FC<Props> = ({
   return (
     <div className="env-studio mx-auto max-w-6xl space-y-6 rounded-3xl p-1 sm:p-2">
       {!studioCalibrated && !activeInterview && (
-        <InterviewRoomScene3D reducedMotion={reducedMotion} onComplete={completeCalibration} />
+        <FeatureOpeningScene
+          scope="interview_studio"
+          reducedMotion={reducedMotion}
+          onComplete={completeCalibration}
+        />
       )}
       {/* Studio Telemetry Header + Mode Switch */}
       <section className="rounded-3xl border border-white/15 bg-obsidian-studio p-5 text-white shadow-xl space-y-4">
@@ -1067,6 +1070,48 @@ export const InterviewStudioView: React.FC<Props> = ({
                 </div>
               )}
 
+              {/* Explicit Pre-Start Agenda & Privacy Summary */}
+              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#DC415F]">
+                    PLANNED AGENDA · {role.toUpperCase()}
+                  </span>
+                  <span className="font-mono text-[10px] text-[var(--ink-secondary)]">
+                    Cam &amp; Mic: OFF until Consent
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(mode === 'simulation'
+                    ? [
+                        '1. Intro',
+                        '2. Role Aptitude MCQ',
+                        '3. Technical Discussion',
+                        '4. Sandboxed Coding',
+                        ...(role.toLowerCase().includes('data') ? ['5. SQL Practice'] : []),
+                        ...(includeGD ? ['AI Group Discussion'] : []),
+                        ...(includePresentation ? ['Presentation & Q&A'] : []),
+                        'Final HR & Report',
+                      ]
+                    : [
+                        `Prep Focus: ${topicFocus.replace('_', ' ')}`,
+                        `Language: ${language}`,
+                        'Targeted Follow-Ups',
+                        'Written / Spoken Review',
+                      ]
+                  ).map((stage) => (
+                    <span
+                      key={stage}
+                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink-primary)]"
+                    >
+                      {stage}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-[11px] text-[var(--ink-secondary)]">
+                  Privacy guarantee: Camera and microphone remain inactive until you confirm permissions in the next step. If camera/mic permissions are unavailable or declined, every round supports full text-only completion.
+                </p>
+              </div>
+
               {/* AI Panel Simulation Roster */}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 pt-2">
                 {(catalog?.personas || []).map((p) => (
@@ -1363,7 +1408,20 @@ export const InterviewStudioView: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  onClick={() => void handleFinishEarly()}
+                  onClick={() => setSessionPaused((p) => !p)}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                    sessionPaused
+                      ? 'border-[#DC415F] bg-[#DC415F] text-white'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-muted)] text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {sessionPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                  {sessionPaused ? 'Resume Timer' : 'Pause'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setConfirmSessionAction('finish')}
                   className="inline-flex items-center gap-1 rounded-xl bg-[#1E40AF] px-3 py-1.5 text-xs font-bold text-white"
                 >
                   <FileText className="h-3.5 w-3.5" />
@@ -1372,16 +1430,48 @@ export const InterviewStudioView: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    void releaseHardwareAndRecorder(false);
-                    setActiveInterview(null);
-                  }}
+                  onClick={() => setConfirmSessionAction('exit')}
                   className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-secondary)]"
                 >
                   <LogOut className="h-3.5 w-3.5" /> Exit
                 </button>
               </div>
             </div>
+
+            {confirmSessionAction && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950">
+                <span>
+                  {confirmSessionAction === 'finish'
+                    ? 'End this interview now and generate your round evaluation report?'
+                    : 'Leave the live interview room? Camera/mic streams will stop immediately.'}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const act = confirmSessionAction;
+                      setConfirmSessionAction(null);
+                      if (act === 'finish') {
+                        void handleFinishEarly();
+                      } else {
+                        void releaseHardwareAndRecorder(false);
+                        setActiveInterview(null);
+                      }
+                    }}
+                    className="rounded-lg bg-[#DC415F] px-3 py-1 font-bold text-white"
+                  >
+                    {confirmSessionAction === 'finish' ? 'Confirm Finish & Grade' : 'Confirm Exit'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmSessionAction(null)}
+                    className="rounded-lg border border-amber-400 bg-white px-3 py-1 font-semibold"
+                  >
+                    Continue Session
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Video Meeting Stage: AI Interviewer + Live Candidate Camera */}
             {!activeInterview.report && (
@@ -1821,20 +1911,66 @@ export const InterviewStudioView: React.FC<Props> = ({
                       </div>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void openReplayForInterview(activeInterview.latestRecording!, activeInterview)
-                    }
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    {activeInterview.latestRecording.availableForReplay
-                      ? 'Replay & Download Recording'
-                      : 'Open Timeline Review'}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void openReplayForInterview(activeInterview.latestRecording!, activeInterview)
+                      }
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      {activeInterview.latestRecording.availableForReplay
+                        ? 'Replay & Download Recording'
+                        : 'Open Timeline Review'}
+                    </button>
+                    {activeInterview.latestRecording.availableForReplay && (
+                      confirmDeleteRecId === activeInterview.latestRecording.id ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const recId = activeInterview.latestRecording!.id;
+                            void apiClient.deleteRecording(recId).then(() => {
+                              setConfirmDeleteRecId(null);
+                              void loadCatalogAndHistory();
+                              void apiClient.getInterviewDetail(activeInterview.id).then((d) => setActiveInterview(d));
+                            });
+                          }}
+                          className="rounded-xl bg-red-600 px-3 py-2 text-xs font-bold text-white"
+                        >
+                          Confirm Delete Recording
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteRecId(activeInterview.latestRecording!.id)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-red-300 bg-white px-3 py-2 text-xs font-bold text-red-700"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete Video
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               )}
+
+              {/* Round-by-Round Performance Breakdown */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {activeInterview.rounds.map((r) => (
+                  <div
+                    key={r.id}
+                    className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between font-bold text-[var(--ink-primary)]">
+                      <span>{r.title}</span>
+                      <span className="font-mono text-[#DC415F]">{r.score}/100</span>
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-secondary)]">
+                      Status: <strong className="uppercase">{r.status}</strong> · {r.feedback || 'Completed in session'}
+                    </div>
+                  </div>
+                ))}
+              </div>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
                 <div>
@@ -1880,9 +2016,21 @@ export const InterviewStudioView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="text-xs text-[var(--ink-secondary)]">
-                <strong>Recommended Next Roadmaps:</strong>{' '}
-                {activeInterview.report.recommendedRoadmaps.join(', ').toUpperCase()}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]">
+                <div>
+                  <strong>Recommended Next Roadmaps:</strong>{' '}
+                  {activeInterview.report.recommendedRoadmaps.join(', ').toUpperCase()}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveInterview(null);
+                    setShowConsentModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#DC415F] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-bold text-[#DC415F] hover:bg-[#DC415F] hover:text-white"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Retake With Unseen Questions
+                </button>
               </div>
             </motion.section>
           )}

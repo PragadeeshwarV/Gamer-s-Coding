@@ -11,8 +11,19 @@ BATTLE_PROBLEMS: List[Dict[str, Any]] = [
     {
         "id": "battle-two-sum",
         "title": "Two Sum Indices",
+        "topic": "Arrays & Hash Map",
         "difficulty": "beginner",
         "description": "Given an integer list `nums` and integer `target`, implement `solve(nums, target)` returning the two 0-based indices `[i, j]` (`i < j`) whose values sum to `target`.",
+        "examples": [
+            {"input": "nums = [2, 7, 11, 15], target = 9", "output": "[0, 1]", "note": "nums[0] + nums[1] == 9"},
+            {"input": "nums = [3, 2, 4], target = 6", "output": "[1, 2]", "note": "Each element used once"},
+        ],
+        "constraints": ["2 <= len(nums) <= 10^4", "Exactly one valid pair exists", "Target time: O(n) using a hash map"],
+        "rules": [
+            "Implement `solve(nums, target)` without renaming the entry function.",
+            "Return the index pair sorted ascending `[i, j]`.",
+            "Sample tests run without submitting; only Submit records your battle score.",
+        ],
         "starterCode": {
             "python": "def solve(nums, target):\n    seen = {}\n    for i, x in enumerate(nums):\n        if target - x in seen:\n            return [seen[target - x], i]\n        seen[x] = i\n    return []\n",
             "javascript": "function solve(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    const need = target - nums[i];\n    if (seen.has(need)) return [seen.get(need), i];\n    seen.set(nums[i], i);\n  }\n  return [];\n}\n",
@@ -32,8 +43,15 @@ BATTLE_PROBLEMS: List[Dict[str, Any]] = [
     {
         "id": "battle-max-subarray",
         "title": "Maximum Subarray Sum",
+        "topic": "Dynamic Programming",
         "difficulty": "intermediate",
         "description": "Implement `solve(nums)` returning the maximum contiguous subarray sum (Kadane's Algorithm) for a non-empty list of integers.",
+        "examples": [
+            {"input": "nums = [-2, 1, -3, 4, -1, 2, 1, -5, 4]", "output": "6", "note": "Subarray [4, -1, 2, 1] sums to 6"},
+            {"input": "nums = [-8, -3, -6, -2]", "output": "-2", "note": "Handles all-negative inputs"},
+        ],
+        "constraints": ["1 <= len(nums) <= 10^5", "Integers may be negative, zero, or positive", "Target time: O(n), O(1) extra space"],
+        "rules": ["Keep function signature `solve(nums)`.", "Do not return empty subarray sum 0 when all elements are negative."],
         "starterCode": {
             "python": "def solve(nums):\n    cur = best = nums[0]\n    for x in nums[1:]:\n        cur = max(x, cur + x)\n        best = max(best, cur)\n    return best\n",
             "javascript": "function solve(nums) {\n  let cur = nums[0], best = nums[0];\n  for (let i = 1; i < nums.length; i++) {\n    cur = Math.max(nums[i], cur + nums[i]);\n    best = Math.max(best, cur);\n  }\n  return best;\n}\n",
@@ -50,8 +68,15 @@ BATTLE_PROBLEMS: List[Dict[str, Any]] = [
     {
         "id": "battle-valid-parens",
         "title": "Balanced Brackets Validator",
+        "topic": "Stacks",
         "difficulty": "beginner",
         "description": "Implement `solve(s)` returning `True` (or `true` in JS) if brackets `()`, `[]`, `{}` in string `s` are validly balanced, otherwise `False`/`false`.",
+        "examples": [
+            {"input": "s = '({[]})'", "output": "True", "note": "Closed in reverse opening order"},
+            {"input": "s = '([)]'", "output": "False", "note": "Interleaved nesting is invalid"},
+        ],
+        "constraints": ["0 <= len(s) <= 10^4", "Characters drawn from ()[]{}", "Target time: O(n)"],
+        "rules": ["Empty string `''` counts as balanced.", "Return a strict boolean value."],
         "starterCode": {
             "python": "def solve(s):\n    stack = []\n    pairs = {')': '(', ']': '[', '}': '{'}\n    for ch in s:\n        if ch in '([{':\n            stack.append(ch)\n        elif ch in pairs:\n            if not stack or stack.pop() != pairs[ch]:\n                return False\n    return len(stack) == 0\n",
             "javascript": "function solve(s) {\n  const st = [];\n  const pairs = { ')': '(', ']': '[', '}': '{' };\n  for (const ch of s) {\n    if ('([{'.includes(ch)) st.push(ch);\n    else if (pairs[ch]) {\n      if (st.pop() !== pairs[ch]) return false;\n    }\n  }\n  return st.length === 0;\n}\n",
@@ -68,8 +93,15 @@ BATTLE_PROBLEMS: List[Dict[str, Any]] = [
     {
         "id": "battle-merge-intervals",
         "title": "Merge Overlapping Intervals",
+        "topic": "Sorting & Intervals",
         "difficulty": "advanced",
         "description": "Implement `solve(intervals)` to merge all overlapping `[start, end]` intervals and return them sorted by start.",
+        "examples": [
+            {"input": "intervals = [[1,3],[2,6],[8,10],[15,18]]", "output": "[[1, 6], [8, 10], [15, 18]]", "note": "[1,3] and [2,6] merge into [1,6]"},
+            {"input": "intervals = [[1,4],[4,5]]", "output": "[[1, 5]]", "note": "Inclusive endpoints count as overlapping"},
+        ],
+        "constraints": ["0 <= len(intervals) <= 10^4", "Unsorted input intervals allowed", "Target time: O(n log n)"],
+        "rules": ["Sort intervals before merging.", "Preserve non-overlapping bounds exactly."],
         "starterCode": {
             "python": "def solve(intervals):\n    if not intervals:\n        return []\n    intervals = sorted(intervals)\n    out = [intervals[0][:]]\n    for s, e in intervals[1:]:\n        if s <= out[-1][1]:\n            out[-1][1] = max(out[-1][1], e)\n        else:\n            out.append([s, e])\n    return out\n",
             "javascript": "function solve(intervals) {\n  if (!intervals.length) return [];\n  const arr = [...intervals].sort((a, b) => a[0] - b[0]);\n  const out = [[...arr[0]]];\n  for (let i = 1; i < arr.length; i++) {\n    const [s, e] = arr[i];\n    if (s <= out[out.length - 1][1]) out[out.length - 1][1] = Math.max(out[out.length - 1][1], e);\n    else out.push([s, e]);\n  }\n  return out;\n}\n",
@@ -80,6 +112,56 @@ BATTLE_PROBLEMS: List[Dict[str, Any]] = [
         ],
         "aiReferenceSolution": {
             "python": "def solve(intervals):\n    if not intervals:\n        return []\n    intervals = sorted(intervals)\n    out = [intervals[0][:]]\n    for s, e in intervals[1:]:\n        if s <= out[-1][1]:\n            out[-1][1] = max(out[-1][1], e)\n        else:\n            out.append([s, e])\n    return out\n",
+        },
+    },
+    {
+        "id": "battle-valid-anagram",
+        "title": "Frequency Anagram Check",
+        "topic": "Strings & Hashing",
+        "difficulty": "beginner",
+        "description": "Implement `solve(s, t)` returning `True` if strings `s` and `t` are exact character-frequency anagrams, ignoring nothing (case-sensitive), else `False`.",
+        "examples": [
+            {"input": "s = 'anagram', t = 'nagaram'", "output": "True", "note": "Identical character counts"},
+            {"input": "s = 'rat', t = 'car'", "output": "False", "note": "Mismatched characters"},
+        ],
+        "constraints": ["0 <= len(s), len(t) <= 5 * 10^4", "Target time: O(n)"],
+        "rules": ["Keep signature `solve(s, t)`.", "Return a strict boolean."],
+        "starterCode": {
+            "python": "def solve(s, t):\n    if len(s) != len(t):\n        return False\n    counts = {}\n    for ch in s:\n        counts[ch] = counts.get(ch, 0) + 1\n    for ch in t:\n        if counts.get(ch, 0) == 0:\n            return False\n        counts[ch] -= 1\n    return True\n",
+            "javascript": "function solve(s, t) {\n  if (s.length !== t.length) return false;\n  const counts = new Map();\n  for (const ch of s) counts.set(ch, (counts.get(ch) || 0) + 1);\n  for (const ch of t) {\n    const left = counts.get(ch) || 0;\n    if (!left) return false;\n    counts.set(ch, left - 1);\n  }\n  return true;\n}\n",
+        },
+        "testCases": [
+            {"label": "Standard anagram", "call": "solve('anagram', 'nagaram')", "expected": "True"},
+            {"label": "Different lengths", "call": "solve('rat', 'rate')", "expected": "False"},
+            {"label": "Same length mismatch", "call": "solve('rat', 'car')", "expected": "False"},
+        ],
+        "aiReferenceSolution": {
+            "python": "def solve(s, t):\n    if len(s) != len(t):\n        return False\n    counts = {}\n    for ch in s:\n        counts[ch] = counts.get(ch, 0) + 1\n    for ch in t:\n        if counts.get(ch, 0) == 0:\n            return False\n        counts[ch] -= 1\n    return True\n",
+        },
+    },
+    {
+        "id": "battle-binary-search",
+        "title": "Binary Search Index",
+        "topic": "Binary Search",
+        "difficulty": "intermediate",
+        "description": "Given a sorted ascending list `nums` and `target`, implement `solve(nums, target)` returning the 0-based index of `target`, or `-1` if absent.",
+        "examples": [
+            {"input": "nums = [-1, 0, 3, 5, 9, 12], target = 9", "output": "4", "note": "nums[4] == 9"},
+            {"input": "nums = [-1, 0, 3, 5, 9, 12], target = 2", "output": "-1", "note": "Not present in array"},
+        ],
+        "constraints": ["0 <= len(nums) <= 10^4", "Elements are strictly ascending", "Target time: O(log n)"],
+        "rules": ["Return `-1` when `target` is absent or list is empty.", "Keep function signature `solve(nums, target)`."],
+        "starterCode": {
+            "python": "def solve(nums, target):\n    lo, hi = 0, len(nums) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if nums[mid] == target:\n            return mid\n        if nums[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n",
+            "javascript": "function solve(nums, target) {\n  let lo = 0, hi = nums.length - 1;\n  while (lo <= hi) {\n    const mid = (lo + hi) >> 1;\n    if (nums[mid] === target) return mid;\n    if (nums[mid] < target) lo = mid + 1;\n    else hi = mid - 1;\n  }\n  return -1;\n}\n",
+        },
+        "testCases": [
+            {"label": "Found element", "call": "solve([-1, 0, 3, 5, 9, 12], 9)", "expected": "4"},
+            {"label": "Missing element", "call": "solve([-1, 0, 3, 5, 9, 12], 2)", "expected": "-1"},
+            {"label": "Empty list", "call": "solve([], 7)", "expected": "-1"},
+        ],
+        "aiReferenceSolution": {
+            "python": "def solve(nums, target):\n    lo, hi = 0, len(nums) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if nums[mid] == target:\n            return mid\n        if nums[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n",
         },
     },
 ]

@@ -35,6 +35,7 @@ import { ChatMessageContent } from './ChatMessageContent';
 import { MayuraEmblem, SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
 import { TutorDiagramScene3D } from './scene3d/AnimeStudioScenes';
+import { FeatureOpeningScene } from './scene3d/FeatureOpeningScene';
 
 interface Props {
   level: LearningLevel;
@@ -75,6 +76,7 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
   const [messages, setMessages] = useState<StoredChatMessage[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [openingDone, setOpeningDone] = useState<boolean>(() => Boolean(reducedMotion));
 
   // Streaming & retry state
   const [sending, setSending] = useState(false);
@@ -734,11 +736,19 @@ export const MayuraChatWorkspace: React.FC<Props> = ({
 
         {/* Contextual 3D Concept Model + Messages Feed */}
         <div className="border-b border-[var(--border-hairline)] p-3">
-          <TutorDiagramScene3D
-            topicHint={lessonTitle || problemTitle || input || activeConv?.title || 'Algorithms & Debugging'}
-            language={language}
-            reducedMotion={reducedMotion}
-          />
+          {!openingDone ? (
+            <FeatureOpeningScene
+              scope="ai_chat"
+              reducedMotion={reducedMotion}
+              onComplete={() => setOpeningDone(true)}
+            />
+          ) : (
+            <TutorDiagramScene3D
+              topicHint={lessonTitle || problemTitle || input || activeConv?.title || 'Algorithms & Debugging'}
+              language={language}
+              reducedMotion={reducedMotion}
+            />
+          )}
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {loadingMsgs && (

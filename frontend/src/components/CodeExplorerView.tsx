@@ -32,6 +32,7 @@ import { MayuraMascot } from './MayuraMascot';
 import { CodeEditorPane } from './CodeEditorPane';
 import { ExecutionStageOrchestrator } from './visualizers/ExecutionStageOrchestrator';
 import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
+import { FeatureOpeningScene } from './scene3d/FeatureOpeningScene';
 
 interface Props {
   level: LearningLevel;
@@ -110,6 +111,7 @@ export const CodeExplorerView: React.FC<Props> = ({
   };
 
   // Upload & Feedback states
+  const [openingDone, setOpeningDone] = useState<boolean>(() => Boolean(reducedMotion));
   const [dragActive, setDragActive] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -364,13 +366,21 @@ export const CodeExplorerView: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      <MiniStudioHeader3D
-        kind="timeline"
-        kicker="UNDERSTAND MY CODE · EXECUTION TIMELINE"
-        title="Code Time Machine & Multi-File Trace Studio"
-        subtitle="Inspect live variable bindings, stack frames, memory pointers, and AST structure line-by-line across 17 languages."
-        reducedMotion={reducedMotion}
-      />
+      {!openingDone ? (
+        <FeatureOpeningScene
+          scope="code_tracer"
+          reducedMotion={reducedMotion}
+          onComplete={() => setOpeningDone(true)}
+        />
+      ) : (
+        <MiniStudioHeader3D
+          kind="timeline"
+          kicker="UNDERSTAND MY CODE · EXECUTION TIMELINE"
+          title="Code Time Machine & Multi-File Trace Studio"
+          subtitle="Inspect live variable bindings, stack frames, memory pointers, and AST structure line-by-line across 17 languages."
+          reducedMotion={reducedMotion}
+        />
+      )}
 
       {/* Synchronized Code Execution Telemetry Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 shadow-xs">

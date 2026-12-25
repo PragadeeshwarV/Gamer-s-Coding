@@ -35,6 +35,7 @@ import { MayuraMascot, type MayuraState } from './MayuraMascot';
 import { CodeEditorPane } from './CodeEditorPane';
 import { ExecutionStageOrchestrator } from './visualizers/ExecutionStageOrchestrator';
 import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
+import { FeatureOpeningScene } from './scene3d/FeatureOpeningScene';
 
 interface Props {
   level: LearningLevel;
@@ -72,6 +73,7 @@ export const QuestionStudioView: React.FC<Props> = ({
   const [analysis, setAnalysis] = useState<QuestionAnalysisResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [openingDone, setOpeningDone] = useState<boolean>(() => Boolean(reducedMotion));
 
   // Strict 8-step progressive teaching state (shows only one teaching step at a time)
   const [teachingStep, setTeachingStep] = useState<number>(1);
@@ -334,13 +336,21 @@ export const QuestionStudioView: React.FC<Props> = ({
           ))}
         </div>
 
-        <MiniStudioHeader3D
-          kind="question"
-          kicker="UNDERSTAND A QUESTION · PROBLEM BOARD"
-          title="Screenshot OCR & Guided Problem Breakdown"
-          subtitle="Upload screenshots, PDFs, or problem text, verify extracted constraints, and trace solutions line by line."
-          reducedMotion={reducedMotion}
-        />
+        {!openingDone ? (
+          <FeatureOpeningScene
+            scope="question_studio"
+            reducedMotion={reducedMotion}
+            onComplete={() => setOpeningDone(true)}
+          />
+        ) : (
+          <MiniStudioHeader3D
+            kind="question"
+            kicker="UNDERSTAND A QUESTION · PROBLEM BOARD"
+            title="Screenshot OCR & Guided Problem Breakdown"
+            subtitle="Upload screenshots, PDFs, or problem text, verify extracted constraints, and trace solutions line by line."
+            reducedMotion={reducedMotion}
+          />
+        )}
 
         {/* Real Drag-and-Drop Image / PDF / Text Upload */}
         <div

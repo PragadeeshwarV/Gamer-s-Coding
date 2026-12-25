@@ -308,3 +308,101 @@ def test_adaptive_interview_roles_followups_anti_repetition_gd_and_prep():
     ).json()
     assert prep_ans["evaluation"]["overallScore"] > 50
     assert len(prep_ans["interview"]["turns"]) == 2
+
+
+def test_expanded_battles_untimed_sample_run_readiness_and_close():
+    email_host = f"host_{uuid.uuid4().hex[:8]}@example.com"
+    email_guest = f"guest_{uuid.uuid4().hex[:8]}@example.com"
+    tok_host = _register_and_login(email_host, "StrongPassword!1", "Host Dev").json()["token"]
+    tok_guest = _register_and_login(email_guest, "StrongPassword!1", "Guest Dev").json()["token"]
+    h_host = {"Authorization": f"Bearer {tok_host}"}
+    h_guest = {"Authorization": f"Bearer {tok_guest}"}
+
+    probs = c.get("/api/battles/problems", headers=h_host).json()["problems"]
+    assert len(probs) >= 6
+    for p in probs:
+        assert p.get("topic")
+        assert len(p.get("examples", [])) >= 1
+        assert len(p.get("constraints", [])) >= 1
+
+    # Untimed AI practice match + non-persisted sample run
+    untimed = c.post(
+        "/api/battles",
+        json={"problemId": "battle-valid-anagram", "language": "python", "opponentType": "ai_practice", "durationSec": 0},
+        headers=h_host,
+    )
+    assert untimed.status_code == 200, untimed.text
+    u_data = untimed.json()
+    assert u_data["isUntimed"] is True
+    assert u_data["durationSec"] == 0
+
+    run_res = c.post(
+        f"/api/battles/{u_data['id']}/run",
+        json={
+            "code": u_data["problem"]["starterCode"]["python"],
+            "language": "python",
+            "useSampleTests": True,
+        },
+        headers=h_host,
+    )
+    assert run_res.status_code == 200, run_res.text
+    assert run_res.json()["passedCount"] == run_res.json()["totalCount"]
+
+    # Submit untimed -> no speed bonus
+    sub = c.post(
+        f"/api/battles/{u_data['id']}/submit",
+        json={"code": u_data["problem"]["starterCode"]["python"], "language": "python"},
+        headers=h_host,
+    ).json()
+    assert sub["submission"]["scoreBreakdown"]["isUntimed"] is True
+    assert sub["submission"]["scoreBreakdown"]["speedBonus"] == 0
+    assert sub["submission"]["score"] == 100
+
+    # Open invite room readiness, guest leave, creator close
+    room = c.post(
+        "/api/battles",
+        json={"problemId": "battle-binary-search", "language": "python", "opponentType": "open_invite", "durationSec": 600},
+        headers=h_host,
+    ).json()
+    joined = c.post(f"/api/battles/join/{room['inviteCode']}", headers=h_guest).json()
+    assert any(p["name"] == "Guest Dev" and p["ready"] is False for p in joined["participants"])
+
+    toggled = c.post(f"/api/battles/{room['id']}/ready", headers=h_guest).json()
+    assert any(p["name"] == "Guest Dev" and p["ready"] is True for p in toggled["participants"])
+
+    # Guest cannot close host's room
+    assert c.post(f"/api/battles/{room['id']}/close", headers=h_guest).status_code == 403
+
+    left = c.post(f"/api/battles/{room['id']}/leave", headers=h_guest).json()
+    assert not any(p["name"] == "Guest Dev" for p in left["participants"])
+
+    closed = c.post(f"/api/battles/{room['id']}/close", headers=h_host).json()
+    assert closed["status"] == "closed"
+    assert c.post(f"/api/battles/join/{room['inviteCode']}", headers=h_guest).status_code == 400
+
+    listed = c.get("/api/battles", headers=h_host).json()
+    assert any(b["id"] == u_data["id"] for b in listed["practiceHistory"])
+    assert any(b["id"] == room["id"] for b in listed["multiplayerHistory"])
+
+
+def test_offline_packs_manifest_checksum_and_single_download():
+    email = f"off_{uuid.uuid4().hex[:8]}@example.com"
+    tok = _register_and_login(email, "StrongPassword!1", "Offline Learner").json()["token"]
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    res = c.get("/api/offline/packs", headers=headers)
+    assert res.status_code == 200, res.text
+    packs = res.json()["packs"]
+    ids = {p["id"] for p in packs}
+    assert "pack-glossary-core" in ids
+    assert "pack-challenges-bank" in ids
+    for p in packs[:5]:
+        assert p["version"]
+        assert len(p["sha256"]) == 64
+        assert len(p["itemTitles"]) >= 1
+
+    single = c.get("/api/offline/packs/pack-challenges-bank", headers=headers)
+    assert single.status_code == 200
+    assert single.json()["kind"] == "challenges"
+    assert len(single.json()["data"]["challenges"]) >= 5
+    assert c.get("/api/offline/packs/nonexistent-pack", headers=headers).status_code == 404

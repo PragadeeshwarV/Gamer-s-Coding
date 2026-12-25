@@ -16,6 +16,8 @@ interface Props {
   onStrictChange?: (locked: boolean) => void;
   onRefreshNotifications?: () => void;
   onOpenTutor: (prompt?: string) => void;
+  onOpenTracer?: (code: string, lang: ProgrammingLanguage) => void;
+  onOpenRoadmaps?: () => void;
   onStepContextChange?: (
     code: string,
     lang: ProgrammingLanguage,
@@ -34,6 +36,8 @@ export const PracticeHubView: React.FC<Props> = ({
   onStrictChange,
   onRefreshNotifications,
   onOpenTutor,
+  onOpenTracer,
+  onOpenRoadmaps,
   onStepContextChange,
 }) => {
   const [tab, setTab] = useState<PracticeTabId>(initialTab);
@@ -90,6 +94,8 @@ export const PracticeHubView: React.FC<Props> = ({
           reducedMotion={reducedMotion}
           themeMode={themeMode}
           onRefreshNotifications={onRefreshNotifications}
+          onOpenTracer={onOpenTracer}
+          onOpenRoadmaps={onOpenRoadmaps}
         />
       )}
 

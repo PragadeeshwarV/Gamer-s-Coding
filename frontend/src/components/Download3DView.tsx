@@ -20,6 +20,7 @@ import {
 import { usePwaInstall } from '../services/usePwaInstall';
 import { MayuraMascot } from './MayuraMascot';
 import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
+import { FeatureOpeningScene } from './scene3d/FeatureOpeningScene';
 
 interface Props {
   reducedMotion: boolean;
@@ -71,6 +72,7 @@ const AndroidIcon: React.FC<{ className?: string }> = ({ className = 'h-6 w-6' }
 
 export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => {
   const [downloads, setDownloads] = useState<Record<string, DownloadArtifactInfo>>({});
+  const [openingDone, setOpeningDone] = useState<boolean>(() => Boolean(reducedMotion));
   const [loadingBuilds, setLoadingBuilds] = useState(true);
   const [activeDownload, setActiveDownload] = useState<{ label: string; percent: number } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -228,13 +230,21 @@ export const Download3DView: React.FC<Props> = ({ reducedMotion, onUseWeb }) => 
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <MiniStudioHeader3D
-        kind="vault"
-        kicker="CROSS-PLATFORM RELEASES"
-        title="Download Applications & Sync Across Platforms"
-        subtitle="Run Gamer's Coding on Web, install the Windows Desktop software, or install the Android APK (com.gamerscoding.app)."
-        reducedMotion={reducedMotion}
-      />
+      {!openingDone ? (
+        <FeatureOpeningScene
+          scope="installers"
+          reducedMotion={reducedMotion}
+          onComplete={() => setOpeningDone(true)}
+        />
+      ) : (
+        <MiniStudioHeader3D
+          kind="vault"
+          kicker="CROSS-PLATFORM RELEASES"
+          title="Download Applications & Sync Across Platforms"
+          subtitle="Run Gamer's Coding on Web, install the Windows Desktop software, or install the Android APK (com.gamerscoding.app)."
+          reducedMotion={reducedMotion}
+        />
+      )}
 
       <div className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-7 shadow-xs space-y-6">
         {/* Editorial Release Manifest Header */}

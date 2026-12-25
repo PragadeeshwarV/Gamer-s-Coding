@@ -839,6 +839,12 @@ export function App() {
               }}
               onRefreshNotifications={refreshNotifications}
               onOpenTutor={(q) => openTutor(q)}
+              onOpenTracer={(c, lang) => {
+                setCtxCode(c);
+                setCtxLang(lang);
+                navigateWithTopic('code');
+              }}
+              onOpenRoadmaps={() => navigateWithTopic('roadmaps')}
               onStepContextChange={(c, lang, tr, idx, title) => {
                 setCtxCode(c);
                 setCtxLang(lang);
@@ -1008,13 +1014,19 @@ export function App() {
               reducedMotion={reducedMotion}
               themeMode={themeMode}
               onRefreshNotifications={refreshNotifications}
+              onOpenTracer={(c, lang) => {
+                setCtxCode(c);
+                setCtxLang(lang);
+                navigateWithTopic('code');
+              }}
+              onOpenRoadmaps={() => navigateWithTopic('roadmaps')}
             />
           </SectionEntrance>
         )}
 
         {view === 'offline' && (
           <SectionEntrance kind="notebook" viewKey={view} reducedMotion={reducedMotion}>
-            <OfflineManagerView />
+            <OfflineManagerView reducedMotion={reducedMotion} />
           </SectionEntrance>
         )}
 

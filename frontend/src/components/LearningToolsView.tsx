@@ -24,6 +24,7 @@ import { apiClient, type ChallengeItem, type NoteItem } from '../services/api';
 import { BrandCustomIcon, SectionLogo } from './BrandSystem';
 import { MayuraMascot } from './MayuraMascot';
 import { MiniStudioHeader3D } from './scene3d/AnimeStudioScenes';
+import { FeatureOpeningScene } from './scene3d/FeatureOpeningScene';
 
 interface Props {
   reducedMotion: boolean;
@@ -36,6 +37,7 @@ const CHALLENGE_DIFFICULTIES = ['all', 'beginner', 'intermediate', 'advanced'] a
 
 export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson, onOpenTutor }) => {
   const [tab, setTab] = useState<'notes' | 'quizzes' | 'glossary'>('notes');
+  const [openingDone, setOpeningDone] = useState<boolean>(() => Boolean(reducedMotion));
 
   // Dynamic Challenges state
   const [challenges, setChallenges] = useState<ChallengeItem[]>([]);
@@ -248,13 +250,21 @@ export const LearningToolsView: React.FC<Props> = ({ reducedMotion, onOpenLesson
 
   return (
     <div className="space-y-5">
-      <MiniStudioHeader3D
-        kind="notes"
-        kicker="PERSONAL KNOWLEDGE · DRAFTING NOTEBOOK"
-        title="Notes, Challenges & Glossary"
-        subtitle="Save permanent study notes, test your skills with rotating challenges, and look up clear computer science definitions."
-        reducedMotion={reducedMotion}
-      />
+      {!openingDone ? (
+        <FeatureOpeningScene
+          scope="notes_glossary"
+          reducedMotion={reducedMotion}
+          onComplete={() => setOpeningDone(true)}
+        />
+      ) : (
+        <MiniStudioHeader3D
+          kind="notes"
+          kicker="PERSONAL KNOWLEDGE · DRAFTING NOTEBOOK"
+          title="Notes, Challenges & Glossary"
+          subtitle="Save permanent study notes, test your skills with rotating challenges, and look up clear computer science definitions."
+          reducedMotion={reducedMotion}
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
           <MayuraMascot state="teaching" size="sm" reducedMotion={reducedMotion} />

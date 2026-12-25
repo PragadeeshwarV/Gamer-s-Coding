@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import secrets
 import uuid
@@ -34,6 +35,7 @@ from ..services.battles_service import (
     evaluate_sandbox_test_cases,
     get_battle_problem,
 )
+from ..services.challenges_bank import CHALLENGES_BANK
 from ..services.executor import get_language_runtime_catalog
 from ..services.glossary_service import query_glossary
 from ..services.roadmaps_catalog import get_roadmap_by_id, list_roadmaps_summary
@@ -453,7 +455,14 @@ class CreateBattleRequest(BaseModel):
     language: str = Field(default="python")
     opponentType: str = Field(default="ai_practice", pattern="^(ai_practice|open_invite)$")
     participantName: str = Field(default="Player", max_length=120)
-    durationSec: int = Field(default=600, ge=120, le=1800)
+    durationSec: int = Field(default=600, ge=0, le=3600)
+
+
+class RunBattleRequest(BaseModel):
+    code: str = Field(..., min_length=1, max_length=200000)
+    language: str = Field(default="python")
+    customInput: str = Field(default="", max_length=20000)
+    useSampleTests: bool = Field(default=True)
 
 
 class SubmitBattleRequest(BaseModel):
@@ -462,7 +471,25 @@ class SubmitBattleRequest(BaseModel):
     participantName: str = Field(default="Player", max_length=120)
 
 
-def _serialize_battle(b: CodingBattleModel, db: Session) -> Dict[str, Any]:
+def _normalize_participants(raw_json: Optional[str]) -> List[Dict[str, Any]]:
+    try:
+        items = json.loads(raw_json or "[]")
+        if not isinstance(items, list):
+            return []
+        return [
+            {
+                "name": str(item.get("name") or "Player"),
+                "isAi": bool(item.get("isAi")),
+                "ready": bool(item.get("ready", bool(item.get("isAi")))),
+            }
+            for item in items
+            if isinstance(item, dict)
+        ]
+    except Exception:
+        return []
+
+
+def _serialize_battle(b: CodingBattleModel, db: Session, viewer_uid: Optional[str] = None) -> Dict[str, Any]:
     prob = get_battle_problem(b.problem_id) or BATTLE_PROBLEMS[0]
     subs = (
         db.query(BattleSubmissionModel)
@@ -474,14 +501,18 @@ def _serialize_battle(b: CodingBattleModel, db: Session) -> Dict[str, Any]:
         "id": b.id,
         "inviteCode": b.invite_code,
         "opponentType": b.opponent_type,
+        "modeCategory": "practice" if b.opponent_type == "ai_practice" else "multiplayer",
         "opponentLabel": "AI Practice Challenger (Simulated)" if b.opponent_type == "ai_practice" else "Open Invite Match",
         "title": b.title,
+        "topic": prob.get("topic", "Algorithms"),
         "problem": prob,
         "difficulty": b.difficulty,
         "language": b.language,
         "status": b.status,
         "durationSec": b.duration_sec,
-        "participants": json.loads(b.participants_json or "[]"),
+        "isUntimed": b.duration_sec == 0,
+        "canClose": bool(viewer_uid and b.creator_user_id == viewer_uid),
+        "participants": _normalize_participants(b.participants_json),
         "results": json.loads(b.results_json or "{}"),
         "submissions": [
             {
@@ -549,8 +580,11 @@ def list_battles(
         entry["matches"] += 1
         entry["bestScore"] = max(entry["bestScore"], s.score or 0)
     leaderboard = sorted(leaderboard_map.values(), key=lambda x: (-x["totalScore"], -x["bestScore"]))[:10]
+    serialized = [_serialize_battle(b, db, viewer_uid=uid) for b in rows]
     return {
-        "battles": [_serialize_battle(b, db) for b in rows],
+        "battles": serialized,
+        "practiceHistory": [x for x in serialized if x["opponentType"] == "ai_practice"],
+        "multiplayerHistory": [x for x in serialized if x["opponentType"] == "open_invite"],
         "leaderboard": leaderboard,
     }
 
@@ -569,9 +603,9 @@ def create_battle(
     pname = (user.full_name if user else req.participantName).strip() or "Player"
     bid = f"bat_{uuid.uuid4().hex[:10]}"
     invite = secrets.token_hex(3).upper()
-    participants = [{"name": pname, "isAi": False}]
+    participants = [{"name": pname, "isAi": False, "ready": True}]
     if req.opponentType == "ai_practice":
-        participants.append({"name": "Fox AI Challenger (Practice)", "isAi": True})
+        participants.append({"name": "Fox AI Challenger (Practice)", "isAi": True, "ready": True})
 
     row = CodingBattleModel(
         id=bid,
@@ -598,7 +632,7 @@ def create_battle(
         link_view="battles",
     )
     db.commit()
-    return _serialize_battle(row, db)
+    return _serialize_battle(row, db, viewer_uid=uid)
 
 
 @router.post("/battles/join/{invite_code}")
@@ -612,14 +646,16 @@ def join_battle_by_invite(
     row = db.query(CodingBattleModel).filter(CodingBattleModel.invite_code == invite_code.strip().upper()).first()
     if not row:
         raise HTTPException(status_code=404, detail="Invalid battle invite code.")
-    user, _uid, _sid = _resolve_identity(authorization, x_session_id, db)
+    if row.status == "closed":
+        raise HTTPException(status_code=400, detail="This battle room has been closed by its creator.")
+    user, uid, _sid = _resolve_identity(authorization, x_session_id, db)
     pname = (user.full_name if user else participantName).strip() or "Challenger"
-    participants = json.loads(row.participants_json or "[]")
+    participants = _normalize_participants(row.participants_json)
     if not any(p.get("name") == pname for p in participants):
-        participants.append({"name": pname, "isAi": False})
+        participants.append({"name": pname, "isAi": False, "ready": False})
         row.participants_json = json.dumps(participants)
         db.commit()
-    return _serialize_battle(row, db)
+    return _serialize_battle(row, db, viewer_uid=uid)
 
 
 @router.get("/battles/{battle_id}")
@@ -635,7 +671,107 @@ def get_battle_detail(
         raise HTTPException(status_code=404, detail="Battle not found.")
     if row.creator_user_id != uid and row.opponent_type != "open_invite":
         raise HTTPException(status_code=403, detail="Not authorized to view this battle.")
-    return _serialize_battle(row, db)
+    return _serialize_battle(row, db, viewer_uid=uid)
+
+
+@router.post("/battles/{battle_id}/run")
+def run_battle_sample_tests(
+    battle_id: str,
+    req: RunBattleRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _user, uid, _sid = _resolve_identity(authorization, x_session_id, db)
+    row = db.query(CodingBattleModel).filter(CodingBattleModel.id == battle_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Battle not found.")
+    if row.creator_user_id != uid and row.opponent_type != "open_invite":
+        raise HTTPException(status_code=403, detail="Not authorized to run code in this battle.")
+    prob = get_battle_problem(row.problem_id) or BATTLE_PROBLEMS[0]
+    cases = prob["testCases"] if req.useSampleTests else []
+    eval_res = evaluate_sandbox_test_cases(req.code, req.language, cases, req.customInput)
+    return {
+        "success": eval_res["success"],
+        "stdout": eval_res["stdout"],
+        "error": eval_res["error"],
+        "executionTimeMs": eval_res["executionTimeMs"],
+        "testResults": eval_res["testResults"],
+        "passedCount": eval_res["passedCount"],
+        "totalCount": eval_res["totalCount"],
+    }
+
+
+@router.post("/battles/{battle_id}/ready")
+def toggle_battle_ready(
+    battle_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user, uid, _sid = _resolve_identity(authorization, x_session_id, db)
+    row = db.query(CodingBattleModel).filter(CodingBattleModel.id == battle_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Battle not found.")
+    if row.creator_user_id != uid and row.opponent_type != "open_invite":
+        raise HTTPException(status_code=403, detail="Not authorized to update readiness.")
+    if row.status == "closed":
+        raise HTTPException(status_code=400, detail="Battle room is closed.")
+    pname = (user.full_name or "Player").strip() or "Player"
+    participants = _normalize_participants(row.participants_json)
+    found = False
+    for p in participants:
+        if not p["isAi"] and p["name"] == pname:
+            p["ready"] = not p["ready"]
+            found = True
+            break
+    if not found:
+        participants.append({"name": pname, "isAi": False, "ready": True})
+    row.participants_json = json.dumps(participants)
+    db.commit()
+    return _serialize_battle(row, db, viewer_uid=uid)
+
+
+@router.post("/battles/{battle_id}/leave")
+def leave_battle_room(
+    battle_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user, uid, _sid = _resolve_identity(authorization, x_session_id, db)
+    row = db.query(CodingBattleModel).filter(CodingBattleModel.id == battle_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Battle not found.")
+    if row.creator_user_id == uid:
+        raise HTTPException(status_code=400, detail="Room creator cannot leave without closing the room.")
+    pname = (user.full_name or "Challenger").strip() or "Challenger"
+    participants = [
+        p for p in _normalize_participants(row.participants_json)
+        if not (not p["isAi"] and p["name"] == pname)
+    ]
+    row.participants_json = json.dumps(participants)
+    db.commit()
+    return _serialize_battle(row, db, viewer_uid=uid)
+
+
+@router.post("/battles/{battle_id}/close")
+def close_battle_room(
+    battle_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_session_id: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    _user, uid, _sid = _resolve_identity(authorization, x_session_id, db)
+    row = db.query(CodingBattleModel).filter(CodingBattleModel.id == battle_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Battle not found.")
+    if row.creator_user_id != uid:
+        raise HTTPException(status_code=403, detail="Only the battle creator can close this room.")
+    row.status = "closed"
+    row.ended_at = datetime.now(timezone.utc)
+    db.commit()
+    return _serialize_battle(row, db, viewer_uid=uid)
 
 
 @router.post("/battles/{battle_id}/submit")
@@ -652,15 +788,24 @@ def submit_battle_solution(
         raise HTTPException(status_code=404, detail="Battle not found.")
     if row.creator_user_id != uid and row.opponent_type != "open_invite":
         raise HTTPException(status_code=403, detail="Not authorized to submit to this battle.")
+    if row.status == "closed":
+        raise HTTPException(status_code=400, detail="This battle room has already been closed.")
     prob = get_battle_problem(row.problem_id) or BATTLE_PROBLEMS[0]
     pname = (user.full_name if user else req.participantName).strip() or "Player"
 
     eval_res = evaluate_sandbox_test_cases(req.code, req.language, prob["testCases"])
     passed = eval_res["passedCount"]
     total = max(1, eval_res["totalCount"])
-    elapsed_sec = max(1, (datetime.now(timezone.utc) - (row.started_at.replace(tzinfo=timezone.utc) if row.started_at and row.started_at.tzinfo is None else (row.started_at or datetime.now(timezone.utc)))).total_seconds())
-    speed_bonus = max(0, round((1.0 - min(1.0, elapsed_sec / max(60, row.duration_sec))) * 25)) if passed == total else 0
-    score = round((passed / total) * 100) + speed_bonus
+    elapsed_sec = max(1, round((datetime.now(timezone.utc) - (row.started_at.replace(tzinfo=timezone.utc) if row.started_at and row.started_at.tzinfo is None else (row.started_at or datetime.now(timezone.utc)))).total_seconds()))
+    accuracy_score = round((passed / total) * 100)
+    is_untimed = (row.duration_sec or 0) <= 0
+    timed_out = (not is_untimed) and elapsed_sec > row.duration_sec
+    speed_bonus = (
+        max(0, round((1.0 - min(1.0, elapsed_sec / max(60, row.duration_sec))) * 25))
+        if (passed == total and not is_untimed and not timed_out)
+        else 0
+    )
+    score = accuracy_score + speed_bonus
 
     sub = BattleSubmissionModel(
         id=f"bsub_{uuid.uuid4().hex[:10]}",
@@ -729,15 +874,94 @@ def submit_battle_solution(
             "passedCount": passed,
             "totalCount": total,
             "score": score,
+            "scoreBreakdown": {
+                "accuracyPoints": accuracy_score,
+                "speedBonus": speed_bonus,
+                "elapsedSec": elapsed_sec,
+                "timedOut": timed_out,
+                "isUntimed": is_untimed,
+            },
             "testResults": eval_res["testResults"],
             "error": eval_res.get("error"),
         },
-        "battle": _serialize_battle(row, db),
+        "battle": _serialize_battle(row, db, viewer_uid=uid),
         "newlyUnlocked": newly_unlocked,
     }
 
 
 # ----------------- Feature 23: Offline Learning Packs & Sync -----------------
+
+
+OFFLINE_PACK_VERSION = "1.2.0"
+
+
+def _build_offline_packs() -> List[Dict[str, Any]]:
+    roadmaps = list_roadmaps_summary()
+    glossary = query_glossary()
+    packs: List[Dict[str, Any]] = []
+
+    for rm in roadmaps:
+        full_rm = get_roadmap_by_id(rm["id"]) or rm
+        payload_bytes = json.dumps(full_rm, sort_keys=True).encode("utf-8")
+        lessons = full_rm.get("lessons", [])
+        packs.append({
+            "id": f"pack-roadmap-{rm['id']}",
+            "kind": "roadmap",
+            "version": OFFLINE_PACK_VERSION,
+            "category": rm.get("category", "Languages"),
+            "difficulty": rm.get("level", "Beginner to Core"),
+            "language": rm.get("id", "python"),
+            "title": rm["title"],
+            "description": rm["description"],
+            "lessonCount": len(lessons),
+            "itemTitles": [str(ls.get("title", "")) for ls in lessons[:12]],
+            "estimatedMinutes": max(15, int(rm.get("estimatedHours", 2)) * 20),
+            "sha256": hashlib.sha256(payload_bytes).hexdigest(),
+            "downloadUrl": f"/api/offline/packs/pack-roadmap-{rm['id']}",
+            "data": full_rm,
+            "sizeBytes": len(payload_bytes),
+        })
+
+    gloss_terms = glossary.get("terms", [])
+    gloss_bytes = json.dumps(glossary, sort_keys=True).encode("utf-8")
+    packs.append({
+        "id": "pack-glossary-core",
+        "kind": "glossary",
+        "version": OFFLINE_PACK_VERSION,
+        "category": "Reference",
+        "difficulty": "All Levels",
+        "language": "general",
+        "title": "Coding & DSA Glossary Pack",
+        "description": "Complete beginner-friendly programming glossary with code examples and definitions.",
+        "lessonCount": len(gloss_terms),
+        "itemTitles": [str(t.get("term", "")) for t in gloss_terms[:12]],
+        "estimatedMinutes": 25,
+        "sha256": hashlib.sha256(gloss_bytes).hexdigest(),
+        "downloadUrl": "/api/offline/packs/pack-glossary-core",
+        "data": glossary,
+        "sizeBytes": len(gloss_bytes),
+    })
+
+    challenges_payload = {"challenges": CHALLENGES_BANK}
+    chal_bytes = json.dumps(challenges_payload, sort_keys=True).encode("utf-8")
+    packs.append({
+        "id": "pack-challenges-bank",
+        "kind": "challenges",
+        "version": OFFLINE_PACK_VERSION,
+        "category": "Practice Quizzes",
+        "difficulty": "Beginner to Intermediate",
+        "language": "python",
+        "title": "Offline Code Output & Debugging Quiz Bank",
+        "description": "Predict output, spot bugs, and verify edge-case reasoning questions with full offline answer checking.",
+        "lessonCount": len(CHALLENGES_BANK),
+        "itemTitles": [str(c.get("title", "")) for c in CHALLENGES_BANK[:12]],
+        "estimatedMinutes": 30,
+        "sha256": hashlib.sha256(chal_bytes).hexdigest(),
+        "downloadUrl": "/api/offline/packs/pack-challenges-bank",
+        "data": challenges_payload,
+        "sizeBytes": len(chal_bytes),
+    })
+    return packs
 
 
 class OfflineSyncEvent(BaseModel):
@@ -757,44 +981,37 @@ def get_offline_learning_packs(
     db: Session = Depends(get_db),
 ):
     require_user_from_bearer(db, authorization)
-    roadmaps = list_roadmaps_summary()
-    glossary = query_glossary()
-    packs = [
-        {
-            "id": f"pack-roadmap-{rm['id']}",
-            "kind": "roadmap",
-            "title": rm["title"],
-            "description": rm["description"],
-            "lessonCount": rm["lessonCount"],
-            "data": rm,
-            "sizeBytes": len(json.dumps(rm).encode("utf-8")),
-        }
-        for rm in roadmaps
-    ]
-    packs.append({
-        "id": "pack-glossary-core",
-        "kind": "glossary",
-        "title": "Coding & DSA Glossary Pack",
-        "description": "Complete beginner-friendly programming glossary with examples.",
-        "lessonCount": len(glossary.get("terms", [])),
-        "data": glossary,
-        "sizeBytes": len(json.dumps(glossary).encode("utf-8")),
-    })
+    packs = _build_offline_packs()
     return {
         "packs": packs,
         "offlineCapabilities": {
             "supportedOffline": [
-                "Downloaded Roadmaps & Lesson Explanations",
-                "Downloaded Glossary & Examples",
-                "Local Notes & Offline Progress Queue (synced on reconnect)",
+                "Downloaded Roadmaps, Code Snippets & Explanations (IndexedDB)",
+                "Downloaded Programming Glossary & Concept Examples",
+                "Offline Practice Quizzes & Instant Local Evaluation",
+                "Local Completion Queue (auto-synced when connection returns)",
             ],
             "requiresBackend": [
-                "Live Cloud Gemini AI Responses",
-                "Multi-language Server Sandbox Execution",
-                "Open Invite Coding Battles & Cross-Device Sync",
+                "Live Cloud Gemini AI Tutor & Question Extraction",
+                "17-Language Isolated Code Execution Sandbox",
+                "Open Invite Coding Battles & Live Human Interview Rooms",
             ],
         },
     }
+
+
+@router.get("/offline/packs/{pack_id}")
+def download_single_offline_pack(
+    pack_id: str,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    require_user_from_bearer(db, authorization)
+    packs = _build_offline_packs()
+    pack = next((p for p in packs if p["id"] == pack_id), None)
+    if not pack:
+        raise HTTPException(status_code=404, detail="Offline learning pack not found.")
+    return pack
 
 
 @router.post("/offline/sync")

@@ -1188,6 +1188,8 @@ export const apiClient = {
   listBattles: () =>
     requestJson<{
       battles: CodingBattleItem[];
+      practiceHistory?: CodingBattleItem[];
+      multiplayerHistory?: CodingBattleItem[];
       leaderboard: Array<{ participantName: string; totalScore: number; matches: number; bestScore: number }>;
     }>('/api/battles'),
   createBattle: (payload: {
@@ -1202,6 +1204,20 @@ export const apiClient = {
       `/api/battles/join/${encodeURIComponent(inviteCode)}?participantName=${encodeURIComponent(participantName || 'Challenger')}`,
       { method: 'POST' }
     ),
+  runBattleSample: (
+    battleId: string,
+    payload: { code: string; language: string; customInput?: string; useSampleTests?: boolean }
+  ) =>
+    requestJson<BattleRunResult>(`/api/battles/${battleId}/run`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  toggleBattleReady: (battleId: string) =>
+    requestJson<CodingBattleItem>(`/api/battles/${battleId}/ready`, { method: 'POST' }),
+  leaveBattleRoom: (battleId: string) =>
+    requestJson<CodingBattleItem>(`/api/battles/${battleId}/leave`, { method: 'POST' }),
+  closeBattleRoom: (battleId: string) =>
+    requestJson<CodingBattleItem>(`/api/battles/${battleId}/close`, { method: 'POST' }),
   submitBattle: (battleId: string, payload: { code: string; language: string; participantName?: string }) =>
     requestJson<{ submission: BattleSubmissionResult; battle: CodingBattleItem; newlyUnlocked: string[] }>(
       `/api/battles/${battleId}/submit`,
@@ -1213,6 +1229,8 @@ export const apiClient = {
       packs: OfflinePackItem[];
       offlineCapabilities: { supportedOffline: string[]; requiresBackend: string[] };
     }>('/api/offline/packs'),
+  downloadOfflinePack: (packId: string, signal?: AbortSignal) =>
+    requestJson<OfflinePackItem>(`/api/offline/packs/${encodeURIComponent(packId)}`, { signal }),
   syncOfflineEvents: (
     events: Array<{ packId: string; action: string; payload: Record<string, unknown>; clientUpdatedAt: string }>
   ) =>
@@ -1749,8 +1767,12 @@ export interface RoadmapItem {
 export interface BattleProblem {
   id: string;
   title: string;
+  topic?: string;
   difficulty: string;
   description: string;
+  examples?: Array<{ input: string; output: string; note?: string }>;
+  constraints?: string[];
+  rules?: string[];
   starterCode: Record<string, string>;
   testCases: Array<{ label: string; call: string; expected: string }>;
 }
@@ -1759,14 +1781,18 @@ export interface CodingBattleItem {
   id: string;
   inviteCode: string;
   opponentType: 'ai_practice' | 'open_invite';
+  modeCategory?: 'practice' | 'multiplayer';
   opponentLabel: string;
   title: string;
+  topic?: string;
   problem: BattleProblem;
   difficulty: string;
   language: string;
   status: string;
   durationSec: number;
-  participants: Array<{ name: string; isAi: boolean }>;
+  isUntimed?: boolean;
+  canClose?: boolean;
+  participants: Array<{ name: string; isAi: boolean; ready?: boolean }>;
   submissions: Array<{
     id: string;
     participantName: string;
@@ -1783,21 +1809,46 @@ export interface CodingBattleItem {
   endedAt: string | null;
 }
 
+export interface BattleRunResult {
+  success: boolean;
+  stdout: string[];
+  error: { message?: string; line?: number } | null;
+  executionTimeMs: number;
+  testResults: Array<{ label: string; passed: boolean; actual: string; expected: string }>;
+  passedCount: number;
+  totalCount: number;
+}
+
 export interface BattleSubmissionResult {
   id: string;
   passedCount: number;
   totalCount: number;
   score: number;
+  scoreBreakdown?: {
+    accuracyPoints: number;
+    speedBonus: number;
+    elapsedSec: number;
+    timedOut: boolean;
+    isUntimed: boolean;
+  };
   testResults: Array<{ label: string; passed: boolean; actual: string; expected: string }>;
   error: unknown;
 }
 
 export interface OfflinePackItem {
   id: string;
-  kind: 'roadmap' | 'glossary';
+  kind: 'roadmap' | 'glossary' | 'challenges';
+  version?: string;
+  category?: string;
+  difficulty?: string;
+  language?: string;
   title: string;
   description: string;
   lessonCount: number;
+  itemTitles?: string[];
+  estimatedMinutes?: number;
+  sha256?: string;
+  downloadUrl?: string;
   data: unknown;
   sizeBytes: number;
 }

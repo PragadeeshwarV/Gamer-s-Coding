@@ -23,6 +23,7 @@ import { LANGUAGE_MAP } from '@shared/languages';
 import type { ProgrammingLanguage } from '@shared/types';
 import { CodeEditorPane } from './CodeEditorPane';
 import { LanguageSelector } from './LanguageSelector';
+import { FeatureOpeningScene } from './scene3d/FeatureOpeningScene';
 
 interface Props {
   reducedMotion: boolean;
@@ -59,6 +60,7 @@ export const PlaygroundView: React.FC<Props> = ({
   const [runResult, setRunResult] = useState<PlaygroundRunResult | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [rightTab, setRightTab] = useState<'output' | 'saved' | 'history'>('output');
+  const [openingDone, setOpeningDone] = useState<boolean>(() => Boolean(reducedMotion));
   const revisionsReqRef = useRef(0);
 
   const loadRevisions = async (programId?: string | null) => {
@@ -220,6 +222,13 @@ export const PlaygroundView: React.FC<Props> = ({
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
+      {!openingDone && (
+        <FeatureOpeningScene
+          scope="playground"
+          reducedMotion={reducedMotion}
+          onComplete={() => setOpeningDone(true)}
+        />
+      )}
       <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
           <div>

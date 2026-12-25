@@ -30,9 +30,9 @@ export const SectionEntrance: React.FC<Props> = ({ kind, viewKey, reducedMotion,
   return (
     <motion.div
       key={viewKey || kind}
-      initial={{ opacity: 0, y: 12, clipPath: 'inset(0 0 4% 0 round 24px)' }}
-      animate={{ opacity: 1, y: 0, clipPath: 'inset(0 0 0% 0 round 24px)' }}
-      transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+      initial={{ opacity: 0.85, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
       className={envClass}
     >
       <motion.div

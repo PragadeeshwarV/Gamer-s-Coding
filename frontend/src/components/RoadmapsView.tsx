@@ -11,6 +11,7 @@ import {
   Play,
 } from 'lucide-react';
 import { CodingLaunchDock } from './scene3d/CodingLaunchDock';
+import { FeatureOpeningScene } from './scene3d/FeatureOpeningScene';
 import { RoadmapToStudioSequence } from './scene3d/RoadmapToStudioSequence';
 import { apiClient, type RoadmapItem } from '../services/api';
 
@@ -62,6 +63,7 @@ export const RoadmapsView: React.FC<Props> = ({
   const [feedback, setFeedback] = useState<{ correct: boolean; text: string } | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [showAllTracks, setShowAllTracks] = useState<boolean>(false);
+  const [openingDone, setOpeningDone] = useState<boolean>(() => Boolean(reducedMotion));
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [studioLaunchPayload, setStudioLaunchPayload] = useState<{
     roadmapTitle: string;
@@ -206,6 +208,13 @@ export const RoadmapsView: React.FC<Props> = ({
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      {!openingDone && (
+        <FeatureOpeningScene
+          scope="roadmaps"
+          reducedMotion={reducedMotion}
+          onComplete={() => setOpeningDone(true)}
+        />
+      )}
       {/* 1. COMPACT TRACK SWITCHER BAR (Keeps interactive path immediately above the fold) */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 shadow-2xs space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
