@@ -13,10 +13,9 @@ import {
 } from 'lucide-react';
 import { apiClient, type MayuraCustomizationConfig } from '../services/api';
 import {
-  DotMatrixWaveCanvas,
   ScrollInkParagraph,
-  SteppedTechnicalAccordion,
 } from './scene3d/EditorialScenePrimitives';
+import { SystemArchitectureShowcase } from './scene3d/SystemArchitectureShowcase';
 import { CodingLaunchDock } from './scene3d/CodingLaunchDock';
 import { StudioHardwareScene, type StudioFocusMode } from './scene3d/StudioHardwareScene';
 
@@ -357,10 +356,10 @@ export const HomeView: React.FC<Props> = ({
         </button>
       </section>
 
-      {/* 4. SYSTEM ARCHITECTURE ACCORDION & HALFTONE SIGNAL STRIP */}
-      <section className="overflow-hidden rounded-[2rem] border border-[var(--border-hairline)] bg-[#1D1D21] p-6 text-white shadow-sm sm:p-9">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-5">
+      {/* 4. SYSTEM ARCHITECTURE: SCROLL/GRAB TACTILE HARDWARE & EDITORIAL STAGES */}
+      <section className="overflow-hidden rounded-[2rem] border border-[var(--border-hairline)] bg-[#19181B] p-6 text-white shadow-sm sm:p-10">
+        <div className="mb-8 flex flex-col justify-between gap-6 border-b border-white/10 pb-7 lg:flex-row lg:items-end">
+          <div className="max-w-xl space-y-3">
             <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">
               SYSTEM ARCHITECTURE
             </div>
@@ -370,48 +369,36 @@ export const HomeView: React.FC<Props> = ({
             <p className="text-xs leading-relaxed text-zinc-300 sm:text-sm">
               Every user program, RAG citation, ML weakness cluster, interview transcript, and build specification persists under strict authenticated ownership.
             </p>
-            <div className="flex flex-wrap gap-2 pt-2">
-              <button
-                type="button"
-                onClick={onNewChat}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                Open AI Mentor Chats
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('code')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-4 py-2 text-xs font-bold text-zinc-200 hover:bg-white/10"
-              >
-                <Code2 className="h-3.5 w-3.5" />
-                Code Tracer
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('playground')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-4 py-2 text-xs font-bold text-zinc-200 hover:bg-white/10"
-              >
-                <Terminal className="h-3.5 w-3.5" />
-                Playground
-              </button>
-            </div>
           </div>
-
-          <div className="lg:col-span-7">
-            <SteppedTechnicalAccordion items={ARCHITECTURE_STEPS} />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onNewChat}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              Open AI Mentor Chats
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('code')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-4 py-2 text-xs font-bold text-zinc-200 hover:bg-white/10"
+            >
+              <Code2 className="h-3.5 w-3.5" />
+              Code Tracer
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('playground')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-4 py-2 text-xs font-bold text-zinc-200 hover:bg-white/10"
+            >
+              <Terminal className="h-3.5 w-3.5" />
+              Playground
+            </button>
           </div>
         </div>
 
-        <div className="mt-7 border-t border-white/10 pt-4">
-          <div className="mb-2 flex items-center justify-between font-mono text-[10px] text-zinc-400">
-            <span>EXECUTION SANDBOX · RUNTIME TELEMETRY</span>
-            <span className="inline-flex items-center gap-1.5 text-[#F5B0BE]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#DC415F]" /> READY
-            </span>
-          </div>
-          <DotMatrixWaveCanvas reducedMotion={reducedMotion} height={80} />
-        </div>
+        <SystemArchitectureShowcase items={ARCHITECTURE_STEPS} reducedMotion={reducedMotion} />
       </section>
     </div>
   );

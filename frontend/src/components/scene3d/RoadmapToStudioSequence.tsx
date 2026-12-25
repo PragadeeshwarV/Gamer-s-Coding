@@ -8,6 +8,7 @@ interface Props {
   roadmapTitle: string;
   stageNumber: number;
   stageTitle: string;
+  lessonCode?: string;
   destinationLabel: string;
   reducedMotion: boolean;
   onComplete: () => void;
@@ -25,6 +26,7 @@ export const RoadmapToStudioSequence: React.FC<Props> = ({
   roadmapTitle,
   stageNumber,
   stageTitle,
+  lessonCode,
   destinationLabel,
   reducedMotion,
   onComplete,
@@ -134,20 +136,46 @@ export const RoadmapToStudioSequence: React.FC<Props> = ({
     arrivalGroup.position.set(0, -1.05, -2.2);
     scene.add(arrivalGroup);
 
+    const cedarMat = new THREE.MeshStandardMaterial({ color: 0xa67e58, roughness: 0.72, metalness: 0.04 });
+
     const wall = new THREE.Mesh(new THREE.BoxGeometry(14, 6.2, 0.2), ceramicMat);
     wall.position.set(0, 2.8, -1.6);
     arrivalGroup.add(wall);
 
+    // Subtle slatted cedar architectural studio rear wall (depth + daylight texture)
+    for (let s = -12; s <= 12; s++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.11, 3.8, 0.05), cedarMat);
+      slat.position.set(s * 0.34, 2.1, -1.46);
+      slat.castShadow = true;
+      arrivalGroup.add(slat);
+    }
+
     const desk = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.1, 1.75), ceramicMat);
     desk.position.set(0, 0.92, 0);
     desk.castShadow = true;
-    arrivalGroup.add(desk);
+    const deskTrim = new THREE.Mesh(new THREE.BoxGeometry(4.12, 0.024, 1.77), aluMat);
+    deskTrim.position.set(0, 0.87, 0);
+    // Grounded architectural steel desk leg frames & rear structural stretcher touching floor (y = 0)
+    [-1.85, 1.85].forEach((lx) => {
+      const legFront = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.88, 0.09), steelMat);
+      legFront.position.set(lx, 0.44, 0.72);
+      legFront.castShadow = true;
+      const legBack = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.88, 0.09), steelMat);
+      legBack.position.set(lx, 0.44, -0.72);
+      legBack.castShadow = true;
+      const runner = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.05, 1.56), aluMat);
+      runner.position.set(lx, 0.025, 0);
+      arrivalGroup.add(legFront, legBack, runner);
+    });
+    const modestyBeam = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.24, 0.05), steelMat);
+    modestyBeam.position.set(0, 0.72, -0.68);
+    arrivalGroup.add(desk, deskTrim, modestyBeam);
 
-    // Aluminum U-stand + spine + 4-rail machined bezel cavity
+    // Aluminum U-stand + spine + 4-rail machined bezel cavity positioned so stand neck is clearly legible above keyboard
     const foot = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.03, 0.44), aluMat);
-    foot.position.set(-0.24, 0.985, -0.25);
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.72, 0.07), aluMat);
-    spine.position.set(-0.24, 1.32, -0.4);
+    foot.position.set(-0.24, 0.985, -0.28);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.78, 0.07), aluMat);
+    spine.position.set(-0.24, 1.38, -0.44);
     arrivalGroup.add(foot, spine);
 
     const dw = 1.96;
@@ -155,7 +183,7 @@ export const RoadmapToStudioSequence: React.FC<Props> = ({
     const bt = 0.075;
     const hd = 0.1;
     const mon = new THREE.Group();
-    mon.position.set(-0.24, 1.66, -0.28);
+    mon.position.set(-0.24, 1.76, -0.32);
 
     const monBack = new THREE.Mesh(new THREE.BoxGeometry(dw + bt * 2, dh + bt * 2, 0.05), steelMat);
     monBack.position.z = -hd * 0.48;
@@ -168,7 +196,7 @@ export const RoadmapToStudioSequence: React.FC<Props> = ({
     const bR = new THREE.Mesh(new THREE.BoxGeometry(bt, dh, hd), steelMat);
     bR.position.x = dw / 2 + bt / 2;
 
-    // Crisp recessed editor screen canvas texture
+    // Crisp recessed editor screen canvas texture with real readable staged code lines
     const sc = document.createElement('canvas');
     sc.width = 512;
     sc.height = 304;
@@ -183,9 +211,21 @@ export const RoadmapToStudioSequence: React.FC<Props> = ({
       sctx.fillStyle = '#E4E4E7';
       sctx.font = 'bold 12px monospace';
       sctx.fillText(`STUDIO // STAGE ${String(stageNumber).padStart(2, '0')} · ${stageTitle.slice(0, 26)}`, 16, 20);
-      [0, 1, 2, 3].forEach((row) => {
-        sctx.fillStyle = row === 1 ? 'rgba(220,65,95,0.22)' : 'rgba(255,255,255,0.06)';
-        sctx.fillRect(20, 60 + row * 46, row === 1 ? 310 : 250 - row * 20, 18);
+      const previewLines = (lessonCode || 'def solve(items):\n    result = sorted(set(items))\n    return result')
+        .split('\n')
+        .slice(0, 5);
+      sctx.font = '13px monospace';
+      previewLines.forEach((rawLine, row) => {
+        const y = 68 + row * 40;
+        if (row === 1) {
+          sctx.fillStyle = 'rgba(220,65,95,0.22)';
+          sctx.fillRect(14, y - 18, 484, 28);
+        }
+        sctx.fillStyle = '#71717A';
+        sctx.fillText(String(row + 1), 22, y);
+        sctx.fillStyle = row === 1 ? '#F9B4C0' : '#E4E4E7';
+        const trimmed = rawLine.length > 38 ? `${rawLine.slice(0, 35)}...` : rawLine;
+        sctx.fillText(trimmed, 48, y);
       });
     }
     const screenTex = new THREE.CanvasTexture(sc);
@@ -195,18 +235,49 @@ export const RoadmapToStudioSequence: React.FC<Props> = ({
       new THREE.MeshBasicMaterial({ map: screenTex })
     );
     screenCavity.position.z = -0.014;
-    mon.add(monBack, bTop, bBot, bL, bR, screenCavity);
+    const glassReflect = new THREE.Mesh(
+      new THREE.PlaneGeometry(dw - 0.02, dh - 0.02),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.05,
+        roughness: 0.08,
+        clearcoat: 1.0,
+      })
+    );
+    glassReflect.position.z = -0.008;
+    mon.add(monBack, bTop, bBot, bL, bR, screenCavity, glassReflect);
     arrivalGroup.add(mon);
 
-    // Modular 4-blade brushed compute chassis beside display
-    for (let i = 0; i < 4; i++) {
-      const fin = new THREE.Mesh(
-        new THREE.BoxGeometry(0.11, 0.46, 0.48),
-        i === 1 ? raspberryMat : aluMat
-      );
-      fin.position.set(1.06 + i * 0.16, 1.21, -0.1);
-      fin.castShadow = true;
-      arrivalGroup.add(fin);
+    // Grounded mechanical keyboard, curved mouse, and coherent SFF workstation chassis beside monitor
+    const kbdDeck = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.026, 0.3), aluMat);
+    kbdDeck.position.set(-0.3, 0.985, 0.24);
+    for (let kr = 0; kr < 3; kr++) {
+      for (let kc = 0; kc < 9; kc++) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.014, 0.068), ceramicMat);
+        cap.position.set(-0.66 + kc * 0.09, 1.004, 0.16 + kr * 0.082);
+        arrivalGroup.add(cap);
+      }
+    }
+    const mouseBody = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.032, 0.19), steelMat);
+    mouseBody.position.set(0.32, 0.986, 0.25);
+    const mouseWheel = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.016, 0.035), raspberryMat);
+    mouseWheel.position.set(0.32, 1.004, 0.21);
+    arrivalGroup.add(kbdDeck, mouseBody, mouseWheel);
+
+    // SFF Workstation Case (seam, louvers, front USB I/O, status bar) instead of bare boxes
+    const sffBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.7, 0.62), steelMat);
+    sffBody.position.set(1.24, 1.32, -0.14);
+    sffBody.castShadow = true;
+    const sffTrim = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.68, 0.03), aluMat);
+    sffTrim.position.set(1.07, 1.32, 0.17);
+    const sffLed = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.022, 0.02), raspberryMat);
+    sffLed.position.set(1.24, 1.56, 0.175);
+    arrivalGroup.add(sffBody, sffTrim, sffLed);
+    for (let lv = 0; lv < 4; lv++) {
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.018, 0.02), aluMat);
+      vent.position.set(1.24, 1.12 + lv * 0.075, 0.172);
+      arrivalGroup.add(vent);
     }
 
     const durationMs = entry.isRepeatVisit ? 750 : 1450;

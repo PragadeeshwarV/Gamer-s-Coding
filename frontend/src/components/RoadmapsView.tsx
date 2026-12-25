@@ -825,6 +825,7 @@ export const RoadmapsView: React.FC<Props> = ({
           roadmapTitle={studioLaunchPayload.roadmapTitle}
           stageNumber={studioLaunchPayload.stageNumber}
           stageTitle={studioLaunchPayload.stageTitle}
+          lessonCode={studioLaunchPayload.code}
           destinationLabel="Coding Studio Workbench"
           reducedMotion={reducedMotion}
           onComplete={() => {
