@@ -132,13 +132,14 @@ export const OfflineManagerView: React.FC<Props> = ({ reducedMotion = false }) =
       setServerPacks(res.packs);
       if (res.offlineCapabilities) setCapabilities(res.offlineCapabilities);
     } catch {
+      const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
       setCatalogError(
-        isOnline
+        onlineNow
           ? 'Could not refresh catalog from server. Downloaded packs remain available below.'
           : 'You are currently offline. Only packs stored in IndexedDB are available.'
       );
     }
-  }, [isOnline]);
+  }, []);
 
   useEffect(() => {
     void refreshLocalState();
