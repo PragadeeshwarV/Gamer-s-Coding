@@ -52,27 +52,23 @@ export const GCWordmark: React.FC<{
   subtitle?: string;
   compact?: boolean;
   inverted?: boolean;
-}> = ({ subtitle = 'Engineering Studio', compact = false, inverted = false }) => (
+}> = ({ subtitle = 'Coding Studio', compact = false, inverted = false }) => (
   <span className="inline-flex items-center gap-2.5 text-left">
-    <GCLogo size={compact ? 30 : 36} inverted={inverted} />
-    <span className="flex flex-col leading-none">
+    <GCLogo size={compact ? 28 : 32} inverted={inverted} />
+    <span className="flex flex-col leading-tight">
       <span
-        className={`font-display text-[13.5px] font-extrabold uppercase tracking-[0.06em] sm:text-[15px] ${
+        className={`text-[15px] font-semibold tracking-[-0.015em] ${
           inverted ? 'text-[#F5F3F0]' : 'text-[var(--ink-primary)]'
         }`}
       >
-        Gamer&rsquo;s{' '}
-        <span className="text-[#DC415F]">
-          Coding
-        </span>
+        Gamer&rsquo;s Coding
       </span>
       {!compact && (
         <span
-          className={`mt-1 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.2em] ${
+          className={`text-[11px] font-normal ${
             inverted ? 'text-[#A1A1AA]' : 'text-[var(--ink-secondary)]'
           }`}
         >
-          <span className="inline-block h-[1px] w-3 bg-[#DC415F]" />
           {subtitle}
         </span>
       )}

@@ -5,6 +5,7 @@ import {
   selectEntryVariation,
   type SceneVariationId,
 } from '../../services/sceneVariations';
+import { createStudioPbrMaterials } from './pbrMaterials';
 
 export type StudioFocusMode = 'learn' | 'practice' | 'build';
 
@@ -337,14 +338,11 @@ export const StudioHardwareScene: React.FC<Props> = ({
     const deskTex = makeCompositeDeskTexture();
     const aoTex = makeContactShadowTexture();
 
-    // Realistic industrial materials
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xe8e5dd, roughness: 0.92, metalness: 0.02 });
+    // Scanned CC0 1.0 Poly Haven PBR materials + studio hardware finishes
+    const pbr = createStudioPbrMaterials();
+    const wallMat = pbr.plasterWall;
     const floorMat = new THREE.MeshStandardMaterial({ color: 0xdedad1, roughness: 0.88, metalness: 0.03 });
-    const deskSurfaceMat = new THREE.MeshStandardMaterial({
-      map: deskTex,
-      roughness: 0.68,
-      metalness: 0.04,
-    });
+    const deskSurfaceMat = pbr.walnutDesk;
     const deskEdgeMat = new THREE.MeshStandardMaterial({ color: 0x26272c, roughness: 0.45, metalness: 0.55 });
     const anodizedDarkMat = new THREE.MeshStandardMaterial({
       color: 0x222328,
@@ -352,19 +350,9 @@ export const StudioHardwareScene: React.FC<Props> = ({
       metalness: 0.78,
       roughnessMap: brushedTex,
     });
-    const chassisMetalMat = new THREE.MeshStandardMaterial({
-      color: 0x2d2e35,
-      roughness: 0.4,
-      metalness: 0.72,
-      roughnessMap: brushedTex,
-    });
+    const chassisMetalMat = pbr.brushedSteel;
     const rearShellMat = new THREE.MeshStandardMaterial({ color: 0x1c1d21, roughness: 0.52, metalness: 0.42 });
-    const rawAluMat = new THREE.MeshStandardMaterial({
-      color: 0xd4d4da,
-      roughness: 0.28,
-      metalness: 0.88,
-      roughnessMap: brushedTex,
-    });
+    const rawAluMat = pbr.brushedSteel;
     const keycapMat = new THREE.MeshStandardMaterial({ color: 0x35363d, roughness: 0.58, metalness: 0.1 });
     const lightKeyMat = new THREE.MeshStandardMaterial({ color: 0xe7e5df, roughness: 0.62, metalness: 0.05 });
     const raspberryMat = new THREE.MeshStandardMaterial({ color: 0xdc415f, roughness: 0.4, metalness: 0.16 });
@@ -829,14 +817,13 @@ export const StudioHardwareScene: React.FC<Props> = ({
     <div
       data-testid="studio-hardware-scene"
       data-variation={variation}
-      className="relative overflow-hidden rounded-3xl border border-[#DFDDD6] bg-[#F0EEE8] shadow-[0_18px_48px_-24px_rgba(24,24,27,0.18)]"
+      className="relative overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[#F2EFE8]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DEDBD2] bg-[#FAF9F6] px-4 py-2.5 font-mono text-[11px] text-[#5E5E66]">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-[#DC415F]" />
-          <span className="font-bold text-[#1D1D20]">PRACTICE WORKSTATION · {bayMeta[activeBay].code}</span>
-        </div>
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs text-[var(--ink-secondary)]">
+        <span className="font-medium text-[var(--ink-primary)]">
+          Workstation preview · {bayMeta[activeBay].title}
+        </span>
+        <div className="flex items-center gap-3">
           <span className="hidden sm:inline">{bayMeta[activeBay].spec}</span>
           {!settled && !reducedMotion && (
             <button
@@ -845,9 +832,9 @@ export const StudioHardwareScene: React.FC<Props> = ({
                 setSkipped(true);
                 setSettled(true);
               }}
-              className="inline-flex items-center gap-1 rounded-full border border-[#DFDDD6] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#1D1D20] hover:border-[#DC415F]"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#B42343] hover:underline"
             >
-              <FastForward className="h-3 w-3 text-[#DC415F]" />
+              <FastForward className="h-3 w-3" />
               Skip
             </button>
           )}
@@ -866,7 +853,7 @@ export const StudioHardwareScene: React.FC<Props> = ({
         </svg>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DEDBD2] bg-[#FAF9F6] px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5">
         <div className="flex flex-wrap gap-1.5">
           {(['learn', 'practice', 'build'] as const).map((bay) => {
             const active = activeBay === bay;
@@ -881,18 +868,18 @@ export const StudioHardwareScene: React.FC<Props> = ({
                   onSelectBay(bay);
                   onEnterBay(bay);
                 }}
-                className={`rounded-xl px-3 py-1.5 font-mono text-[11px] font-bold transition-colors ${
+                className={`rounded-lg px-3 py-1 text-xs font-medium capitalize transition-colors ${
                   active
-                    ? 'bg-[#1D1D20] text-white'
-                    : 'border border-[#DFDDD6] bg-white text-[#5E5E66] hover:border-[#DC415F] hover:text-[#1D1D20]'
+                    ? 'bg-[#18181A] text-white'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                {bayMeta[bay].code}
+                {bay}
               </button>
             );
           })}
         </div>
-        <span className="font-mono text-[10px] uppercase tracking-wider text-[#7A7A82]">
+        <span className="text-xs text-[var(--ink-secondary)]">
           {bayMeta[activeBay].title}
         </span>
       </div>

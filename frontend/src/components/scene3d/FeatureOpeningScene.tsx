@@ -792,40 +792,34 @@ export const FeatureOpeningScene: React.FC<Props> = ({ scope, reducedMotion, onC
     <div
       data-testid={`feature-opening-${scope}`}
       data-variation={entry.variation}
-      className="relative overflow-hidden rounded-3xl border border-[var(--border-hairline)] bg-[#18181D] shadow-lg"
+      className="relative overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[#18181D]"
     >
       {webglReady ? (
         <div ref={hostRef} className="h-[195px] w-full sm:h-[250px]" />
       ) : (
-        <div className="flex h-[195px] w-full items-center justify-center bg-gradient-to-br from-[#F3F1EC] to-[#E6E2D9] px-6 sm:h-[250px]">
+        <div className="flex h-[195px] w-full items-center justify-center bg-[#F2EFE8] px-6 sm:h-[250px]">
           <div className="max-w-md text-center">
-            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">
-              {meta.code} · {entry.variation.replace('_', ' ')}
-            </div>
-            <div className="mt-2 text-lg font-bold text-[#1C1D22]">{meta.title}</div>
-            <p className="mt-1 text-xs text-[#555863]">{meta.subtitle}</p>
+            <div className="text-lg font-medium text-[#18181A]">{meta.title}</div>
+            <p className="mt-1 text-xs text-[#5A5A62]">{meta.subtitle}</p>
           </div>
         </div>
       )}
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-t from-[#141418]/92 via-[#141418]/65 to-transparent px-4 py-3.5 sm:px-5">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-t from-[#141418]/90 via-[#141418]/55 to-transparent px-4 py-3.5 sm:px-5">
         <div className="flex items-center gap-3 text-white">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#DC415F]/50 bg-[#DC415F]/20">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-[#1F2026]/85">
             {renderScopeIcon(scope)}
           </div>
           <div className="min-w-0">
-            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-[#F5B0BE]">
-              {meta.code} · {entry.variation.replace('_', ' ')}
-            </div>
-            <div className="truncate text-xs font-semibold text-zinc-100 sm:text-sm">{meta.title}</div>
-            <div className="hidden truncate text-[11px] text-zinc-300 sm:block">{meta.subtitle}</div>
+            <div className="truncate text-sm font-medium text-zinc-100">{meta.title}</div>
+            <div className="hidden truncate text-xs text-zinc-300 sm:block">{meta.subtitle}</div>
           </div>
         </div>
         <button
           type="button"
           onClick={triggerDone}
           data-testid={`skip-opening-${scope}`}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-[#1E1F26]/90 px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:border-[#DC415F] hover:bg-[#DC415F]"
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-[#1E1F26]/90 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#B42343] hover:bg-[#B42343]"
         >
           Skip Opening
           <SkipForward className="h-3.5 w-3.5" />

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { createStudioPbrMaterials } from './pbrMaterials';
 
 export interface ArchitectureStageItem {
   code: string;
@@ -192,7 +193,8 @@ export const SystemArchitectureShowcase: React.FC<Props> = ({ items, reducedMoti
     const redMat = new THREE.MeshStandardMaterial({ color: 0xdc415f, roughness: 0.36, metalness: 0.18 });
     const dimRedMat = new THREE.MeshStandardMaterial({ color: 0x5c2734, roughness: 0.5, metalness: 0.2 });
 
-    // Carrier PCB slab with chamfered brass standoffs resting on turntable
+    // Carrier PCB slab with chamfered brass standoffs resting on turntable using verified CC0 PBR metal
+    const pbr = createStudioPbrMaterials();
     const pcbMaterials = [obsidianMat, obsidianMat, pcbTopMat, obsidianMat, obsidianMat, obsidianMat];
     const substrate = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.09, 1.72), pcbMaterials);
     substrate.position.y = -0.22;
@@ -205,7 +207,7 @@ export const SystemArchitectureShowcase: React.FC<Props> = ({ items, reducedMoti
       [-1.06, 0.75],
       [1.06, 0.75],
     ].forEach(([px, pz]) => {
-      const standoff = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.38, 16), obsidianMat);
+      const standoff = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.38, 16), pbr.brushedSteel);
       standoff.position.set(px, -0.4, pz);
       const hexCap = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.035, 6), brassMat);
       hexCap.position.set(px, -0.16, pz);
@@ -372,9 +374,9 @@ export const SystemArchitectureShowcase: React.FC<Props> = ({ items, reducedMoti
     setIsGrabbing(false);
   };
 
-  return (
+    return (
     <div ref={containerRef} className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-      {/* Editorial Progressive Architecture Sequence (01 / 02 / 03 — zero generic boxes) */}
+      {/* Editorial Capability Selector (clean sentence case, zero numbered badges or radio dots) */}
       <div className="divide-y divide-white/10 border-y border-white/10 lg:col-span-6">
         {items.map((item, idx) => {
           const active = idx === activeIdx;
@@ -386,27 +388,19 @@ export const SystemArchitectureShowcase: React.FC<Props> = ({ items, reducedMoti
               onMouseEnter={() => setActiveIdx(idx)}
               onFocus={() => setActiveIdx(idx)}
               onClick={() => setActiveIdx(idx)}
-              className={`block w-full py-4 text-left transition-opacity duration-200 ${
+              className={`block w-full py-5 text-left transition-opacity duration-200 ${
                 active ? 'opacity-100' : 'opacity-45 hover:opacity-80'
               }`}
             >
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-baseline gap-3">
-                  <span className="font-mono text-xs font-extrabold text-[#DC415F]">{item.code}</span>
-                  <span className="font-mono text-xs font-bold uppercase tracking-[0.12em] text-white sm:text-sm">
-                    {item.title}
-                  </span>
-                </div>
-                <span className="font-mono text-[10px] font-bold text-zinc-400">
-                  {active ? 'FOCUSED' : 'SELECT'}
+                <span className="text-base font-medium text-white sm:text-lg">
+                  {item.title}
                 </span>
               </div>
               {active && (
-                <div className="mt-2.5 space-y-2 pl-7">
-                  <p className="text-xs leading-relaxed text-zinc-300 sm:text-sm">{item.summary}</p>
-                  <div className="font-mono text-[10px] font-bold tracking-[0.12em] text-[#F5B0BE]">
-                    {item.metric}
-                  </div>
+                <div className="mt-2.5 space-y-2">
+                  <p className="text-sm leading-relaxed text-zinc-300">{item.summary}</p>
+                  <div className="text-xs font-medium text-[#E57D90]">{item.metric}</div>
                 </div>
               )}
             </button>
@@ -414,7 +408,7 @@ export const SystemArchitectureShowcase: React.FC<Props> = ({ items, reducedMoti
         })}
       </div>
 
-      {/* Borderless Seamless Tactile 3D Stage (matches reference studio depth, zero card box edge) */}
+      {/* Borderless Interactive Hardware Module */}
       <div className="space-y-2 lg:col-span-6">
         <div
           data-testid="arch-hardware-stage"
@@ -429,22 +423,19 @@ export const SystemArchitectureShowcase: React.FC<Props> = ({ items, reducedMoti
           {webglReady ? (
             <div ref={hostRef} className="h-[260px] w-full sm:h-[315px]" />
           ) : (
-            <div className="flex h-[260px] items-center justify-center p-6 text-center font-mono text-xs text-zinc-400 sm:h-[315px]">
-              {items[activeIdx]?.code} · {items[activeIdx]?.title}
+            <div className="flex h-[260px] items-center justify-center p-6 text-center text-sm text-zinc-400 sm:h-[315px]">
+              {items[activeIdx]?.title}
             </div>
           )}
 
-          <div className="pointer-events-none absolute left-1 top-1 flex items-center gap-2 font-mono text-[10px] text-zinc-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#DC415F]" />
-            <span>
-              ZONE {items[activeIdx]?.code} · {items[activeIdx]?.title.toUpperCase()}
-            </span>
+          <div className="pointer-events-none absolute left-1 top-1 text-xs font-medium text-zinc-400">
+            {items[activeIdx]?.title}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 font-mono text-[10px] tracking-[0.08em] text-zinc-400">
-          <span>SCROLL TO CRUISE · GRAB MODULE: HOLD, FLICK, ROTATE</span>
-          <span className="font-bold text-[#F5B0BE]">{items[activeIdx]?.code} / 03</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5 text-xs text-zinc-400">
+          <span>Scroll to turn · Drag and release to inspect</span>
+          <span className="font-medium text-zinc-200">{items[activeIdx]?.metric}</span>
         </div>
       </div>
     </div>

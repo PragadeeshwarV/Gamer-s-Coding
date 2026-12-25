@@ -1483,16 +1483,18 @@ export const MiniStudioHeader3D: React.FC<{
     };
   }, [kind, reducedMotion]);
 
+  const normalizedLabel = kicker.toLowerCase().replace(/(^|\s)\S/g, (ch) => ch.toUpperCase());
+
   return (
-    <section className="flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-2xs">
+    <section className="flex flex-wrap items-center justify-between gap-6 border-b border-[var(--border-hairline)] pb-6">
       <div className="min-w-0 flex-1 space-y-1.5">
-        <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">{kicker}</div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">{title}</h1>
-        <p className="max-w-2xl text-xs leading-relaxed text-[var(--ink-secondary)] sm:text-sm">{subtitle}</p>
+        <div className="text-xs font-medium text-[#B42343]">{normalizedLabel}</div>
+        <h1 className="text-2xl font-medium tracking-tight text-[var(--ink-primary)] sm:text-3xl">{title}</h1>
+        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-secondary)]">{subtitle}</p>
       </div>
       <div
         ref={hostRef}
-        className="h-[104px] w-full shrink-0 overflow-hidden rounded-2xl border border-[#DEDBD2] bg-[#F2EFE9] sm:w-[216px]"
+        className="h-[100px] w-full shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[#F2EFE8] sm:w-[210px]"
       />
     </section>
   );

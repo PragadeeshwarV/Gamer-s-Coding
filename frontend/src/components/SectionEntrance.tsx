@@ -11,38 +11,21 @@ interface Props {
 }
 
 /**
- * Shared Navigation Motion System:
- * Combines a brief raspberry-red editorial horizon sweep (`layoutId` hairline accent),
- * layered aperture panel transition, and distinct workspace architectural framing.
+ * Restrained layout container transitioning cleanly without artificial accent bars,
+ * decorative grid patterns, or repeated bounce/slide animations.
  */
 export const SectionEntrance: React.FC<Props> = ({ kind, viewKey, reducedMotion, children }) => {
-  const envClass =
-    kind === 'door' || kind === 'question_paper'
-      ? 'env-drafting rounded-3xl p-1 sm:p-2'
-      : kind === 'code_window'
-      ? 'env-workbench rounded-3xl p-1 sm:p-2'
-      : '';
-
   if (reducedMotion) {
-    return <div className={envClass}>{children}</div>;
+    return <div>{children}</div>;
   }
 
   return (
     <motion.div
       key={viewKey || kind}
-      initial={{ opacity: 0.85, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-      className={envClass}
+      initial={{ opacity: 0.92 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
     >
-      <motion.div
-        initial={{ scaleX: 0 }}
-        animate={{ scaleX: 1 }}
-        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        style={{ transformOrigin: 'left center' }}
-        className="mb-2 h-[2px] w-24 rounded-full bg-[#DC415F]"
-        aria-hidden="true"
-      />
       {children}
     </motion.div>
   );

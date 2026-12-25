@@ -1,23 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
   ArrowRight,
-  BookOpen,
   Code2,
   Cpu,
   Download,
-  Hammer,
   MessageSquare,
-  ShieldCheck,
   Terminal,
 } from 'lucide-react';
 import { apiClient, type MayuraCustomizationConfig } from '../services/api';
-import {
-  ScrollInkParagraph,
-} from './scene3d/EditorialScenePrimitives';
-import { SystemArchitectureShowcase } from './scene3d/SystemArchitectureShowcase';
+import { ScrollInkParagraph } from './scene3d/EditorialScenePrimitives';
 import { CodingLaunchDock } from './scene3d/CodingLaunchDock';
 import { StudioHardwareScene, type StudioFocusMode } from './scene3d/StudioHardwareScene';
+import { SystemArchitectureShowcase } from './scene3d/SystemArchitectureShowcase';
 
 export type AppNavView =
   | 'home'
@@ -49,69 +43,61 @@ const HOME_BAY_STORAGE_KEY = 'gc_home_active_bay_v1';
 const ARCHITECTURE_STEPS = [
   {
     code: '01',
-    title: 'Deterministic Execution Sandboxes',
+    title: 'Isolated execution sandboxes',
     summary:
-      'Execute and step through 17 programming languages inside isolated processes—inspecting stack frames, memory pointers, SQL query tables, and compiler errors without risking the host.',
-    metric: '17 LANGUAGES · STEP-BY-STEP TRACE',
+      'Execute and trace 17 programming languages inside isolated processes — inspecting stack frames, memory pointers, SQL query tables, and compiler errors without risking the host.',
+    metric: '17 languages · step-by-step trace',
   },
   {
     code: '02',
-    title: 'Retrieval-Grounded AI & ML Analytics',
+    title: 'Retrieval-grounded AI and ML analytics',
     summary:
-      'Index study notes, docs, and source files into a strict per-user RAG pipeline with verified citations, while deterministic ML clustering surfaces weak concepts for targeted revision.',
-    metric: 'HYBRID VECTOR RAG · WEAKNESS CLUSTERING',
+      'Index study notes, documentation, and source files into a strict per-user RAG pipeline with verified citations, while deterministic clustering identifies weak concepts for revision.',
+    metric: 'Per-user vector search · weakness clustering',
   },
   {
     code: '03',
-    title: 'Realistic Interviews & Human Rooms',
+    title: 'Structured interviews and live rooms',
     summary:
-      'Switch seamlessly between clearly-labelled AI practice panels and real multi-user WebRTC video rooms—complete with consented 30-minute expiring recordings and strict assessment locks.',
-    metric: 'WEBRTC ROOMS · 30-MIN AUTO-EXPIRY',
+      'Move between clearly labelled AI practice panels and real multi-user WebRTC video rooms — complete with consented 30-minute expiring recordings and optional strict mode.',
+    metric: 'WebRTC rooms · 30-minute retention window',
   },
 ];
 
 const DESTINATIONS: Array<{
   id: StudioFocusMode;
-  code: string;
   label: string;
   subtitle: string;
   previewLine: string;
   description: string;
   cta: string;
-  icon: typeof BookOpen;
 }> = [
   {
     id: 'learn',
-    code: '01',
     label: 'Learn',
-    subtitle: 'Roadmaps & Code Tracing',
-    previewLine: '13 tracks · SVG path & live stack tracer',
+    subtitle: 'Roadmaps, interactive lessons & live tracing',
+    previewLine: '13 structured tracks with line-by-line execution tracing',
     description:
-      'Structured engineering paths with synchronized line-by-line execution, memory frames, and ML weakness clustering.',
-    cta: 'Open Learn & Roadmaps',
-    icon: BookOpen,
+      'Follow language and computer science paths that connect directly to visual stack frames, memory references, and weakness analytics.',
+    cta: 'Open Learn',
   },
   {
     id: 'practice',
-    code: '02',
     label: 'Practice',
-    subtitle: 'Interview Suite & Battles',
-    previewLine: 'Calibrated AI panels · Human WebRTC rooms',
+    subtitle: 'Interview simulator, coding battles & problem breakdown',
+    previewLine: 'Role-calibrated AI practice, human WebRTC rooms & timed challenges',
     description:
-      'Role-calibrated assessments, problem breakdowns, timed coding battles, and real human recruitment interview rooms.',
-    cta: 'Open Practice & Interviews',
-    icon: ShieldCheck,
+      'Work through multi-round interview pipelines, upload problem screenshots for analysis, and benchmark code in timed or untimed sessions.',
+    cta: 'Open Practice',
   },
   {
     id: 'build',
-    code: '03',
     label: 'Build',
-    subtitle: 'Playground, SQLite, Git & RAG',
-    previewLine: '17 languages · SQLite sandbox · 192D RAG',
+    subtitle: 'Multi-language playground, SQLite sandbox & offline library',
+    previewLine: 'Isolated execution, persistent revisions, Git & IndexedDB packs',
     description:
-      'Write programs in a 17-language playground, query isolated SQLite schemas, simulate service faults, and inspect RAG citations.',
-    cta: 'Open Build Workbench',
-    icon: Hammer,
+      'Write programs across 17 languages, query practice SQLite schemas, inspect RAG retrieval citations, and study downloaded offline packs.',
+    cta: 'Open Build',
   },
 ];
 
@@ -157,102 +143,86 @@ export const HomeView: React.FC<Props> = ({
   const selectedMeta = DESTINATIONS.find((d) => d.id === activeBay) || DESTINATIONS[0];
 
   return (
-    <div className="space-y-10 pb-12">
-      {/* 1. ARCHITECTURAL STUDIO THRESHOLD & SPATIALLY DOCKED CODING LAUNCH */}
-      <section className="overflow-hidden rounded-[2rem] border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-sm">
-        {/* Shared fine raspberry structural datum carried across from Entrance */}
-        <motion.div layoutId="gc-studio-datum" className="h-[2.5px] w-full bg-[#DC415F]" />
+    <div className="space-y-16 pb-16">
+      {/* 1. OPEN EDITORIAL HERO & STUDIO WORKSTATION */}
+      <section className="grid grid-cols-1 items-start gap-10 pt-2 lg:grid-cols-12 lg:gap-12">
+        <div className="space-y-6 lg:col-span-5 lg:pt-4">
+          <p className="text-sm font-medium text-[var(--ink-secondary)]">
+            Gamer&rsquo;s Coding Studio
+          </p>
 
-        <div className="grid grid-cols-1 items-start gap-8 px-5 py-7 sm:px-9 sm:py-9 lg:grid-cols-12">
-          {/* Left Column: Quiet Editorial Introduction + Aligned Bay Preview */}
-          <div className="space-y-5 lg:col-span-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#DC415F]/25 bg-[#DC415F]/[0.07] px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#B82E49]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#DC415F]" />
-              GAMER&rsquo;S CODING STUDIO
-            </div>
+          <h1 className="text-4xl font-medium leading-[1.12] tracking-[-0.02em] text-[var(--ink-primary)] sm:text-[2.85rem]">
+            Learn the code. Inspect the machine.
+          </h1>
 
-            <h1 className="font-display text-3xl font-bold leading-[1.08] tracking-[-0.03em] text-[var(--ink-primary)] sm:text-[2.6rem]">
-              Learn the code. Inspect the machine.
-            </h1>
+          <p className="max-w-md text-base leading-relaxed text-[var(--ink-secondary)]">
+            Follow structured roadmaps into a working engineering studio — trace live execution, practice realistic interviews, and build code in isolated runtimes.
+          </p>
 
-            <p className="max-w-lg text-sm leading-relaxed text-[var(--ink-secondary)]">
-              Follow structured roadmaps into a physically grounded engineering studio—trace live execution, practice realistic interviews, and ship code in isolated runtimes.
-            </p>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="button"
+              data-testid="home-open-roadmaps-btn"
+              onClick={() => onNavigate('learn')}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#B42343] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#941934]"
+            >
+              Explore Roadmaps <ArrowRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('practice')}
+              className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-2.5 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[#B42343]"
+            >
+              Practice &amp; Interviews
+            </button>
+          </div>
 
-            {/* Primary Navigation Pair into Roadmap & Studio */}
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                data-testid="home-open-roadmaps-btn"
-                onClick={() => onNavigate('learn')}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#DC415F] px-4 py-2.5 text-xs font-bold tracking-wide text-white hover:bg-[#B82E49] transition-colors"
-              >
-                Explore Roadmaps <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('practice')}
-                className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2.5 text-xs font-bold text-[var(--ink-primary)] hover:border-[#DC415F]"
-              >
-                Practice &amp; Interviews
-              </button>
-            </div>
-
-            {/* Aligned Preview Strip for Active Destination */}
-            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 text-xs">
-              <div className="flex items-center justify-between font-mono text-[10px] font-bold text-[#DC415F]">
-                <span>{selectedMeta.code} · {selectedMeta.subtitle.toUpperCase()}</span>
-                <span className="text-[var(--ink-secondary)]">SELECTED BAY</span>
-              </div>
-              <div className="mt-1 font-medium text-[var(--ink-primary)]">
-                {selectedMeta.previewLine}
-              </div>
-            </div>
-
+          <div className="border-t border-[var(--border-hairline)] pt-4 text-sm">
+            <div className="font-medium text-[var(--ink-primary)]">{selectedMeta.label}</div>
+            <div className="mt-0.5 text-xs text-[var(--ink-secondary)]">{selectedMeta.previewLine}</div>
             {lastPos?.title && (
-              <div className="inline-flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-muted)] px-3.5 py-2 text-xs text-[var(--ink-secondary)]">
-                <span>
-                  Resume: <strong className="text-[var(--ink-primary)]">{lastPos.title}</strong>
-                </span>
+              <div className="mt-3 text-xs text-[var(--ink-secondary)]">
+                Continue where you left off:{' '}
                 <button
                   type="button"
                   onClick={() => onNavigate('learn', lastPos.topicId)}
-                  className="font-mono text-[11px] font-bold text-[#DC415F] hover:underline"
+                  className="font-medium text-[#B42343] hover:underline"
                 >
-                  Continue -&gt;
+                  {lastPos.title}
                 </button>
               </div>
             )}
           </div>
+        </div>
 
-          {/* Right Column: Physical Studio Display Housing + Spatially Docked Coding Entry Actuator */}
-          <div className="lg:col-span-7">
-            <StudioHardwareScene
-              activeBay={activeBay}
-              reducedMotion={reducedMotion}
-              onSelectBay={setActiveBay}
-              onEnterBay={(bay) => onNavigate(bay)}
-            />
-            <CodingLaunchDock
-              badgeText={`STUDIO WORKSTATION · ${selectedMeta.code} CONNECTED`}
-              label={activeBay === 'learn' ? 'Open Roadmaps & Tracer' : activeBay === 'practice' ? 'Enter Practice Studio' : 'Start Coding in Workbench'}
-              sublabel={selectedMeta.description}
-              onLaunch={() => onNavigate(activeBay === 'build' ? 'playground' : activeBay)}
-              testId="studio-coding-entry-btn"
-            />
-          </div>
+        <div className="lg:col-span-7">
+          <StudioHardwareScene
+            activeBay={activeBay}
+            reducedMotion={reducedMotion}
+            onSelectBay={setActiveBay}
+            onEnterBay={(bay) => onNavigate(bay)}
+          />
+          <CodingLaunchDock
+            badgeText={`${selectedMeta.label} workspace connected`}
+            label={
+              activeBay === 'learn'
+                ? 'Open Roadmaps & Tracer'
+                : activeBay === 'practice'
+                ? 'Enter Practice Studio'
+                : 'Start Coding in Workbench'
+            }
+            sublabel={selectedMeta.description}
+            onLaunch={() => onNavigate(activeBay === 'build' ? 'playground' : activeBay)}
+            testId="studio-coding-entry-btn"
+          />
         </div>
       </section>
 
-      {/* 2. EDITORIAL DRAFTING GRID PROSE */}
-      <section className="bg-arch-grid rounded-[2rem] border border-[var(--border-hairline)] px-6 py-10 shadow-2xs sm:px-10 sm:py-12">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3.5">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">
-            00 / ENGINEERING WORKFLOW
-          </span>
-          <span className="font-mono text-[11px] text-[var(--ink-secondary)]">
-            WEB · WINDOWS · ANDROID SYNCED
-          </span>
+      {/* 2. EDITORIAL STATEMENT ON WHITESPACE */}
+      <section className="border-y border-[var(--border-hairline)] py-12 sm:py-16">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-secondary)]">
+          <span>Engineering workflow</span>
+          <span>Synchronized across Web, Windows, and Android</span>
         </div>
 
         <ScrollInkParagraph
@@ -265,31 +235,29 @@ export const HomeView: React.FC<Props> = ({
         />
       </section>
 
-      {/* 3. ARCHITECTURAL DESTINATION INDEX (LEARN · PRACTICE · BUILD + MUSEUM BAR) */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">
-              DESTINATION INDEX
-            </div>
-            <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--ink-primary)] sm:text-3xl">
-              Three connected workspaces inside one studio.
+      {/* 3. LEARN · PRACTICE · BUILD — ASYMMETRIC EDITORIAL INDEX (NO BOXED 3-CARD GRID) */}
+      <section className="space-y-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-xl space-y-2">
+            <h2 className="text-2xl font-medium tracking-tight text-[var(--ink-primary)] sm:text-3xl">
+              Three workspaces designed for clarity
             </h2>
+            <p className="text-sm text-[var(--ink-secondary)]">
+              Select a workspace to preview it on the workstation monitor above, or open it directly.
+            </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('download')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-bold text-[var(--ink-primary)] hover:border-[#DC415F]"
+            className="inline-flex items-center gap-2 text-sm font-medium text-[var(--ink-primary)] hover:text-[#B42343]"
           >
-            <Download className="h-3.5 w-3.5 text-[#DC415F]" />
-            Windows &amp; Android Installers
+            <Download className="h-4 w-4 text-[#B42343]" />
+            Windows &amp; Android installers
           </button>
         </div>
 
-        {/* Continuous Specification Sheet (hover/focus updates studio housing preview cleanly) */}
-        <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] overflow-hidden rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] md:grid-cols-3 md:divide-x md:divide-y-0">
+        <div className="divide-y divide-[var(--border-hairline)] border-y border-[var(--border-hairline)]">
           {DESTINATIONS.map((dest) => {
-            const Icon = dest.icon;
             const selected = activeBay === dest.id;
             return (
               <button
@@ -298,101 +266,91 @@ export const HomeView: React.FC<Props> = ({
                 onMouseEnter={() => setActiveBay(dest.id)}
                 onFocus={() => setActiveBay(dest.id)}
                 onClick={() => onNavigate(dest.id)}
-                className={`group flex flex-col justify-between p-6 text-left transition-colors ${
-                  selected
-                    ? 'bg-[var(--bg-canvas)]'
-                    : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)]'
-                }`}
+                className="group grid w-full grid-cols-1 items-baseline gap-3 py-6 text-left transition-colors md:grid-cols-12 md:gap-8"
               >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
-                    <span className="font-mono text-xs font-extrabold text-[#DC415F]">
-                      {dest.code} / {dest.label.toUpperCase()}
-                    </span>
-                    <Icon className={`h-4 w-4 ${selected ? 'text-[#DC415F]' : 'text-[var(--ink-secondary)]'}`} />
-                  </div>
-                  <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--ink-secondary)]">
-                    {dest.subtitle}
-                  </div>
-                  <h3 className="font-display text-xl font-bold text-[var(--ink-primary)]">
+                <div className="md:col-span-3">
+                  <span
+                    className={`text-xl font-medium tracking-tight transition-colors sm:text-2xl ${
+                      selected
+                        ? 'text-[#B42343]'
+                        : 'text-[var(--ink-primary)] group-hover:text-[#B42343]'
+                    }`}
+                  >
                     {dest.label}
-                  </h3>
-                  <p className="text-xs leading-relaxed text-[var(--ink-secondary)] sm:text-sm">
-                    {dest.description}
-                  </p>
+                  </span>
                 </div>
-
-                <div className="mt-5 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3.5 font-mono text-xs font-bold text-[#DC415F]">
-                  <span>{dest.cta}</span>
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+                <div className="md:col-span-3 text-sm font-medium text-[var(--ink-primary)]">
+                  {dest.subtitle}
+                </div>
+                <div className="md:col-span-4 text-sm leading-relaxed text-[var(--ink-secondary)]">
+                  {dest.description}
+                </div>
+                <div className="md:col-span-2 flex items-center justify-start md:justify-end">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-medium text-[#B42343]">
+                    {dest.cta}
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                  </span>
                 </div>
               </button>
             );
           })}
         </div>
 
-        {/* Software Museum Architectural Strip */}
-        <button
-          type="button"
-          onClick={() => onNavigate('museum')}
-          className="group flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-4 text-left transition-colors hover:border-[#DC415F]"
-        >
-          <div className="flex items-center gap-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-              <Cpu className="h-5 w-5 text-[#DC415F]" />
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+          <div className="space-y-1">
+            <div className="text-base font-medium text-[var(--ink-primary)]">
+              Software Museum — 17 Interactive Hardware &amp; Systems Exhibits
             </div>
-            <div>
-              <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">
-                04 / PERMANENT EXHIBITION · 17 INTERACTIVE GALLERIES
-              </div>
-              <div className="font-display text-base font-bold text-[var(--ink-primary)] sm:text-lg">
-                Software Museum: CPU Pipelines, Stack Frames, NVMe, TCP, B+Trees &amp; Vector RAG
-              </div>
-            </div>
+            <p className="text-sm text-[var(--ink-secondary)]">
+              Inspect CPU pipelines, stack frames, NVMe controllers, TCP flow, B+Trees, and vector search.
+            </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D1D21] px-4 py-2 font-mono text-[11px] font-bold text-white transition-colors group-hover:bg-[#DC415F]">
-            Tour All 17 Exhibits <ArrowRight className="h-3.5 w-3.5" />
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('museum')}
+            className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-medium text-[var(--ink-primary)] transition-colors hover:border-[#B42343] hover:text-[#B42343]"
+          >
+            <Cpu className="h-4 w-4" />
+            Explore all 17 exhibits
+          </button>
+        </div>
       </section>
 
-      {/* 4. SYSTEM ARCHITECTURE: SCROLL/GRAB TACTILE HARDWARE & EDITORIAL STAGES */}
-      <section className="overflow-hidden rounded-[2rem] border border-[var(--border-hairline)] bg-[#19181B] p-6 text-white shadow-sm sm:p-10">
-        <div className="mb-8 flex flex-col justify-between gap-6 border-b border-white/10 pb-7 lg:flex-row lg:items-end">
+      {/* 4. SYSTEM ARCHITECTURE: MATTE EDITORIAL SECTION (NO OUTER CARD BOX) */}
+      <section className="-mx-4 bg-[#161618] px-4 py-14 text-[#F4F3EF] sm:-mx-6 sm:px-10 sm:py-16 lg:rounded-xl lg:mx-0">
+        <div className="mb-10 flex flex-col justify-between gap-6 border-b border-white/10 pb-8 lg:flex-row lg:items-end">
           <div className="max-w-xl space-y-3">
-            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#DC415F]">
-              SYSTEM ARCHITECTURE
-            </div>
-            <h2 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+            <p className="text-xs font-medium text-zinc-400">System architecture</p>
+            <h2 className="text-2xl font-medium tracking-tight text-white sm:text-3xl">
               Engineered for verifiable practice, never shallow demos.
             </h2>
-            <p className="text-xs leading-relaxed text-zinc-300 sm:text-sm">
+            <p className="text-sm leading-relaxed text-zinc-300">
               Every user program, RAG citation, ML weakness cluster, interview transcript, and build specification persists under strict authenticated ownership.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
               onClick={onNewChat}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#DC415F] px-4 py-2 text-xs font-bold text-white hover:bg-[#B82E49]"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#B42343] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#941934]"
             >
-              <MessageSquare className="h-3.5 w-3.5" />
+              <MessageSquare className="h-4 w-4" />
               Open AI Mentor Chats
             </button>
             <button
               type="button"
               onClick={() => onNavigate('code')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-4 py-2 text-xs font-bold text-zinc-200 hover:bg-white/10"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/10"
             >
-              <Code2 className="h-3.5 w-3.5" />
+              <Code2 className="h-4 w-4" />
               Code Tracer
             </button>
             <button
               type="button"
               onClick={() => onNavigate('playground')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-4 py-2 text-xs font-bold text-zinc-200 hover:bg-white/10"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/20 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/10"
             >
-              <Terminal className="h-3.5 w-3.5" />
+              <Terminal className="h-4 w-4" />
               Playground
             </button>
           </div>

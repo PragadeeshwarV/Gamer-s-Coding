@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { ArrowRight, FastForward } from 'lucide-react';
 import { selectEntryVariation } from '../../services/sceneVariations';
+import { createStudioPbrMaterials } from './pbrMaterials';
 
 interface Props {
   roadmapTitle: string;
@@ -88,11 +89,13 @@ export const RoadmapToStudioSequence: React.FC<Props> = ({
     softbox.castShadow = true;
     scene.add(softbox);
 
-    const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xe6e3da, roughness: 0.9, metalness: 0.02 });
+    const pbr = createStudioPbrMaterials();
+    const ceramicMat = pbr.plasterWall;
     const floorMat = new THREE.MeshStandardMaterial({ color: 0xe1ded5, roughness: 0.88, metalness: 0.03 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x222328, roughness: 0.36, metalness: 0.72 });
-    const aluMat = new THREE.MeshStandardMaterial({ color: 0xd0cfd5, roughness: 0.28, metalness: 0.84 });
-    const raspberryMat = new THREE.MeshStandardMaterial({ color: 0xdc415f, roughness: 0.4, metalness: 0.14 });
+    const aluMat = pbr.brushedSteel;
+    const walnutMat = pbr.walnutDesk;
+    const raspberryMat = new THREE.MeshStandardMaterial({ color: 0xb42343, roughness: 0.4, metalness: 0.14 });
 
     // Ground gallery runway
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 28), floorMat);
@@ -136,23 +139,21 @@ export const RoadmapToStudioSequence: React.FC<Props> = ({
     arrivalGroup.position.set(0, -1.05, -2.2);
     scene.add(arrivalGroup);
 
-    const cedarMat = new THREE.MeshStandardMaterial({ color: 0xa67e58, roughness: 0.72, metalness: 0.04 });
-
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(14, 6.2, 0.2), ceramicMat);
-    wall.position.set(0, 2.8, -1.6);
-    arrivalGroup.add(wall);
-
-    // Subtle slatted cedar architectural studio rear wall (depth + daylight texture)
+    // Subtle slatted walnut acoustic studio rear wall (CC0 walnut grain)
     for (let s = -12; s <= 12; s++) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.11, 3.8, 0.05), cedarMat);
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.11, 3.8, 0.05), walnutMat);
       slat.position.set(s * 0.34, 2.1, -1.46);
       slat.castShadow = true;
       arrivalGroup.add(slat);
     }
 
-    const desk = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.1, 1.75), ceramicMat);
+    const desk = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.1, 1.75), walnutMat);
     desk.position.set(0, 0.92, 0);
     desk.castShadow = true;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(14, 6.2, 0.2), ceramicMat);
+    wall.position.set(0, 2.8, -1.6);
+    arrivalGroup.add(wall);
+
     const deskTrim = new THREE.Mesh(new THREE.BoxGeometry(4.12, 0.024, 1.77), aluMat);
     deskTrim.position.set(0, 0.87, 0);
     // Grounded architectural steel desk leg frames & rear structural stretcher touching floor (y = 0)

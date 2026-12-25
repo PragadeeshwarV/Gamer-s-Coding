@@ -756,22 +756,23 @@ export function App() {
       {/* Main Content with Unique Section Entrances */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {view !== 'home' && !strictInterviewLocked && (
-          <div
+          <nav
+            aria-label="Breadcrumb"
             data-testid="hub-return-bar"
-            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs shadow-xs"
+            className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3 text-sm"
           >
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 data-testid="hub-return-btn"
                 onClick={() => navigateWithTopic(returnMeta[view].parent)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DC415F]/35 bg-[#DC415F]/10 px-3 py-1.5 font-semibold text-[#B82E49] hover:bg-[#DC415F] hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 font-medium text-[var(--accent-primary)] hover:underline"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back to {returnMeta[view].parentLabel}
               </button>
               <span className="text-[var(--ink-secondary)]">/</span>
-              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+              <span className="font-medium text-[var(--ink-primary)]">
                 {returnMeta[view].currentLabel}
               </span>
             </div>
@@ -780,12 +781,12 @@ export function App() {
                 type="button"
                 data-testid="hub-return-home-btn"
                 onClick={() => navigateWithTopic('home')}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--ink-primary)]"
+                className="text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               >
                 Studio Home
               </button>
             )}
-          </div>
+          </nav>
         )}
 
         {view === 'home' && (

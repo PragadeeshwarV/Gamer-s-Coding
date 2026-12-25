@@ -86,3 +86,32 @@ Every feature renders a bespoke, physically grounded 3D opening via `frontend/sr
 
 ### Unverified on Physical Hardware
 - Physical Android APK WebView (`com.gamerscoding.app`) storage quotas, physical device camera/microphone hardware capture, Windows `.exe` installer execution on clean desktop OS, and multi-device live two-person WebRTC peer streams remain unverified on real hardware.
+
+---
+
+## 8. Editorial Typography, Open Composition & Real PBR Materials Upgrade (`849af3f` -> `main`)
+
+### Visual Language, Palette & Typography Overhaul
+- **Typography (`frontend/index.html`, `frontend/src/index.css`):** Replaced display/body fonts with `IBM Plex Sans` (`400;500;600;700`) and restricted `IBM Plex Mono` (`400;500;600`) to `code`, `pre`, and `.font-mono` terminals. Converted `.editorial-kicker` to 12px sentence case.
+- **Matte Surfaces & Palette (`frontend/src/index.css`, `SectionEntrance.tsx`):** Updated palette tokens (`--bg-canvas: #FAF9F7`, `--ink-primary: #18181A`, `--ink-secondary: #5A5A62`, `--accent-primary: #B42343`, `--border-hairline: #E6E3DC`) and removed decorative background grid lines (`.bg-arch-grid`), gradient tints, and decorative horizontal bars.
+- **Open Composition & Removal of Box/Dot/Badge Clutter:**
+  - `HomeView.tsx`: Replaced repeated 3-column feature cards, pill kickers, and bordered philosophy boxes with unboxed open typography bands separated by hairlines (`Learn`, `Practice`, `Build`) and a matte `#161618` `System architecture` showcase (`SystemArchitectureShowcase.tsx` without `01/02/03` decorative numbering or status pills).
+  - `RoadmapsView.tsx`: Replaced connected circle-dot garlands (`top-[21px]` track & gutter dots) and outer rounded cards with an architectural hairline stage ledger (`Part 1`, `Part 2`, ... with `border-t-2` `#B42343` selection rule).
+  - `AuthWelcomeView.tsx`, `BrandSystem.tsx`, `App.tsx`, `CodingLaunchDock.tsx`, `FeatureOpeningScene.tsx`, `AnimeStudioScenes.tsx`: Removed `AUTHENTICATED WORKSPACE` pills, boxed `hub-return-bar` cards, double-nested Coding Dock bezels, decorative `•` dots, and uppercase condensed headers while preserving `DottedGlobeCanvas`, signed-in `#entrance` return (`nav-entrance-btn`), and Back/Forward + refresh route restoration.
+
+### Downloaded CC0 1.0 PBR Textures (`frontend/public/assets/materials/` & `pbrMaterials.ts`)
+Real scanned 1K texture maps (`diff`, `nor`, `rough`) were downloaded from **Poly Haven** under **CC0 1.0 Universal (Public Domain — no attribution legally required; documented below for full provenance)**:
+- `american_walnut_veneer` (`https://polyhaven.com/a/american_walnut_veneer`): `wood_diff.jpg` (579,182 B), `wood_nor.jpg` (414,945 B), `wood_rough.jpg` (691,712 B)
+- `painted_plaster_wall` (`https://polyhaven.com/a/painted_plaster_wall`): `plaster_diff.jpg` (686,726 B), `plaster_nor.jpg` (900,461 B), `plaster_rough.jpg` (354,762 B)
+- `blue_metal_plate` (`https://polyhaven.com/a/blue_metal_plate`): `metal_diff.jpg` (395,923 B), `metal_nor.jpg` (238,025 B), `metal_rough.jpg` (402,450 B)
+- Wired via `createStudioPbrMaterials()` in `frontend/src/components/scene3d/pbrMaterials.ts` into `StudioHardwareScene.tsx`, `RoadmapToStudioSequence.tsx`, and `SystemArchitectureShowcase.tsx`.
+
+### Reference Inspection Scope (Verified vs Unavailable)
+- **Verified directly:** `Alethia Intelligence _ AI-Powered Carbon MRV.mp4` decoded video frames (`0–16s` showing open dark typography without boxes and scanned PBR sculptural rock surfaces) and the user-uploaded `konrad.design` screenshot.
+- **Not fully inspectable:** `Money in Check` `.mp4` and full `HOLM` `.mp4` streams returned `omitted: unavailable` during video frame decoding, and live external websites could not be opened via `chrome-devtools` (`DevToolsActivePort` ENOENT on host Chrome).
+
+### Latest Verification Run (Post-All Edits)
+- `npm --prefix frontend run build`: `✓ built in 9.15s` (0 errors)
+- `npm --prefix frontend test -- --run`: `5 passed (5)` test files, `31 passed (31)` tests (`1.83s`)
+- `python -m pytest -q tests/`: `50 passed in 51.37s`
+- Playwright `verify_full_journey_final.py` (`redesign_v2/` captures): `signedOutGatedAtSignIn: true`, `noHeaderSoundButtonDesktop: true`, `archStage02Selected: true`, `codingDockFocusable: true`, `arrivedInPlaygroundWithCode: true`, `refreshPreservedPlayground: true`, `backToRoadmapsWorked: true`, `returnedToEntranceSignedIn: true`, `reenteredStudioAfterEntrance: true`, `mobileOverflowHomePx: 0`, `noHeaderSoundButtonMobile: true`, `mobileOverflowRoadmapsPx: 0`, `errors: []`.

@@ -184,36 +184,32 @@ export const AuthWelcomeView: React.FC<Props> = ({
                 />
               )}
 
-              <div className="max-w-lg space-y-1.5 lg:pt-0">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[#DC415F]/25 bg-white px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[#B82E49]">
-                  <Lock className="h-3 w-3 text-[#DC415F]" />
+              <div className="max-w-lg space-y-2 lg:pt-2">
+                <p className="text-xs font-medium text-[#5A5A62]">
                   {signedInUser
-                    ? `ACTIVE SESSION · ${signedInUser.fullName.toUpperCase()}`
+                    ? `Signed in as ${signedInUser.fullName}`
                     : activeTab === 'register'
-                    ? 'CREATE STUDIO ACCOUNT'
+                    ? 'Create your workspace account'
                     : activeTab === 'forgot'
-                    ? 'ACCOUNT RECOVERY'
+                    ? 'Reset account password'
                     : activeTab === 'verify'
-                    ? 'EMAIL VERIFICATION'
-                    : 'AUTHENTICATED WORKSPACE'}
-                </div>
+                    ? 'Verify your email address'
+                    : 'Workspace sign-in'}
+                </p>
 
-                <h1 className="font-display text-2xl font-bold leading-[1.12] tracking-[-0.03em] text-[#1D1D20] sm:text-3xl">
+                <h1 className="text-3xl font-medium leading-[1.15] tracking-[-0.02em] text-[#18181A] sm:text-4xl">
                   Learn the structure behind real software.
                 </h1>
               </div>
 
-              <div className="hidden items-center justify-between gap-3 text-xs text-[#5E5E66] lg:flex lg:max-w-lg">
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#E3E0D9] bg-white px-3.5 py-1.5 shadow-2xs">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[#DC415F]" />
-                  Per-user isolated database · Move pointer across globe
-                </span>
+              <div className="hidden items-center gap-2 text-xs text-[#5A5A62] lg:flex lg:max-w-lg">
+                <span>Persistent user workspace · Move your pointer to turn the globe</span>
               </div>
             </section>
 
-            {/* Right: Quiet, Solid Paper Sheet (Resume active session OR Sign In / Register — zero moving dots behind text) */}
+            {/* Right: Calm matte form surface */}
             <section className="order-1 lg:order-2 lg:col-span-5 lg:self-center">
-              <div className="rounded-3xl border border-[#E3E0D9] bg-white p-6 text-[#1D1D20] shadow-[0_20px_50px_-24px_rgba(29,29,32,0.16)] sm:p-7">
+              <div className="rounded-xl border border-[#E6E3DC] bg-white p-6 text-[#18181A] shadow-sm sm:p-7">
                 {signedInUser ? (
                   <div className="space-y-5" data-testid="entrance-signedin-panel">
                     <div className="space-y-1">
